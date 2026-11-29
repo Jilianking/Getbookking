@@ -517,6 +517,11 @@ final class ClientProfileViewModel: ObservableObject {
     }
 
     static func matches(payment: PaymentTransaction, client: Client) -> Bool {
+        if let id = client.id, !id.isEmpty, payment.clientId == id { return true }
+        if let tagged = payment.clientName?.trimmingCharacters(in: .whitespacesAndNewlines), !tagged.isEmpty,
+           tagged.caseInsensitiveCompare(client.name.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame {
+            return true
+        }
         let clientPhone = PhoneFormatting.digits(from: client.phone ?? "")
         let desc = (payment.customerName ?? "").lowercased()
         let clientName = client.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()

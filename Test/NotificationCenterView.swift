@@ -252,7 +252,7 @@ extension ActivityItem {
         self.init(
             id: "payment-\(tx.id)",
             kind: .payment,
-            title: tx.displayTitle,
+            title: tx.nameLabel ?? tx.displayTitle,
             subtitle: "\(tx.channelLabel) · \(amount)",
             date: tx.createdAt,
             isUnread: isUnread,

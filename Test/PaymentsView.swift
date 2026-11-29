@@ -23,6 +23,7 @@ struct PaymentsView: View {
     #endif
     @State private var showWithdrawSheet = false
     @State private var showAllTransactions = false
+    @State private var namingTransaction: PaymentTransaction?
     @State private var transactionFilter: PaymentsTransactionFilter = .all
     @State private var balanceDetailsExpanded = false
     var drawerState: DrawerState
@@ -154,6 +155,9 @@ struct PaymentsView: View {
             }
             .sheet(isPresented: $showAllTransactions) {
                 PaymentsAllTransactionsSheet(viewModel: viewModel)
+            }
+            .sheet(item: $namingTransaction) { txn in
+                PaymentNameSheet(transaction: txn, viewModel: viewModel)
             }
             #if TAP_TO_PAY_ENABLED
             .overlay {
@@ -463,9 +467,11 @@ struct PaymentsView: View {
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(recent.enumerated()), id: \.element.id) { index, txn in
-                        PaymentTransactionRow(transaction: txn) {
+                        PaymentTransactionRow(transaction: txn, onTap: {
                             viewModel.selectedTransaction = txn
-                        }
+                        }, onAddName: {
+                            namingTransaction = txn
+                        })
                         if index < recent.count - 1 {
                             Divider().padding(.leading, 68)
                         }
@@ -654,6 +660,8 @@ private struct PaymentAcceptOptionCard: View {
 struct PaymentTransactionRow: View {
     let transaction: PaymentTransaction
     var onTap: () -> Void
+    /// Shown as a dashed "+ Add name" tag when the payment has no name.
+    var onAddName: (() -> Void)? = nil
 
     private var amountColor: Color {
         if transaction.isCredit { return AppDesign.accentGreen }
@@ -678,10 +686,17 @@ struct PaymentTransactionRow: View {
                         }
                     }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(transaction.displayTitle)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(AppDesign.textPrimary)
-                        .lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(transaction.displayTitle)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(AppDesign.textPrimary)
+                            .lineLimit(1)
+                        if let name = transaction.nameLabel {
+                            PaymentNameLabel(name: name)
+                        } else if let onAddName, transaction.needsName {
+                            PaymentAddNameTag(title: "+ Add name", action: onAddName)
+                        }
+                    }
                     Text(transaction.subtitleText)
                         .font(.caption)
                         .foregroundStyle(AppDesign.textSecondary)
@@ -702,18 +717,59 @@ struct PaymentTransactionRow: View {
     }
 }
 
+/// The client's name as a filled label next to a payment's title.
+struct PaymentNameLabel: View {
+    let name: String
+    var large = false
+
+    var body: some View {
+        Text(name)
+            .font(large ? .subheadline.weight(.semibold) : .caption.weight(.medium))
+            .foregroundStyle(AppDesign.brandWarm)
+            .lineLimit(1)
+            .padding(.horizontal, large ? 10 : 8)
+            .padding(.vertical, large ? 4 : 2)
+            .background(Capsule().fill(AppDesign.brandCream))
+    }
+}
+
+/// Dashed capsule used for "+ Add name" on payment rows and "Change" on the payment details.
+struct PaymentAddNameTag: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(AppDesign.brandWarm)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 2)
+                .overlay(
+                    Capsule().strokeBorder(AppDesign.brandWarm.opacity(0.55), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                )
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.borderless)
+        .fixedSize()
+    }
+}
+
 struct PaymentsAllTransactionsSheet: View {
     @ObservedObject var viewModel: PaymentsViewModel
     @Environment(\.dismiss) private var dismiss
+    @State private var namingTransaction: PaymentTransaction?
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach(Array(viewModel.displayTransactions.enumerated()), id: \.element.id) { index, txn in
-                        PaymentTransactionRow(transaction: txn) {
+                        PaymentTransactionRow(transaction: txn, onTap: {
                             viewModel.selectedTransaction = txn
-                        }
+                        }, onAddName: {
+                            namingTransaction = txn
+                        })
                         if index < viewModel.displayTransactions.count - 1 {
                             Divider().padding(.leading, 68)
                         }
@@ -725,6 +781,9 @@ struct PaymentsAllTransactionsSheet: View {
             .appScreenBackground()
             .navigationTitle("All transactions")
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(item: $namingTransaction) { txn in
+                PaymentNameSheet(transaction: txn, viewModel: viewModel)
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { dismiss() }
@@ -1064,7 +1123,9 @@ struct DepositLinkSheet: View {
     @ObservedObject var viewModel: PaymentsViewModel
     var drawerState: DrawerState
     var onDismiss: () -> Void
+    @EnvironmentObject private var sessionStore: TenantSessionStore
     @State private var amountText = ""
+    @State private var clientChoice: DepositLinkClientChoice?
     @FocusState private var isAmountFocused: Bool
 
     private var serviceAmountCents: Int {
@@ -1082,6 +1143,11 @@ struct DepositLinkSheet: View {
         NavigationView {
             ScrollView {
                 VStack(spacing: 24) {
+                    DepositLinkClientField(clients: sessionStore.customers, choice: $clientChoice)
+                        .padding(.horizontal, 24)
+                        .disabled(viewModel.depositLinkUrl != nil)
+                        .task { await sessionStore.loadCustomersIfNeeded() }
+
                     Text("Enter deposit amount")
                         .font(.subheadline)
                         .foregroundColor(.secondary)
@@ -1154,7 +1220,17 @@ struct DepositLinkSheet: View {
                     } else {
                         Button(action: {
                             isAmountFocused = false
-                            Task { await viewModel.createDepositLink(serviceAmountCents: serviceAmountCents, source: "ios-payments") }
+                            Task {
+                                await viewModel.createDepositLink(
+                                    serviceAmountCents: serviceAmountCents,
+                                    customer: clientChoice?.payload,
+                                    source: "ios-payments"
+                                )
+                                // A new client was just saved: show them in Clients and in the next search.
+                                if case .newClient = clientChoice, viewModel.depositLinkUrl != nil {
+                                    await sessionStore.loadCustomersIfNeeded(force: true)
+                                }
+                            }
                         }) {
                             HStack {
                                 if viewModel.isCreatingDepositLink {
@@ -1206,8 +1282,9 @@ struct DepositLinkSheet: View {
     }
 
     private func sendInMessages(urlString: String) {
+        // With a client picked, open their thread; otherwise choose who to send it to.
         drawerState.openExistingMessagesThread(
-            phone: nil,
+            phone: clientChoice?.phone,
             body: depositShareText(urlString: urlString)
         )
         onDismiss()

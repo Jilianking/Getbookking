@@ -235,6 +235,12 @@ struct Message: Codable, Identifiable {
     }
 
     static var photoThreadPreview: String { "Photo" }
+    /// Most photos one text can carry (the server allows the same).
+    static let maxPhotosPerText = 10
+    /// "Photo" or "3 photos" for a text with no words.
+    static func photoThreadPreview(count: Int) -> String {
+        count > 1 ? "\(count) photos" : photoThreadPreview
+    }
 
     /// SMS body the client receives (and fallback plain-text content).
     static func paymentRequestSMSBody(

@@ -1299,7 +1299,7 @@ async function sendOutboundClientSms({
   const previewBody =
     threadPreview ||
     trimmedBody ||
-    (mediaUrls.length ? "Photo" : "");
+    smsMediaPreview(mediaUrls);
   const logPayload = {
     direction: "outbound",
     to: toE164,
@@ -1355,11 +1355,40 @@ function paymentFieldsFromMeta(meta) {
   return out;
 }
 
+/** Most files one text (MMS) can carry, in or out. */
+const SMS_MEDIA_MAX = 10;
+/** Largest single file we copy from an incoming text. */
+const SMS_INBOUND_MEDIA_MAX_BYTES = 25 * 1024 * 1024;
+
+/** "image" or "video", from our saved file's extension. */
+function smsMediaKindFromUrl(url) {
+  const path = (url || "").toString().split("?")[0].toLowerCase();
+  return /\.(mp4|mov|m4v|3gp|3g2|webm)$/.test(decodeURIComponent(path)) ? "video" : "image";
+}
+
+/** List preview for a text with no words: Photo, Video, 3 photos, 2 photos and videos. */
+function smsMediaPreview(mediaUrls) {
+  const list = Array.isArray(mediaUrls) ? mediaUrls : [];
+  if (!list.length) return "";
+  const videos = list.filter((u) => smsMediaKindFromUrl(u) === "video").length;
+  const photos = list.length - videos;
+  if (list.length === 1) return videos ? "Video" : "Photo";
+  if (!videos) return `${photos} photos`;
+  if (!photos) return `${videos} videos`;
+  return `${list.length} photos and videos`;
+}
+
+/** mediaKinds to store beside mediaUrls; only when a video is in the list. */
+function smsMediaKinds(mediaUrls) {
+  const kinds = (Array.isArray(mediaUrls) ? mediaUrls : []).map(smsMediaKindFromUrl);
+  return kinds.includes("video") ? kinds : null;
+}
+
 /** Only allow Firebase Storage HTTPS URLs for outbound MMS. */
 function normalizeOutboundMediaUrls(raw) {
   const list = Array.isArray(raw) ? raw : [];
   const out = [];
-  for (const item of list.slice(0, 5)) {
+  for (const item of list.slice(0, SMS_MEDIA_MAX)) {
     const s = (item || "").toString().trim();
     if (!s || s.length > 2000) continue;
     if (!/^https:\/\//i.test(s)) continue;
@@ -1380,6 +1409,13 @@ function extensionForContentType(contentType) {
   if (ct.includes("gif")) return "gif";
   if (ct.includes("webp")) return "webp";
   if (ct.includes("jpeg") || ct.includes("jpg")) return "jpg";
+  if (ct.includes("heic") || ct.includes("heif")) return "heic";
+  if (ct.includes("mp4")) return "mp4";
+  if (ct.includes("quicktime")) return "mov";
+  if (ct.includes("3gpp2")) return "3g2";
+  if (ct.includes("3gpp")) return "3gp";
+  if (ct.includes("webm")) return "webm";
+  if (ct.startsWith("video/")) return "mp4";
   return "jpg";
 }
 
@@ -1397,7 +1433,7 @@ async function persistInboundTwilioMedia(tenantId, params) {
   const authHeader =
     "Basic " + Buffer.from(`${accountSid}:${authToken}`).toString("base64");
   const out = [];
-  const limit = Math.min(Math.floor(numMedia), 5);
+  const limit = Math.min(Math.floor(numMedia), SMS_MEDIA_MAX);
   for (let i = 0; i < limit; i += 1) {
     const mediaUrl = ((params && params[`MediaUrl${i}`]) || "").toString().trim();
     const contentType = ((params && params[`MediaContentType${i}`]) || "image/jpeg")
@@ -1405,7 +1441,8 @@ async function persistInboundTwilioMedia(tenantId, params) {
       .trim()
       .toLowerCase();
     if (!mediaUrl) continue;
-    if (!contentType.startsWith("image/")) continue;
+    const isVideo = contentType.startsWith("video/");
+    if (!contentType.startsWith("image/") && !isVideo) continue;
     try {
       // eslint-disable-next-line no-await-in-loop
       const res = await fetch(mediaUrl, {
@@ -1418,7 +1455,7 @@ async function persistInboundTwilioMedia(tenantId, params) {
       }
       // eslint-disable-next-line no-await-in-loop
       const buf = Buffer.from(await res.arrayBuffer());
-      if (!buf.length || buf.length > 5 * 1024 * 1024) continue;
+      if (!buf.length || buf.length > SMS_INBOUND_MEDIA_MAX_BYTES) continue;
       const ext = extensionForContentType(contentType);
       const token = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
       const path = `tenants/${tenantId}/smsMedia/${Date.now()}_${i}.${ext}`;
@@ -1427,7 +1464,7 @@ async function persistInboundTwilioMedia(tenantId, params) {
       await file.save(buf, {
         resumable: false,
         metadata: {
-          contentType: contentType.startsWith("image/") ? contentType : "image/jpeg",
+          contentType,
           metadata: {
             firebaseStorageDownloadTokens: token,
           },
@@ -1558,7 +1595,7 @@ function inboundMessagePreviewBody(rawBody, mediaUrls) {
   const trimmed = body.trim();
   if (trimmed.length > 0) return trimmed.slice(0, 500);
   if (body.length > 0) return body.slice(0, 500);
-  if (Array.isArray(mediaUrls) && mediaUrls.length) return "Photo";
+  if (Array.isArray(mediaUrls) && mediaUrls.length) return smsMediaPreview(mediaUrls);
   return "";
 }
 
@@ -1572,7 +1609,7 @@ async function recordInboundTenantSms(tenantId, inbound) {
     ? inbound.mediaUrls
         .map((u) => (u || "").toString().trim())
         .filter(Boolean)
-        .slice(0, 5)
+        .slice(0, SMS_MEDIA_MAX)
     : [];
   const threadId =
     (inbound && inbound.threadId) ||
@@ -1610,6 +1647,8 @@ async function recordInboundTenantSms(tenantId, inbound) {
   };
   if (mediaUrls.length) {
     logPayload.mediaUrls = mediaUrls;
+    const kinds = smsMediaKinds(mediaUrls);
+    if (kinds) logPayload.mediaKinds = kinds;
   }
   await getDb()
     .collection("tenants")

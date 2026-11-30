@@ -82,9 +82,9 @@ enum MessageSelectionAPI {
                     try await call("sendClientInstagramMessage", ["threadId": target.threadId, "mediaUrl": item.url, "mediaKind": item.kind])
                 }
             } else {
-                // Texts carry photos (up to 5); videos and extra photos go as links.
+                // Texts carry photos (up to 10); videos and extra photos go as links.
                 let photos = media.filter { $0.kind == "image" }.map(\.url)
-                let attached = Array(photos.prefix(5))
+                let attached = Array(photos.prefix(Message.maxPhotosPerText))
                 let links = media.filter { !attached.contains($0.url) }.map(\.url)
                 let body = ([text] + links).filter { !$0.isEmpty }.joined(separator: "\n")
                 guard !body.isEmpty || !attached.isEmpty else { continue }
@@ -96,7 +96,7 @@ enum MessageSelectionAPI {
                 ]
                 if !attached.isEmpty {
                     payload["mediaUrls"] = attached
-                    if body.isEmpty { payload["threadPreview"] = Message.photoThreadPreview }
+                    if body.isEmpty { payload["threadPreview"] = Message.photoThreadPreview(count: attached.count) }
                 }
                 try await call("sendClientSms", payload)
             }

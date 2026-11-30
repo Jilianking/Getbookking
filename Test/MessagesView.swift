@@ -1290,7 +1290,9 @@ struct MessageBubble: View {
                     MessagePaymentBubble(message: message, isAdmin: isAdmin)
                 } else {
                     VStack(alignment: isAdmin ? .trailing : .leading, spacing: 8) {
-                        if isInstagram, message.hasMedia || message.igShare != nil {
+                        // Instagram media, and texts with a video, use the player tiles.
+                        if (isInstagram && (message.hasMedia || message.igShare != nil))
+                            || (message.hasMedia && message.mediaKinds.contains("video")) {
                             InstagramMediaGroup(message: message, isAdmin: isAdmin, onOpenPhotos: onOpenMedia)
                         } else if message.hasMedia {
                             MessageMediaBubble(

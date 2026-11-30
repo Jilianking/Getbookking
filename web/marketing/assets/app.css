@@ -3883,3 +3883,51 @@ body.is-cal-dragging, body.is-cal-dragging * { cursor: grabbing !important; user
 .app-msg-fwd-row b { font-weight: 600; font-size: 14px; }
 .app-msg-fwd-row em { font-style: normal; font-size: 12px; color: var(--muted); }
 .app-msg-fwd-row.is-off { opacity: .45; cursor: default; }
+
+/* Client page: Photos (texts, Instagram, booking requests) */
+.app-client-media-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; }
+.app-client-media-filters .app-req-chip { border: 1px solid transparent; cursor: pointer; font-family: inherit; font-size: 12px; padding: 4px 10px; }
+.app-client-media-filters .app-req-chip.is-on { background: var(--ink); color: #fff; }
+.app-client-media-month { margin: 10px 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.app-client-media-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; }
+.app-client-media-tile {
+  position: relative; aspect-ratio: 1; padding: 0; border: 0; border-radius: 4px; overflow: hidden;
+  background: color-mix(in srgb, var(--cream) 70%, var(--card)); cursor: pointer;
+}
+.app-client-media-tile img, .app-client-media-tile video { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.app-client-media-tile:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.app-client-media-play {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  color: #fff; font-size: 20px; text-shadow: 0 1px 4px rgba(0,0,0,.5);
+}
+.app-client-media-file { display: flex; height: 100%; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; color: var(--muted); }
+.app-client-media-src {
+  position: absolute; left: 4px; bottom: 4px; width: 18px; height: 18px; border-radius: 50%;
+  background: rgba(0,0,0,.55); color: #fff; font-size: 10px; font-weight: 600;
+  display: flex; align-items: center; justify-content: center;
+}
+.app-media-viewer {
+  position: fixed; inset: 0; z-index: 400; background: #0b0b0b; color: #fff;
+  display: grid; grid-template-rows: auto 1fr auto;
+}
+.app-media-viewer.hidden { display: none; }
+.app-media-viewer-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; }
+.app-media-viewer-title { display: grid; text-align: center; gap: 2px; }
+.app-media-viewer-title strong { font-size: 14px; font-weight: 600; }
+.app-media-viewer-title span { font-size: 12px; opacity: .7; }
+.app-media-viewer-btn { background: none; border: 0; color: #fff; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; padding: 6px 4px; }
+.app-media-viewer-stage { display: flex; align-items: center; justify-content: center; min-height: 0; gap: 8px; padding: 0 8px; }
+.app-media-viewer-media { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; justify-content: center; }
+.app-media-viewer-media img, .app-media-viewer-media video { max-width: 100%; max-height: calc(100vh - 160px); object-fit: contain; }
+.app-media-viewer-nav {
+  flex: none; width: 44px; height: 44px; border-radius: 50%; border: 0; cursor: pointer;
+  background: rgba(255,255,255,.12); color: #fff; font-size: 26px; line-height: 1;
+}
+.app-media-viewer-nav:disabled { opacity: .25; cursor: default; }
+.app-media-viewer-foot { display: flex; justify-content: center; padding: 14px 18px 22px; }
+.app-media-viewer-pill {
+  border: 1px solid rgba(255,255,255,.35); background: none; color: #fff; border-radius: 999px;
+  padding: 10px 22px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; text-decoration: none;
+}
+.app-media-viewer-pill.hidden { display: none; }
+@media (max-width: 640px) { .app-media-viewer-nav { display: none; } }

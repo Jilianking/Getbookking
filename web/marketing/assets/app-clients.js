@@ -10,6 +10,7 @@
     wired: false,
     query: "",
     openId: "",
+    media: { forId: "", items: [], loading: false, filter: "" },
   };
 
   function $(id) {
@@ -224,6 +225,7 @@
       "</div>" +
       '<h3 class="app-req-h">Upcoming</h3>' + (upcoming.length ? upcoming.slice(0, 5).map(row).join("") : '<p class="app-hint">Nothing booked.</p>') +
       '<h3 class="app-req-h">History</h3>' + (past.length ? past.slice(0, 8).map(row).join("") : '<p class="app-hint">No past bookings yet.</p>') +
+      mediaHtml(c) +
       '<h3 class="app-req-h">Notes</h3>' +
       '<div class="app-client-note-new"><textarea id="clientNoteInput" rows="2" placeholder="Prefers a low fade, allergic to…"></textarea>' +
       '<button type="button" class="app-btn app-btn--ghost app-btn--small" id="clientNoteAdd">Add note</button></div>' +
@@ -244,6 +246,274 @@
           '<button type="button" class="app-client-note-btn is-danger" data-note-act="delete">Delete</button></span></div></div>';
       }).join("") : '<p class="app-hint">No notes yet.</p>') +
       '<p class="app-sheet-error hidden" id="clientDetailError"></p>';
+  }
+
+  /* ── Photos: everything from their texts, Instagram DMs and booking requests ── */
+
+  var SOURCE_LABEL = { text: "Text", instagram: "Instagram", booking: "Booking request" };
+  var SOURCE_FILTER = { text: "Texts", instagram: "Instagram", booking: "Booking" };
+
+  function guessKind(u) {
+    var path = String(u || "").split("?")[0];
+    try { path = decodeURIComponent(path); } catch (e) {}
+    path = path.toLowerCase();
+    if (/\.(mp4|mov|m4v|3gp|3g2|webm)$/.test(path)) return "video";
+    if (/\.(m4a|mp3)$/.test(path)) return "audio";
+    if (/\.pdf$/.test(path)) return "file";
+    return "image";
+  }
+
+  function toDateVal(v) {
+    return v && v.toDate ? v.toDate() : v ? new Date(v) : null;
+  }
+
+  function threadMedia(tenant, threadId) {
+    var source = threadId.indexOf("ig:") === 0 ? "instagram" : "text";
+    return tenant.collection("smsThreads").doc(threadId).get().then(function (t) {
+      var d = t.exists ? t.data() || {} : {};
+      var hiddenAt = toDateVal(d.hiddenAt);
+      var last = toDateVal(d.lastMessageAt);
+      // A conversation deleted from Get Bookking stays out until the client writes again.
+      if (hiddenAt && (!last || last <= hiddenAt)) return [];
+      return tenant.collection("smsLog").where("threadId", "==", threadId).get().then(function (snap) {
+        var out = [];
+        snap.docs.forEach(function (doc) {
+          var m = doc.data() || {};
+          if (m.hiddenAt || m.igUnsent) return;
+          var urls = Array.isArray(m.mediaUrls) ? m.mediaUrls : [];
+          var kinds = Array.isArray(m.mediaKinds) ? m.mediaKinds : [];
+          urls.forEach(function (u, i) {
+            u = String(u || "").trim();
+            if (!/^https:\/\//i.test(u)) return;
+            var kind = kinds[i] || guessKind(u);
+            if (kind === "missing" || kind === "audio") return;
+            out.push({
+              id: doc.id + "_" + i, url: u, kind: kind === "video" ? "video" : "image", source: source,
+              at: toDateVal(m.createdAt) || new Date(), fromClient: String(m.direction || "").toLowerCase() !== "outbound",
+              threadId: threadId, bookingId: "",
+            });
+          });
+        });
+        return out;
+      });
+    }).catch(function () { return []; });
+  }
+
+  function bookingMedia(c) {
+    var out = [];
+    bookingsFor(c).forEach(function (b) {
+      var answers = b.answers || {};
+      var n = 0;
+      Object.keys(answers).forEach(function (k) {
+        var lk = k.toLowerCase();
+        if (lk !== "referenceimages" && lk !== "attachments") return;
+        var v = answers[k];
+        var list = Array.isArray(v) ? v : String(v || "").split(",");
+        list.forEach(function (u) {
+          u = String((u && u.url) || u || "").trim();
+          if (!/^https:\/\//i.test(u)) return;
+          out.push({
+            id: "booking_" + b.id + "_" + (n++), url: u, kind: guessKind(u) === "file" ? "file" : "image", source: "booking",
+            at: b.createdAt || new Date(0), fromClient: true, threadId: "", bookingId: b.id,
+          });
+        });
+      });
+    });
+    return out;
+  }
+
+  function loadMedia(c) {
+    var s = state.session;
+    if (!c || !s || !s.tenantId) return;
+    state.media = { forId: c.id, items: [], loading: true, filter: "" };
+    var tenant = firebase.firestore().collection("tenants").doc(s.tenantId);
+    var ids = {};
+    var lookups = [];
+    var phone = digits(c.phone);
+    if (phone.length >= 10) {
+      var e164 = "+1" + phone.slice(-10);
+      ids[e164] = true;
+      // Team member lines use their own thread ids for the same client.
+      lookups.push(tenant.collection("smsThreads").where("counterpartPhone", "==", e164).get()
+        .then(function (snap) { snap.docs.forEach(function (d) { ids[d.id] = true; }); }).catch(function () {}));
+    }
+    var name = String(c.name || "").trim();
+    if (name.charAt(0) === "@" && name.indexOf(" ") === -1) {
+      lookups.push(tenant.collection("smsThreads").where("igUsername", "==", name.slice(1)).get()
+        .then(function (snap) { snap.docs.forEach(function (d) { ids[d.id] = true; }); }).catch(function () {}));
+    }
+    Promise.all(lookups).then(function () {
+      return Promise.all(Object.keys(ids).map(function (id) { return threadMedia(tenant, id); }));
+    }).then(function (chunks) {
+      if (state.media.forId !== c.id) return;
+      var seen = {};
+      var all = [].concat.apply([], chunks).concat(bookingMedia(c))
+        .sort(function (a, b) { return b.at - a.at; })
+        .filter(function (x) { if (seen[x.url]) return false; seen[x.url] = true; return true; });
+      state.media.items = all;
+      state.media.loading = false;
+      if (state.openId === c.id) paintProfile();
+    });
+  }
+
+  function visibleMedia() {
+    var f = state.media.filter;
+    return state.media.items.filter(function (x) { return !f || x.source === f; });
+  }
+
+  function mediaHtml(c) {
+    var m = state.media;
+    var head = '<h3 class="app-req-h">Photos</h3>';
+    if (m.forId !== c.id || (m.loading && !m.items.length)) return head + '<p class="app-hint">Loading photos…</p>';
+    if (!m.items.length) return head + '<p class="app-hint">Photos and videos from texts, Instagram, and booking requests show up here.</p>';
+    var sources = ["text", "instagram", "booking"].filter(function (s) { return m.items.some(function (x) { return x.source === s; }); });
+    var chips = sources.length > 1
+      ? '<div class="app-client-media-filters">' +
+        '<button type="button" class="app-req-chip' + (!m.filter ? " is-on" : "") + '" data-media-filter="">All ' + m.items.length + "</button>" +
+        sources.map(function (s) {
+          return '<button type="button" class="app-req-chip' + (m.filter === s ? " is-on" : "") + '" data-media-filter="' + s + '">' + SOURCE_FILTER[s] + "</button>";
+        }).join("") + "</div>"
+      : "";
+    var groups = [];
+    var thisYear = new Date().getFullYear();
+    visibleMedia().forEach(function (x, i) {
+      var title = x.at.toLocaleDateString("en-US", x.at.getFullYear() === thisYear ? { month: "long" } : { month: "long", year: "numeric" });
+      var g = groups[groups.length - 1];
+      if (!g || g.title !== title) { g = { title: title, html: "" }; groups.push(g); }
+      var inner = x.kind === "video"
+        ? '<video src="' + esc(x.url) + '#t=0.1" preload="metadata" muted playsinline></video><span class="app-client-media-play" aria-hidden="true">▶</span>'
+        : x.kind === "file"
+          ? '<span class="app-client-media-file">PDF</span>'
+          : '<img src="' + esc(x.url) + '" alt="" loading="lazy">';
+      g.html += '<button type="button" class="app-client-media-tile" data-media-index="' + i + '" aria-label="' +
+        esc((x.kind === "video" ? "Video" : x.kind === "file" ? "File" : "Photo") + " from " + SOURCE_LABEL[x.source] + ", " + x.at.toLocaleDateString("en-US", { month: "short", day: "numeric" })) + '">' +
+        inner + '<span class="app-client-media-src">' + esc(SOURCE_FILTER[x.source].charAt(0)) + "</span></button>";
+    });
+    return head + chips + groups.map(function (g) {
+      return '<p class="app-client-media-month">' + esc(g.title) + '</p><div class="app-client-media-grid">' + g.html + "</div>";
+    }).join("");
+  }
+
+  /* Full-screen viewer */
+
+  var viewer = { list: [], index: 0 };
+
+  function viewerEl() {
+    var el = $("clientMediaViewer");
+    if (el) return el;
+    el = document.createElement("div");
+    el.id = "clientMediaViewer";
+    el.className = "app-media-viewer hidden";
+    el.setAttribute("role", "dialog");
+    el.setAttribute("aria-modal", "true");
+    el.setAttribute("aria-label", "Photo");
+    el.innerHTML =
+      '<div class="app-media-viewer-top"><button type="button" class="app-media-viewer-btn" data-mv="close">Done</button>' +
+      '<div class="app-media-viewer-title"><strong id="mvTitle"></strong><span id="mvSub"></span></div>' +
+      '<button type="button" class="app-media-viewer-btn" data-mv="download">Download</button></div>' +
+      '<div class="app-media-viewer-stage"><button type="button" class="app-media-viewer-nav" data-mv="prev" aria-label="Previous">‹</button>' +
+      '<div id="mvStage" class="app-media-viewer-media"></div>' +
+      '<button type="button" class="app-media-viewer-nav" data-mv="next" aria-label="Next">›</button></div>' +
+      '<div class="app-media-viewer-foot"><button type="button" class="app-media-viewer-pill" data-mv="goto" id="mvGoto"></button></div>';
+    document.body.appendChild(el);
+    el.addEventListener("click", function (ev) {
+      var b = ev.target.closest("[data-mv]");
+      if (!b) return;
+      var act = b.getAttribute("data-mv");
+      if (act === "close") closeViewer();
+      else if (act === "prev") stepViewer(-1);
+      else if (act === "next") stepViewer(1);
+      else if (act === "download") downloadCurrent();
+      else if (act === "goto") gotoSource();
+    });
+    document.addEventListener("keydown", function (ev) {
+      if (el.classList.contains("hidden")) return;
+      if (ev.key === "Escape") closeViewer();
+      else if (ev.key === "ArrowLeft") stepViewer(-1);
+      else if (ev.key === "ArrowRight") stepViewer(1);
+    });
+    var startX = null;
+    el.addEventListener("touchstart", function (ev) { startX = ev.touches[0].clientX; }, { passive: true });
+    el.addEventListener("touchend", function (ev) {
+      if (startX === null) return;
+      var dx = ev.changedTouches[0].clientX - startX;
+      startX = null;
+      if (Math.abs(dx) > 50) stepViewer(dx < 0 ? 1 : -1);
+    });
+    return el;
+  }
+
+  function paintViewer() {
+    var x = viewer.list[viewer.index];
+    if (!x) return closeViewer();
+    $("mvTitle").textContent = SOURCE_LABEL[x.source] + " · " + x.at.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    $("mvSub").textContent = (viewer.index + 1) + " of " + viewer.list.length + " · " + (x.fromClient ? "From client" : "You sent");
+    $("mvStage").innerHTML = x.kind === "video"
+      ? '<video src="' + esc(x.url) + '" controls autoplay playsinline></video>'
+      : x.kind === "file"
+        ? '<a class="app-media-viewer-pill" href="' + esc(x.url) + '" target="_blank" rel="noopener">Open file ↗</a>'
+        : '<img src="' + esc(x.url) + '" alt="">';
+    var go = $("mvGoto");
+    go.textContent = x.threadId ? "Show in conversation" : "Open booking request";
+    go.classList.toggle("hidden", !x.threadId && !x.bookingId);
+    var el = viewerEl();
+    el.querySelector('[data-mv="prev"]').disabled = viewer.index === 0;
+    el.querySelector('[data-mv="next"]').disabled = viewer.index >= viewer.list.length - 1;
+  }
+
+  function openViewer(index) {
+    viewer.list = visibleMedia();
+    viewer.index = Math.max(0, Math.min(index, viewer.list.length - 1));
+    viewerEl().classList.remove("hidden");
+    paintViewer();
+  }
+
+  function closeViewer() {
+    var el = $("clientMediaViewer");
+    if (!el) return;
+    el.classList.add("hidden");
+    $("mvStage").innerHTML = "";
+  }
+
+  function stepViewer(d) {
+    var next = viewer.index + d;
+    if (next < 0 || next >= viewer.list.length) return;
+    viewer.index = next;
+    paintViewer();
+  }
+
+  function downloadCurrent() {
+    var x = viewer.list[viewer.index];
+    if (!x) return;
+    fetch(x.url).then(function (r) { if (!r.ok) throw new Error("fetch"); return r.blob(); }).then(function (b) {
+      var ext = (b.type.split("/")[1] || (x.kind === "video" ? "mp4" : "jpg")).replace("quicktime", "mov").replace("jpeg", "jpg");
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(b);
+      a.download = "get-bookking-" + x.at.toISOString().slice(0, 10) + "-" + (viewer.index + 1) + "." + ext;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    }).catch(function () {
+      window.open(x.url, "_blank", "noopener");
+    });
+  }
+
+  function goRoute(path) {
+    try { history.pushState({}, "", path); } catch (e) { location.href = path; return; }
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }
+
+  function gotoSource() {
+    var x = viewer.list[viewer.index];
+    if (!x) return;
+    closeViewer();
+    setProfileOpen("");
+    if (x.threadId) {
+      goRoute("/app/messages?thread=" + encodeURIComponent(x.threadId));
+    } else if (x.bookingId) {
+      goRoute("/app/requests");
+      setTimeout(function () { if (global.ShopAppRequests && ShopAppRequests.open) ShopAppRequests.open(x.bookingId); }, 50);
+    }
   }
 
   /** Saves name / phone / email. The server copies them onto the client's bookings (functions/syncCopies.js). */
@@ -295,7 +565,10 @@
     var ph = $("clientPlaceholder");
     if (ph) ph.classList.toggle("hidden", !!id);
     render();
-    if (id) paintProfile();
+    if (id) {
+      loadMedia(byId(id));
+      paintProfile();
+    }
   }
 
   function customerRef(c) {
@@ -530,6 +803,10 @@
           return;
         }
         if (ev.target.closest("#clientNoteAdd")) { addNote(); return; }
+        var mf = ev.target.closest("[data-media-filter]");
+        if (mf) { state.media.filter = mf.getAttribute("data-media-filter"); paintProfile(); return; }
+        var mt = ev.target.closest("[data-media-index]");
+        if (mt) { openViewer(Number(mt.getAttribute("data-media-index"))); return; }
         var act = ev.target.closest("[data-note-act]");
         if (act) onNoteAction(act);
       });

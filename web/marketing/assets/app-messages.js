@@ -1903,6 +1903,12 @@
       var hit = visible(state.threads).filter(function (t) { return e164(t.phone) === e164(opts.phone); })[0];
       if (hit) setOpen(hit.id);
     }
+    // Client page → Photos → "Show in conversation" lands here with ?thread=.
+    if (opts && opts.thread) {
+      var want = threadIdFor(opts.thread);
+      var match = state.threads.filter(function (t) { return t.id === want || t.threadId === want; })[0];
+      if (match) setOpen(match.id);
+    }
   }
 
   global.ShopAppMessages = { attach: attach, load: load };

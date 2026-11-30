@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap" rel="stylesheet" />
   <base href="/" />
-  <link rel="stylesheet" href="/assets/app.css?v=98" />
+  <link rel="stylesheet" href="/assets/app.css?v=99" />
 </head>
 <body>
   <div id="gateLoading" class="app-gate">
@@ -969,9 +969,23 @@
               <label for="payTakeFor">What it's for</label>
               <input id="payTakeFor" type="text" placeholder="Haircut" autocomplete="off" />
             </div>
-            <div class="app-field">
+            <div class="app-field app-take-client">
               <label for="payTakeName">Client</label>
-              <input id="payTakeName" type="text" placeholder="Optional" autocomplete="off" />
+              <input id="payTakeName" type="text" placeholder="Search or type a name" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="payTakeClientMenu" />
+              <div class="app-take-client-menu hidden" id="payTakeClientMenu" role="listbox"></div>
+              <p class="app-take-client-tag hidden" id="payTakeClientTag"></p>
+            </div>
+          </div>
+          <div class="app-take-newclient hidden" id="payTakeNewClient">
+            <div class="app-field-row">
+              <div class="app-field">
+                <label for="payTakeNewPhone">Phone <span class="app-take-opt">(optional)</span></label>
+                <input id="payTakeNewPhone" type="tel" inputmode="tel" placeholder="(555) 123-4567" autocomplete="off" />
+              </div>
+              <div class="app-field">
+                <label for="payTakeNewEmail">Email <span class="app-take-opt">(optional)</span></label>
+                <input id="payTakeNewEmail" type="email" inputmode="email" placeholder="name@email.com" autocomplete="off" />
+              </div>
             </div>
           </div>
 
@@ -1125,6 +1139,39 @@
         </div>
       </div>
 
+      <button type="button" class="app-sheet-scrim app-pay-name-scrim hidden" id="payNameScrim" aria-label="Close"></button>
+      <div class="app-sheet app-pay-name hidden" id="payNameSheet" role="dialog" aria-labelledby="payNameTitle">
+        <div class="app-sheet-top">
+          <h2 id="payNameTitle">Add name</h2>
+          <button type="button" class="app-icon-btn" id="payNameClose" aria-label="Close">×</button>
+        </div>
+        <div class="app-pay-name-summary" id="payNameFor"></div>
+        <div class="app-pay-name-search" id="payNameSearchWrap">
+          <input id="payNameSearch" type="text" placeholder="Search or type a name" autocomplete="off" aria-label="Search clients or type a name" />
+        </div>
+        <div class="app-pay-name-list" id="payNameList"></div>
+        <div class="app-pay-name-chosen hidden" id="payNameChosen"></div>
+        <div class="app-pay-name-new hidden" id="payNameNew">
+          <div class="app-field">
+            <label for="payNameNewName">Name</label>
+            <input id="payNameNewName" type="text" autocomplete="off" />
+          </div>
+          <div class="app-field">
+            <label for="payNameNewPhone">Phone <span class="app-take-opt">(optional)</span></label>
+            <input id="payNameNewPhone" type="tel" inputmode="tel" placeholder="(555) 123-4567" autocomplete="off" />
+          </div>
+          <div class="app-field">
+            <label for="payNameNewEmail">Email <span class="app-take-opt">(optional)</span></label>
+            <input id="payNameNewEmail" type="email" inputmode="email" placeholder="name@email.com" autocomplete="off" />
+          </div>
+        </div>
+        <p class="app-sheet-error hidden" id="payNameError"></p>
+        <div class="app-sheet-actions">
+          <button type="button" class="app-btn app-btn--ghost" id="payNameCancel">Cancel</button>
+          <button type="button" class="app-btn app-btn--primary" id="payNameSave">Save</button>
+        </div>
+      </div>
+
       <section id="viewPayouts" class="app-view hidden" data-view="payouts">
         <div class="app-greeting app-pay-head">
           <div>
@@ -1206,7 +1253,7 @@
   <script src="/assets/app-profile.js?v=1"></script>
   <script src="/assets/app-messages.js?v=19"></script>
   <script src="/assets/app-insights.js?v=10"></script>
-  <script src="/assets/app-payments.js?v=16"></script>
+  <script src="/assets/app-payments.js?v=18"></script>
   <script src="/assets/app-payouts.js?v=2"></script>
   <script src="/assets/app-clients.js?v=8"></script>
   <script src="/assets/app-shop.js?v=5"></script>

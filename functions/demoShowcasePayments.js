@@ -101,6 +101,8 @@ function demoConnectTransactionsResponse(payments, opts = {}) {
       isCredit: net > 0,
       created,
       description: description || null,
+      clientName: (t.clientName || "").toString().trim() || null,
+      clientId: (t.clientId || "").toString().trim() || null,
       reportingCategory: (t.reportingCategory || "charge").toString(),
       sourceId: (t.sourceId || t.chargeId || "").toString() || null,
       chargeId: (() => {

@@ -19,6 +19,7 @@ struct PaymentTransactionDetailSheet: View {
     @State private var isLoadingReceipt = false
     @State private var isPreparingShare = false
     @State private var showFeeDetails = false
+    @State private var showNameSheet = false
 
     private var businessName: String {
         let fromTenant = (sessionStore.tenant?["businessName"] as? String
@@ -84,7 +85,7 @@ struct PaymentTransactionDetailSheet: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 8)
 
-                    detailCard(title: transaction.isStudioShareLine ? "Team member" : "Client") {
+                    detailCard(title: transaction.isStudioShareLine ? "Team member" : "Payment") {
                         HStack(spacing: 14) {
                             Circle()
                                 .fill(AppDesign.brandCream)
@@ -110,6 +111,28 @@ struct PaymentTransactionDetailSheet: View {
                                 }
                             }
                             Spacer(minLength: 0)
+                        }
+                    }
+
+                    if !transaction.isStudioShareLine, transaction.nameLabel != nil || transaction.canAddName {
+                        detailCard(title: "Client") {
+                            HStack(spacing: 12) {
+                                if let name = transaction.nameLabel {
+                                    PaymentNameLabel(name: name, large: true)
+                                } else {
+                                    Text("No name yet")
+                                        .font(.subheadline)
+                                        .foregroundStyle(AppDesign.textSecondary)
+                                }
+                                Spacer(minLength: 0)
+                                if transaction.canAddName {
+                                    Button(transaction.nameLabel == nil ? "+ Add name" : "Change") {
+                                        showNameSheet = true
+                                    }
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(AppDesign.brandWarm)
+                                }
+                            }
                         }
                     }
 
@@ -179,6 +202,9 @@ struct PaymentTransactionDetailSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { dismiss() }
                 }
+            }
+            .sheet(isPresented: $showNameSheet) {
+                PaymentNameSheet(transaction: transaction, viewModel: viewModel)
             }
             .sheet(isPresented: $showRefundSheet) {
                 PaymentRefundSheet(

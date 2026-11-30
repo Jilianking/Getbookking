@@ -801,7 +801,12 @@ var DEPOSIT_PAY_CSS =
   '.bk-pay-actions a{flex:1;display:flex;align-items:center;justify-content:center;padding:11px 10px;border:1px solid currentColor;border-radius:10px;color:inherit;text-decoration:none;font-size:14px;font-weight:600}' +
   '.bk-pay-contact{margin:14px 0 0;font-size:13px;opacity:.7}' +
   '.bk-pay-contact a{color:inherit}' +
-  '.bk-pay-page .bk-powered-wrap{padding:18px 16px 28px}';
+  '.bk-pay-page .bk-powered-wrap{padding:18px 16px 28px}' +
+  '.bk-pay-hi{margin:0 0 2px;font-size:15px;opacity:.75}' +
+  '.bk-pay-who{margin:0 0 14px}' +
+  '.bk-pay-who label{display:block;margin:0 0 10px;font-size:13px;font-weight:600}' +
+  '.bk-pay-who label span{font-weight:400;opacity:.6}' +
+  '.bk-pay-who input{display:block;width:100%;box-sizing:border-box;margin-top:5px;padding:11px 12px;border:1px solid rgba(0,0,0,.18);border-radius:10px;font:inherit;font-size:16px;font-weight:400;background:#fff;color:#2c2018}';
 
 function depositPayPageHtml(tenant) {
   var name = tenantSiteDisplayName(tenant, 'Payment');
@@ -817,6 +822,7 @@ function depositPayPageHtml(tenant) {
     '<div><p class="bk-pay-shop-name" id="bk-pay-business">' + esc(name) + '</p><p class="bk-pay-shop-host">' + esc(host) + '</p></div>' +
     '</div>' +
     '<div id="bk-pay-main">' +
+    '<p class="bk-pay-hi" id="bk-pay-hi" style="display:none"></p>' +
     '<h1 id="bk-pay-title">Payment</h1>' +
     '<p class="bk-pay-when" id="bk-pay-when" style="display:none"></p>' +
     '<div id="bk-pay-choice" style="display:none;margin:0 0 16px" role="radiogroup" aria-label="How much to pay"></div>' +
@@ -834,6 +840,10 @@ function depositPayPageHtml(tenant) {
     '<div id="bk-pay-tip-custom" style="display:none;margin-top:8px;gap:6px;align-items:center"><span>$</span>' +
     '<input id="bk-pay-tip-input" type="text" inputmode="decimal" placeholder="0.00" style="flex:1;padding:8px 10px;border:1px solid #ddd;border-radius:8px;font:inherit" />' +
     '<button type="button" id="bk-pay-tip-apply" class="btn" style="padding:8px 14px">Add</button></div>' +
+    '</div>' +
+    '<div class="bk-pay-who" id="bk-pay-who" style="display:none">' +
+    '<label for="bk-pay-name">Your name<input id="bk-pay-name" type="text" autocomplete="name" placeholder="First and last name" maxlength="120"></label>' +
+    '<label for="bk-pay-email">Email <span>(optional, for your receipt)</span><input id="bk-pay-email" type="email" autocomplete="email" inputmode="email" placeholder="name@email.com" maxlength="200"></label>' +
     '</div>' +
     '<p id="bk-pay-status" style="margin:0 0 12px">Loading payment…</p>' +
     '<div id="bk-pay-element"></div>' +
@@ -894,6 +904,26 @@ function bindDepositPayPage(tenant) {
   // What this payment is for (service, time) and its kind; kept apart from the repriced amounts.
   var booking = null;
   var payKind = 'payment';
+  // Link sent without a client's name: the client types it here before paying.
+  var needsName = false;
+  function payerNameStep() {
+    if (!needsName) return Promise.resolve();
+    var nameEl = document.getElementById('bk-pay-name');
+    var emailEl = document.getElementById('bk-pay-email');
+    var name = String((nameEl && nameEl.value) || '').replace(/\s+/g, ' ').trim();
+    var email = String((emailEl && emailEl.value) || '').trim();
+    if (name.length < 2) {
+      if (nameEl) nameEl.focus();
+      return Promise.reject(new Error('Enter your name to continue.'));
+    }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      if (emailEl) emailEl.focus();
+      return Promise.reject(new Error('Check your email address.'));
+    }
+    return functions.httpsCallable('setDepositPayerName')({
+      tenantSlug: tenant.slug, paymentIntentId: pi, name: name, email: email
+    }).then(function() { needsName = false; });
+  }
   // "Powered by Get Bookking" right under the card instead of the bottom of the page.
   var poweredSlot = document.getElementById('bk-pay-powered-slot');
   var poweredWrap = document.querySelector('.bk-powered-wrap');
@@ -1029,6 +1059,14 @@ function bindDepositPayPage(tenant) {
     payKind = data.kind || 'payment';
     setTitle(payKind, data.productName);
     paintBooking();
+    var hiEl = document.getElementById('bk-pay-hi');
+    if (hiEl && data.customerFirstName && !data.paid) {
+      hiEl.textContent = 'Hi ' + data.customerFirstName + ',';
+      hiEl.style.display = '';
+    }
+    needsName = !!data.needsName;
+    var whoEl = document.getElementById('bk-pay-who');
+    if (whoEl) whoEl.style.display = needsName ? '' : 'none';
     if (data.paid) {
       renderDone(data);
       return;
@@ -1200,12 +1238,14 @@ function bindDepositPayPage(tenant) {
       button.addEventListener('click', function() {
         button.disabled = true;
         showPayError('');
-        confirmCheckoutPayment(
-          depositReprice.prepareConfirm,
-          stripe,
-          elements,
-          { return_url: location.href }
-        ).then(function(result) {
+        payerNameStep().then(function() {
+          return confirmCheckoutPayment(
+            depositReprice.prepareConfirm,
+            stripe,
+            elements,
+            { return_url: location.href }
+          );
+        }).then(function(result) {
           if (result.error) throw result.error;
           if (button) button.style.display = 'none';
           var mount = document.getElementById('bk-pay-element');

@@ -3832,6 +3832,57 @@ body.is-cal-dragging, body.is-cal-dragging * { cursor: grabbing !important; user
 .app-client-edit input { padding: 9px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); font: inherit; font-size: 15px; color: var(--text); }
 .app-req-contact .app-client-note-btn { margin-left: 6px; }
 
+/* Take payment: client search with New client and Guest */
+.app-take-client { position: relative; }
+.app-take-client-menu { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 30; max-height: 280px; overflow-y: auto; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 28px rgba(44, 32, 24, .14); padding: 4px; }
+.app-take-client-menu button { display: block; width: 100%; text-align: left; padding: 8px 10px; border: 0; border-radius: 8px; background: none; font: inherit; font-size: 14px; color: var(--ink); cursor: pointer; }
+.app-take-client-menu button:hover, .app-take-client-menu button.is-active { background: rgba(44, 32, 24, .06); }
+.app-take-client-menu small { display: block; font-size: 12px; color: var(--muted); }
+.app-take-client-menu .app-take-client-act { color: #8a5a2b; font-weight: 600; }
+.app-take-client-menu .app-take-client-guest { color: var(--muted); }
+.app-take-client-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
+.app-take-client-tag { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+.app-take-client-tag button { border: 0; background: none; padding: 0 0 0 6px; font: inherit; color: #8a5a2b; cursor: pointer; text-decoration: underline; }
+.app-take-opt { font-weight: 400; color: var(--muted); }
+.app-take-newclient { margin-top: -2px; }
+
+/* Payments: + Add name tag and the Add name sheet */
+.app-pay-name-tag { display: inline-flex; align-items: center; font-size: 12px; font-weight: 500; color: #8a5a2b; border: 1px dashed #c9b48f; border-radius: 999px; padding: 1px 8px; cursor: pointer; background: none; line-height: 1.5; }
+.app-pay-name-tag:hover, .app-pay-name-tag:focus-visible { background: rgba(138, 90, 43, .08); outline: none; }
+.app-pay-detail-rows dd .app-pay-name-tag { margin-left: 6px; }
+.app-pay-name-scrim { z-index: 42; }
+.app-pay-name { z-index: 43; }
+.app-pay-name-search { margin-top: 12px; }
+.app-pay-name-search input, .app-pay-name-chosen input { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: var(--text); font: inherit; font-size: 14px; }
+.app-pay-name-list { margin-top: 10px; }
+.app-pay-name-chips { display: flex; gap: 8px; margin-bottom: 10px; }
+.app-pay-name-chips button { flex: 1; border: 0; border-radius: 999px; padding: 9px 10px; background: rgba(138, 90, 43, .10); color: #8a5a2b; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.app-pay-name-chips button:hover { background: rgba(138, 90, 43, .16); }
+.app-pay-name-sub { margin: 4px 2px 4px; font-size: 12px; color: var(--muted); }
+.app-pay-name-list > button { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; width: 100%; text-align: left; padding: 9px 10px; border: 0; border-bottom: 1px solid var(--line); background: none; font: inherit; font-size: 14px; color: var(--ink); cursor: pointer; }
+.app-pay-name-list > button:hover { background: rgba(44, 32, 24, .04); }
+.app-pay-name-list > button small { font-size: 12px; color: var(--muted); }
+.app-pay-name-list > button.is-act { color: #8a5a2b; font-weight: 600; }
+.app-pay-name-list > button.is-guest { color: var(--muted); }
+.app-pay-name-chosen { margin-top: 10px; border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.app-pay-name-chosen-row { display: flex; align-items: center; gap: 10px; }
+.app-pay-name-chosen-row div { flex: 1; min-width: 0; }
+.app-pay-name-chosen-row strong { display: block; font-size: 14px; }
+.app-pay-name-chosen-row small { display: block; font-size: 12px; color: var(--muted); }
+.app-pay-name-chosen-row button { border: 0; background: none; font: inherit; font-size: 14px; color: #8a5a2b; cursor: pointer; }
+.app-pay-name-chosen input { margin-top: 10px; }
+.app-pay-name-new { margin-top: 10px; }
+.app-pay-name-label { display: inline-flex; align-items: center; font-size: 12px; font-weight: 600; color: #6e5330; background: #f3ebdd; border-radius: 999px; padding: 1px 8px; line-height: 1.5; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-pay-detail-rows dd .app-pay-name-label { font-size: 13px; padding: 2px 10px; max-width: none; }
+.app-pay-name-summary { border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin-top: 4px; }
+.app-pay-name-summary-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.app-pay-name-summary-top strong:first-child { font-size: 15px; }
+.app-pay-name-summary-top strong:last-child { font-size: 18px; white-space: nowrap; }
+.app-pay-name-summary-rows { padding-top: 4px; }
+.app-pay-name-summary-rows > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; font-size: 13px; }
+.app-pay-name-summary-rows > div > span:first-child { color: var(--muted); }
+.app-pay-name-summary-rows .is-muted { color: var(--muted); }
+
 /* Messages: Instagram (Seen, Message unsent, reel cards, Reel picker, Delete from Get Bookking) */
 .app-msg-wrap { display: flex; align-items: center; gap: 6px; max-width: 100%; position: relative; }
 .app-msg-wrap.is-out { align-self: flex-end; justify-content: flex-end; }

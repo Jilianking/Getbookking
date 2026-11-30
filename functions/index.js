@@ -3704,6 +3704,167 @@ exports.createPayout = functions
  * Optional: productName, productDescription for customization.
  * Returns { url: string } to share with customers.
  */
+/**
+ * Who a pay link is for, so the payment shows their name (Payments, Stripe, the pay page).
+ * data.customer = { id } for an existing client, { name, phone?, email?, save: true } to add a new client,
+ * or { name } for a guest (this link only). With none, the booking's client is used.
+ */
+async function resolveLinkCustomer(tenantId, raw, bookingRequestId) {
+  const c = raw && typeof raw === "object" ? raw : {};
+  const clip = (v, n) => (v == null ? "" : String(v).trim().slice(0, n));
+  let name = clip(c.name, 120);
+  let phone = clip(c.phone, 40);
+  let email = clip(c.email, 200).toLowerCase();
+  const id = clip(c.id, 150).replace(/\//g, "");
+  if (!tenantId) return name ? { name, phone, email, id: "" } : null;
+  const customers = db.collection("tenants").doc(tenantId).collection("customers");
+  if (id) {
+    const snap = await customers.doc(id).get();
+    if (snap.exists) {
+      const d = snap.data() || {};
+      return {
+        id,
+        name: clip(d.name, 120) || name,
+        phone: clip(d.phone, 40) || phone,
+        email: clip(d.email, 200).toLowerCase() || email,
+      };
+    }
+  }
+  if (name && c.save === true) {
+    // New client from the deposit link screen. Same id rules as bookings, so a later booking matches.
+    const normalizedPhone = normalizeCustomerPhone(phone) || "";
+    const docId = customerDocIdForTenant(name, email, normalizedPhone);
+    const ref = customers.doc(docId);
+    const now = admin.firestore.FieldValue.serverTimestamp();
+    const existing = await ref.get();
+    if (existing.exists) {
+      const d = existing.data() || {};
+      const patch = { updatedAt: now };
+      if (!clip(d.email, 200) && email) patch.email = email;
+      if (!clip(d.phone, 40) && normalizedPhone) patch.phone = normalizedPhone;
+      await ref.set(patch, { merge: true });
+      return { id: docId, name: clip(d.name, 120) || name, phone: clip(d.phone, 40) || normalizedPhone, email: clip(d.email, 200) || email };
+    }
+    await ref.set({
+      name,
+      email,
+      phone: normalizedPhone,
+      source: "deposit_link",
+      totalAppointments: 0,
+      vip: false,
+      notes: "",
+      createdAt: now,
+      updatedAt: now,
+    });
+    return { id: docId, name, phone: normalizedPhone, email };
+  }
+  if (name) return { id: "", name, phone, email };
+  if (bookingRequestId) {
+    const snap = await db.collection("tenants").doc(tenantId).collection("bookingRequests").doc(bookingRequestId).get();
+    if (snap.exists) {
+      const b = snap.data() || {};
+      const bName = clip(b.customerName, 120);
+      if (bName) {
+        return { id: clip(b.customerId, 150), name: bName, phone: clip(b.customerPhone, 40), email: clip(b.customerEmail, 200).toLowerCase() };
+      }
+    }
+  }
+  return null;
+}
+
+/** Stripe metadata for the link's client (only the fields that are set). */
+function linkCustomerMeta(c) {
+  if (!c || !c.name) return {};
+  const out = { customerName: c.name };
+  if (c.id) out.customerId = c.id;
+  if (c.phone) out.customerPhone = c.phone;
+  if (c.email) out.customerEmail = c.email;
+  return out;
+}
+
+/**
+ * Payments → "+ Add name" (or tap a name to change it): puts a client on a payment that's already in.
+ * Params: { chargeId?, paymentIntentId?, transactionId?, customer: {id} | {name, phone?, email?, save:true} | {name} | {guest:true, name?} }
+ * Writes customerName / customerId (+ phone, email) on the charge and its PaymentIntent, so Payments,
+ * receipts and Stripe all show it. Guest with no name is saved as "Guest".
+ */
+exports.setPaymentCustomer = functions
+  .runWith({ secrets: [stripeSecretKey] })
+  .https.onCall(async (data, context) => {
+    if (!context.auth) {
+      throw new functions.https.HttpsError("unauthenticated", "Must be signed in");
+    }
+    const payCtx = await assertCanTakePayments(context.auth.uid);
+    const tenantId = payCtx.tenantId;
+    const raw = (data && data.customer) || {};
+    let chargeId = (data?.chargeId || "").toString().trim();
+    let paymentIntentId = (data?.paymentIntentId || "").toString().trim();
+    const transactionId = (data?.transactionId || "").toString().trim();
+
+    let customer = null;
+    if (raw.guest) {
+      const guestName = (raw.name || "").toString().replace(/\s+/g, " ").trim().slice(0, 120);
+      customer = { id: "", name: guestName || "Guest", phone: "", email: "" };
+    } else {
+      customer = await resolveLinkCustomer(tenantId, raw, null);
+    }
+    if (!customer || !customer.name) {
+      throw new functions.https.HttpsError("invalid-argument", "Pick a client or enter a name.");
+    }
+    // Every key is sent so switching from a client to a guest clears the old client.
+    const metaPatch = {
+      customerName: customer.name,
+      customerId: customer.id || "",
+      customerPhone: customer.phone || "",
+      customerEmail: customer.email || "",
+      customerNameFrom: "payments_tag",
+    };
+    const result = { ok: true, customerName: customer.name, customerId: customer.id || "" };
+
+    // Demo shops: their payments live on the tenant doc.
+    const demo = await loadDemoShowcaseForPayCtx(db, payCtx);
+    if (demo) {
+      const list = demo.payments.transactions.slice();
+      const ids = [transactionId, chargeId, paymentIntentId].filter(Boolean);
+      const i = list.findIndex((t) => ids.includes(String(t.id || "")) || ids.includes(String(t.chargeId || "")) || ids.includes(String(t.sourceId || "")));
+      if (i < 0) throw new functions.https.HttpsError("not-found", "Payment not found.");
+      list[i] = { ...list[i], clientName: customer.name, clientId: customer.id || "" };
+      await db.collection("tenants").doc(tenantId).update({ "demoShowcase.payments.transactions": list });
+      return result;
+    }
+
+    const stripeAccountId = payCtx.stripeAccountId;
+    if (!stripeAccountId || isDemoShowcaseStripeAccountId(stripeAccountId)) {
+      throw new functions.https.HttpsError("failed-precondition", "No Stripe account linked");
+    }
+    if (!chargeId.startsWith("ch_") && !paymentIntentId.startsWith("pi_")) {
+      throw new functions.https.HttpsError("invalid-argument", "This payment can't take a name.");
+    }
+    const secretKey = stripeSecretKey.value();
+    if (!secretKey) {
+      throw new functions.https.HttpsError("failed-precondition", "Stripe is not configured");
+    }
+    const stripe = new Stripe(secretKey, { apiVersion: "2024-11-20.acacia" });
+    const opts = { stripeAccount: stripeAccountId };
+    // Retrieving on the shop's own account is the ownership check.
+    if (!chargeId.startsWith("ch_")) {
+      const pi = await stripe.paymentIntents.retrieve(paymentIntentId, opts);
+      chargeId = typeof pi.latest_charge === "string" ? pi.latest_charge : (pi.latest_charge && pi.latest_charge.id) || "";
+    }
+    if (chargeId.startsWith("ch_")) {
+      const charge = await stripe.charges.retrieve(chargeId, opts);
+      if (!paymentIntentId.startsWith("pi_")) {
+        paymentIntentId = typeof charge.payment_intent === "string" ? charge.payment_intent : (charge.payment_intent && charge.payment_intent.id) || "";
+      }
+      await stripe.charges.update(chargeId, { metadata: metaPatch }, opts);
+    }
+    if (paymentIntentId.startsWith("pi_")) {
+      await stripe.paymentIntents.update(paymentIntentId, { metadata: metaPatch }, opts);
+    }
+    console.log("setPaymentCustomer", JSON.stringify({ tenantId, chargeId, paymentIntentId, customerId: customer.id || "", guest: !customer.id }));
+    return result;
+  });
+
 exports.createDepositLink = functions
   .runWith({ secrets: [stripeSecretKey] })
   .https.onCall(async (data, context) => {
@@ -3762,10 +3923,15 @@ exports.createDepositLink = functions
     });
     const feeCents = splitFee.applicationFeeCents;
     const attributedMemberUid = (payCtx.attributedMemberUid || uid).toString();
+    const linkCustomer = await resolveLinkCustomer(tenantId, data && data.customer, bookingRequestId).catch((e) => {
+      console.warn("createDepositLink customer", tenantId, e.message || e);
+      return null;
+    });
     const paymentMeta = {
       tenantId: tenantId || "",
       paymentKind,
       productName,
+      ...linkCustomerMeta(linkCustomer),
       serviceAmountCents: String(checkout.serviceCents),
       feeBaseCents: String(checkout.serviceCents),
       surchargeCents: String(checkout.surchargeCents),
@@ -3834,6 +4000,8 @@ exports.createDepositLink = functions
       attributedMemberUid,
       chargeStripeScope: payCtx.scope || "tenant",
       stripeAccountId,
+      customerId: linkCustomer && linkCustomer.id ? linkCustomer.id : "",
+      customerName: linkCustomer && linkCustomer.name ? linkCustomer.name : "",
     };
   });
 
@@ -4182,6 +4350,7 @@ async function enrichConnectBalanceTransaction(stripe, t, stripeAccountId) {
   let transferMetaPurpose = null;
   let description = t.description || null;
   let clientName = null;
+  let clientId = null;
   let serviceLabel = null;
   let serviceCents = null;
   let addonsLabel = null;
@@ -4190,6 +4359,7 @@ async function enrichConnectBalanceTransaction(stripe, t, stripeAccountId) {
   if (src && typeof src === "object") {
     const meta = src.metadata || {};
     if (meta.customerName) clientName = String(meta.customerName).trim() || null;
+    if (meta.customerId) clientId = String(meta.customerId).trim() || null;
     if (meta.serviceLabel) serviceLabel = String(meta.serviceLabel).trim() || null;
     if (meta.serviceCents) serviceCents = parseInt(meta.serviceCents, 10) || null;
     if (meta.addonsLabel) addonsLabel = String(meta.addonsLabel).trim() || null;
@@ -4240,6 +4410,7 @@ async function enrichConnectBalanceTransaction(stripe, t, stripeAccountId) {
     created: t.created ?? 0,
     description,
     clientName,
+    clientId,
     serviceLabel,
     serviceCents,
     addonsLabel,
@@ -4591,6 +4762,20 @@ exports.getConnectBalanceTransactions = functions
     for (const row of pendingToShow) {
       attributed.push(row);
     }
+    // Refunds show the client label of the payment they refunded (same charge).
+    const nameByCharge = new Map();
+    for (const row of attributed) {
+      if (row && row.isCredit && row.chargeId && row.clientName) {
+        nameByCharge.set(row.chargeId, { name: row.clientName, id: row.clientId || null });
+      }
+    }
+    for (const row of attributed) {
+      if (row && !row.isCredit && !row.clientName && row.chargeId && nameByCharge.has(row.chargeId)) {
+        const c = nameByCharge.get(row.chargeId);
+        row.clientName = c.name;
+        row.clientId = c.id;
+      }
+    }
     attributed.sort((a, b) => (b.created || 0) - (a.created || 0));
     return { transactions: attributed.slice(0, limit) };
   });
@@ -4629,6 +4814,18 @@ exports.getReceiptUrl = functions
     }
     return { url };
   });
+
+/** Card used on a charge, for "Paid by Visa ending 4242" (online cards and Tap to Pay). */
+function receiptCardInfo(charge) {
+  const pmd = (charge && charge.payment_method_details) || {};
+  const card = pmd.card || pmd.card_present || pmd.interac_present || null;
+  if (!card) return { cardBrand: null, cardLast4: null, cardWallet: null };
+  return {
+    cardBrand: card.brand ? String(card.brand) : null,
+    cardLast4: card.last4 ? String(card.last4) : null,
+    cardWallet: card.wallet && card.wallet.type ? String(card.wallet.type) : null,
+  };
+}
 
 function receiptServiceLabel(paymentKind) {
   const kind = (paymentKind || "deposit").toString().trim().toLowerCase();
@@ -4840,8 +5037,9 @@ exports.getPaymentReceiptDetail = functions
       }
       lineItems.splice(0, 1, ...split);
     }
-    if (!customerName && meta.customerName) {
-      customerName = String(meta.customerName).trim() || null;
+    // A name the shop added in Payments wins; otherwise it only fills a gap.
+    if (meta.customerName && (!customerName || meta.customerNameFrom === "payments_tag")) {
+      customerName = String(meta.customerName).trim() || customerName;
     }
 
     const serviceLabel = metaServiceLabel || serviceName || receiptServiceLabel(paymentKind);
@@ -4861,6 +5059,7 @@ exports.getPaymentReceiptDetail = functions
       tipCents,
       providerReceivedCents: serviceCents + tipCents,
       stripeReceiptUrl: charge.receipt_url || null,
+      ...receiptCardInfo(charge),
     };
   });
 
@@ -7619,6 +7818,46 @@ function payPageReceipt(pi) {
   };
 }
 
+/**
+ * Pay page: the client's name (and optional email) for a link sent without one.
+ * Only fills a missing name, only before it's paid. Params: { tenantSlug, paymentIntentId, name, email? }
+ */
+exports.setDepositPayerName = onCall(publicWebCallableOptions, async (request) => {
+  const data = request.data || {};
+  const tenantSlug = (data.tenantSlug || "").toString().trim().toLowerCase();
+  const paymentIntentId = (data.paymentIntentId || "").toString().trim();
+  const name = (data.name || "").toString().replace(/\s+/g, " ").trim().slice(0, 120);
+  const email = (data.email || "").toString().trim().toLowerCase().slice(0, 200);
+  if (!tenantSlug || !paymentIntentId.startsWith("pi_")) {
+    throw new HttpsError("invalid-argument", "tenantSlug and paymentIntentId are required");
+  }
+  if (name.length < 2) throw new HttpsError("invalid-argument", "Enter your name.");
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpsError("invalid-argument", "Check your email address.");
+  const resolved = await resolveTenantBySlug(tenantSlug);
+  if (!resolved) throw new HttpsError("not-found", "Business not found");
+  const secretKey = stripeSecretKey.value();
+  if (!secretKey) throw new HttpsError("failed-precondition", "Stripe is not configured");
+  const stripe = new Stripe(secretKey, { apiVersion: "2024-11-20.acacia" });
+  const stripeAccountId = await stripeAccountIdForCheckout(resolved.id, resolved.data || {}, paymentIntentId);
+  if (!stripeAccountId) throw new HttpsError("failed-precondition", "This business is not accepting payments yet.");
+  const pi = await stripe.paymentIntents.retrieve(paymentIntentId, { stripeAccount: stripeAccountId });
+  const meta = pi.metadata || {};
+  if ((meta.tenantId || "") !== resolved.id) {
+    throw new HttpsError("permission-denied", "This payment link is not for this business.");
+  }
+  if (pi.status === "succeeded" || pi.status === "canceled") return { ok: true, skipped: true };
+  // A name the shop set stays; the client only fills in a missing one.
+  if ((meta.customerName || "").toString().trim()) return { ok: true, skipped: true };
+  const patch = { customerName: name, customerNameFrom: "pay_page" };
+  if (email) patch.customerEmail = email;
+  await stripe.paymentIntents.update(
+    paymentIntentId,
+    { metadata: patch },
+    { stripeAccount: stripeAccountId }
+  );
+  return { ok: true };
+});
+
 exports.getDepositCheckout = onCall(publicWebCallableOptions, async (request) => {
   const data = request.data || {};
   const tenantSlug = (data.tenantSlug || "").toString().trim().toLowerCase();
@@ -7663,6 +7902,9 @@ exports.getDepositCheckout = onCall(publicWebCallableOptions, async (request) =>
       : (meta.paymentKind || "") === "deposit" ? (payFullOn ? "full" : "deposit")
         : "payment",
     platformFeeCents: priced ? priced.platformFeeCents : 0,
+    // First name for "Hi Jordan"; with no name on the link, the pay page asks for one.
+    customerFirstName: (meta.customerName || "").toString().trim().split(/\s+/)[0] || "",
+    needsName: !paid && !(meta.customerName || "").toString().trim(),
     booking,
     receipt: paid ? payPageReceipt(pi) : null,
     clientSecret: paid ? "" : pi.client_secret,

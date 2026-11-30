@@ -121,6 +121,21 @@
     return txKind(tx) === "payment" && !!tx.chargeId && !isFeeRefund(tx) && !isStudioShare(tx);
   }
 
+  /** Client payments (not payouts, refunds, studio shares) can have a client name added or changed. */
+  function canName(tx) {
+    if (txKind(tx) !== "payment" || !tx.isCredit || isFeeRefund(tx) || isStudioShare(tx)) return false;
+    return !!(tx.chargeId || tx.paymentIntentId || (state.status && state.status.demoShowcase));
+  }
+
+  var GENERIC_TITLE = /tap to pay|terminal|deposit|payment|charge|balance|checkout|pay link|invoice/i;
+
+  /** No name to show: the title fell back to "Payment", "Deposit", "Tap to Pay on iPhone"... */
+  function needsName(tx) {
+    if (!canName(tx) || tx.clientName) return false;
+    var title = txTitle(tx);
+    return title === channelLabel(tx) || GENERIC_TITLE.test(title);
+  }
+
   function txKind(tx) {
     if (isPayout(tx)) return "payout";
     if (isRefund(tx)) return "refund";
@@ -143,7 +158,13 @@
   function txTitle(tx) {
     var name = String(tx.description || "").trim();
     if (isStudioShare(tx)) return "Studio share";
-    if (isRefund(tx) && (!name || name.toLowerCase() === "refund")) return "Refund";
+    if (isRefund(tx)) return "Refund";
+    // The client's name is a label next to the title, so take it out of "Sam Rivera · Half-day charter".
+    var label = String(tx.clientName || "").trim();
+    if (label) {
+      if (name.toLowerCase() === label.toLowerCase()) name = "";
+      else if (name.toLowerCase().indexOf(label.toLowerCase() + " \u00b7 ") === 0) name = name.slice(label.length + 3);
+    }
     if (name && name.toLowerCase() !== "payment" && name.toLowerCase().indexOf("application fee") === -1) {
       return name;
     }
@@ -233,6 +254,7 @@
       if (!q) return true;
       var hay = [
         txTitle(tx),
+        tx.clientName,
         channelLabel(tx),
         tx.description,
         tx.chargeId,
@@ -430,10 +452,6 @@
     });
 
     groups.forEach(function (group) {
-      var net = 0;
-      group.rows.forEach(function (tx) {
-        net += txSignedUsd(tx);
-      });
       var head = document.createElement("div");
       head.className = "app-pay-day";
       head.innerHTML =
@@ -441,9 +459,7 @@
         esc(dayHeading(group.date)) +
         "</strong><span>" +
         group.rows.length +
-        " · net " +
-        (net >= 0 ? "+" : "−") +
-        formatUSD(Math.abs(net)) +
+        (group.rows.length === 1 ? " transaction" : " transactions") +
         "</span>";
       wrap.appendChild(head);
       group.rows.forEach(function (tx) {
@@ -464,6 +480,11 @@
           "<span>" +
           esc(txTitle(tx)) +
           "</span>" +
+          (tx.clientName && !isPayout(tx)
+            ? '<span class="app-pay-name-label">' + esc(tx.clientName) + "</span>"
+            : needsName(tx)
+              ? '<span class="app-pay-name-tag" role="button" tabindex="0" data-name-tag>+ Add name</span>'
+              : "") +
           (chip
             ? '<span class="app-pay-chip ' +
               txChipClass(chip) +
@@ -487,6 +508,18 @@
           (fee > 0 ? "Fee " + formatUSD(fee) : "No fee") +
           "</em>" +
           "</div>";
+        var tag = row.querySelector("[data-name-tag]");
+        if (tag) {
+          var openName = function (ev) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            openNameSheet(tx);
+          };
+          tag.addEventListener("click", openName);
+          tag.addEventListener("keydown", function (ev) {
+            if (ev.key === "Enter" || ev.key === " ") openName(ev);
+          });
+        }
         wrap.appendChild(row);
       });
     });
@@ -637,6 +670,7 @@
         "Date",
         "Type",
         "Description",
+        "Client",
         "Amount",
         "Fee",
         "Net",
@@ -673,6 +707,7 @@
           csvCell(iso),
           csvCell(typeLabel),
           csvCell(txTitle(tx)),
+          csvCell(isPayout(tx) ? "" : tx.clientName || ""),
           csvCell(gross.toFixed(2)),
           csvCell(fee.toFixed(2)),
           csvCell(net.toFixed(2)),
@@ -953,6 +988,13 @@
       });
   }
 
+  function clientDetailRow(tx, receipt) {
+    var name = tx.clientName || receipt.customerName || "";
+    if (!canName(tx)) return detailRow("Client", name);
+    return "<dt>Client</dt><dd>" + (name ? '<span class="app-pay-name-label">' + esc(name) + "</span>" : "") +
+      '<span class="app-pay-name-tag" role="button" tabindex="0" id="payDetailNameBtn">' + (name ? "Change" : "+ Add name") + "</span></dd>";
+  }
+
   function detailRow(label, value) {
     if (!value) return "";
     return "<dt>" + esc(label) + "</dt><dd>" + esc(value) + "</dd>";
@@ -995,7 +1037,7 @@
     var fee = txFeeUsd(tx);
     $("payDetailRows").innerHTML = d.loading
       ? ""
-      : detailRow("Client", receipt.customerName || "") +
+      : clientDetailRow(tx, receipt) +
         detailRow("Email", receipt.customerEmail || "") +
         detailRow("For", receipt.serviceLabel || "") +
         detailRow("Receipt", receipt.receiptNumber ? "#" + receipt.receiptNumber : "") +
@@ -1034,6 +1076,17 @@
       err.classList.add("hidden");
     }
     setHidden("payRefundPanel", !d.refundOpen);
+    var nameBtn = $("payDetailNameBtn");
+    if (nameBtn) {
+      var openFromDetail = function (ev) {
+        ev.preventDefault();
+        openNameSheet(tx, tx.clientName || receipt.customerName || "");
+      };
+      nameBtn.addEventListener("click", openFromDetail);
+      nameBtn.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter" || ev.key === " ") openFromDetail(ev);
+      });
+    }
   }
 
   function openDetail(tx) {
@@ -1070,6 +1123,230 @@
     state.detail = null;
     setHidden("payDetailScrim", true);
     setHidden("payDetailSheet", true);
+  }
+
+  /* ── Add name / Change: put a client (on file, new, or guest) on a payment that's already in. ── */
+  var nameSheet = { tx: null, choice: null, query: "", busy: false };
+
+  function openNameSheet(tx, currentName) {
+    nameSheet = { tx: tx, choice: null, query: "", busy: false, hadName: !!currentName };
+    $("payNameTitle").textContent = currentName ? "Change name" : "Add name";
+    paintNameSummary(tx, "loading");
+    if (tx.chargeId) {
+      call("getPaymentReceiptDetail", { chargeId: tx.chargeId })
+        .then(function (r) { return cardLabelFrom((r && r.data) || {}); }, function () { return ""; })
+        .then(function (label) { if (nameSheet.tx === tx) paintNameSummary(tx, label); });
+    } else {
+      paintNameSummary(tx, "");
+    }
+    $("payNameSearch").value = "";
+    ["payNameNewName", "payNameNewPhone", "payNameNewEmail"].forEach(function (id) { $(id).value = ""; });
+    setHidden("payNameError", true);
+    setHidden("payNameScrim", false);
+    setHidden("payNameSheet", false);
+    paintNameSheet();
+    loadPickerClients().then(function () { if (nameSheet.tx === tx) paintNameSheet(); });
+    setTimeout(function () { $("payNameSearch").focus(); }, 30);
+  }
+
+  var CARD_BRANDS = { visa: "Visa", mastercard: "Mastercard", amex: "Amex", discover: "Discover", jcb: "JCB", diners: "Diners", unionpay: "UnionPay" };
+  var CARD_WALLETS = { apple_pay: "Apple Pay", google_pay: "Google Pay", link: "Link" };
+
+  /** "Visa ending 4242" / "Apple Pay · Visa 4242", or "" when it isn't a card payment. */
+  function cardLabelFrom(d) {
+    var last4 = String(d.cardLast4 || "").trim();
+    if (!last4) return "";
+    var raw = String(d.cardBrand || "").toLowerCase();
+    var brand = CARD_BRANDS[raw] || (raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : "Card");
+    var wallet = CARD_WALLETS[String(d.cardWallet || "").toLowerCase()];
+    return wallet ? wallet + " \u00b7 " + brand + " " + last4 : brand + " ending " + last4;
+  }
+
+  /** card: "loading", "" (no card row), or the card label. */
+  function paintNameSummary(tx, card) {
+    var when = txCreated(tx);
+    var date = when
+      ? when.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) + " \u00b7 " +
+        when.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
+      : "\u2014";
+    var name = String(tx.clientName || "").trim();
+    var rows = '<div><span>Date</span><span>' + esc(date) + "</span></div>";
+    if (card) {
+      rows += '<div><span>Paid by</span><span' + (card === "loading" ? ' class="is-muted">Loading\u2026' : ">" + esc(card)) + "</span></div>";
+    }
+    rows += '<div><span>Current name</span><span>' + (name ? '<span class="app-pay-name-label">' + esc(name) + "</span>" : '<span class="is-muted">None yet</span>') + "</span></div>";
+    $("payNameFor").innerHTML =
+      '<div class="app-pay-name-summary-top"><strong>' + esc(txTitle(tx)) + "</strong><strong>" +
+      formatUSD(txAmountUsd(tx)) + '</strong></div><div class="app-pay-name-summary-rows">' + rows + "</div>";
+  }
+
+  function closeNameSheet() {
+    if (nameSheet.busy) return;
+    nameSheet.tx = null;
+    setHidden("payNameScrim", true);
+    setHidden("payNameSheet", true);
+  }
+
+  function paintNameSheet() {
+    var ch = nameSheet.choice;
+    var q = nameSheet.query.trim();
+    var searching = !ch;
+    setHidden("payNameSearchWrap", !searching);
+    setHidden("payNameList", !searching);
+    setHidden("payNameChosen", !ch || ch.kind === "new");
+    setHidden("payNameNew", !ch || ch.kind !== "new");
+    if (searching) {
+      var html = "";
+      if (!q) {
+        html += '<div class="app-pay-name-chips"><button type="button" data-act="new">+ New client</button><button type="button" data-act="guest">Guest</button></div>';
+        var recent = (picker.clients || []).slice(0, 5);
+        if (recent.length) html += '<p class="app-pay-name-sub">Clients</p>';
+        recent.forEach(function (c, i) {
+          html += '<button type="button" data-client="' + i + '" data-src="recent">' + esc(c.name) + (c.phone ? "<small>" + esc(pickerPhoneLabel(c.phone)) + "</small>" : "") + "</button>";
+        });
+        nameSheet.items = recent;
+      } else {
+        var ql = q.toLowerCase();
+        var qd = q.replace(/\D/g, "");
+        var hits = (picker.clients || []).filter(function (c) {
+          return c.name.toLowerCase().indexOf(ql) !== -1 || (qd.length >= 3 && c.phone.replace(/\D/g, "").indexOf(qd) !== -1);
+        }).slice(0, 6);
+        hits.forEach(function (c, i) {
+          html += '<button type="button" data-client="' + i + '">' + esc(c.name) + (c.phone ? "<small>" + esc(pickerPhoneLabel(c.phone)) + "</small>" : "") + "</button>";
+        });
+        html += '<button type="button" class="is-act" data-act="new">+ Add \u201c' + esc(q) + '\u201d as a new client</button>';
+        html += '<button type="button" class="is-guest" data-act="guest">Use \u201c' + esc(q) + '\u201d as a guest</button>';
+        nameSheet.items = hits;
+      }
+      $("payNameList").innerHTML = html;
+    }
+    if (ch && ch.kind !== "new") {
+      var isGuest = ch.kind === "guest";
+      $("payNameChosen").innerHTML =
+        '<div class="app-pay-name-chosen-row"><div><strong>' + esc(isGuest ? "Guest" : ch.name) + "</strong><small>" +
+        (isGuest ? "Not saved to Clients" : "Client on file") +
+        '</small></div><button type="button" id="payNameChange">Change</button></div>' +
+        (isGuest ? '<input id="payNameGuest" type="text" placeholder="Guest name (optional)" autocomplete="off" aria-label="Guest name" />' : "");
+      if (isGuest) {
+        var gi = $("payNameGuest");
+        gi.value = ch.name || "";
+        gi.addEventListener("input", function () { ch.name = gi.value; });
+        gi.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); saveNameSheet(); } });
+      }
+      $("payNameChange").addEventListener("click", function () {
+        nameSheet.choice = null;
+        paintNameSheet();
+        $("payNameSearch").focus();
+      });
+    }
+    var save = $("payNameSave");
+    save.disabled = nameSheet.busy || !ch;
+    save.textContent = nameSheet.busy ? "Saving\u2026" : "Save";
+  }
+
+  function chooseNameItem(btn) {
+    var q = nameSheet.query.trim();
+    var act = btn.getAttribute("data-act");
+    if (act === "new") {
+      nameSheet.choice = { kind: "new" };
+      $("payNameNewName").value = q;
+      paintNameSheet();
+      $(q ? "payNameNewPhone" : "payNameNewName").focus();
+    } else if (act === "guest") {
+      nameSheet.choice = { kind: "guest", name: q };
+      paintNameSheet();
+      if (!q && $("payNameGuest")) $("payNameGuest").focus();
+    } else if (btn.hasAttribute("data-client")) {
+      var c = (nameSheet.items || [])[Number(btn.getAttribute("data-client"))];
+      if (!c) return;
+      nameSheet.choice = { kind: "client", id: c.id, name: c.name };
+      paintNameSheet();
+    }
+  }
+
+  function nameSheetCustomer() {
+    var ch = nameSheet.choice;
+    if (!ch) return null;
+    if (ch.kind === "client") return { id: ch.id };
+    if (ch.kind === "guest") return { guest: true, name: String(ch.name || "").trim() };
+    var name = $("payNameNewName").value.trim();
+    var email = $("payNameNewEmail").value.trim();
+    if (name.length < 2) throw new Error("Enter the client's name.");
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Check the email address.");
+    return { name: name, phone: $("payNameNewPhone").value.trim(), email: email, save: true };
+  }
+
+  function saveNameSheet() {
+    if (nameSheet.busy || !nameSheet.tx) return;
+    var err = $("payNameError");
+    var customer;
+    try {
+      customer = nameSheetCustomer();
+    } catch (e) {
+      err.textContent = e.message;
+      err.classList.remove("hidden");
+      return;
+    }
+    if (!customer) return;
+    var tx = nameSheet.tx;
+    var wasNew = nameSheet.choice.kind === "new";
+    nameSheet.busy = true;
+    err.classList.add("hidden");
+    paintNameSheet();
+    call("setPaymentCustomer", {
+      chargeId: tx.chargeId || undefined,
+      paymentIntentId: tx.paymentIntentId || undefined,
+      transactionId: tx.id,
+      customer: customer,
+    })
+      .then(function (r) {
+        var data = (r && r.data) || {};
+        tx.clientName = data.customerName || "";
+        (state.transactions || []).forEach(function (other) {
+          if (other !== tx && !other.isCredit && tx.chargeId && other.chargeId === tx.chargeId) other.clientName = tx.clientName;
+        });
+        if (wasNew) {
+          picker.clients = null;
+          picker.loading = null;
+        }
+        nameSheet.busy = false;
+        closeNameSheet();
+        paintTransactions();
+        if (state.detail && state.detail.tx === tx) {
+          if (state.detail.receipt) state.detail.receipt.customerName = tx.clientName;
+          paintDetail();
+        }
+      })
+      .catch(function (e) {
+        nameSheet.busy = false;
+        err.textContent = errMessage(e);
+        err.classList.remove("hidden");
+        paintNameSheet();
+      });
+  }
+
+  function wireNameSheet() {
+    $("payNameClose").addEventListener("click", closeNameSheet);
+    $("payNameCancel").addEventListener("click", closeNameSheet);
+    $("payNameScrim").addEventListener("click", closeNameSheet);
+    $("payNameSave").addEventListener("click", saveNameSheet);
+    $("payNameSearch").addEventListener("input", function () {
+      nameSheet.query = $("payNameSearch").value || "";
+      paintNameSheet();
+    });
+    $("payNameSearch").addEventListener("keydown", function (ev) {
+      if (ev.key !== "Enter") return;
+      ev.preventDefault();
+      var first = $("payNameList").querySelector("button[data-client]:not([data-src])") || (nameSheet.query.trim() ? $("payNameList").querySelector('button[data-act="guest"]') : null);
+      if (first) chooseNameItem(first);
+    });
+    $("payNameList").addEventListener("click", function (ev) {
+      var b = ev.target.closest("button");
+      if (b) chooseNameItem(b);
+    });
+    ["payNameNewName", "payNameNewPhone", "payNameNewEmail"].forEach(function (id) {
+      $(id).addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); saveNameSheet(); } });
+    });
   }
 
   function openRefund() {
@@ -1179,6 +1456,7 @@
     });
     $("payExportBtn").addEventListener("click", exportCsv);
     $("payLoadMore").addEventListener("click", loadMore);
+    wireNameSheet();
     $("payDetailClose").addEventListener("click", closeDetail);
     $("payDetailScrim").addEventListener("click", closeDetail);
     $("payDetailRefundBtn").addEventListener("click", openRefund);
@@ -1213,6 +1491,7 @@
     document.addEventListener("keydown", function (ev) {
       if (ev.key !== "Escape") return;
       closeMore();
+      if (!$("payNameSheet").classList.contains("hidden")) { closeNameSheet(); return; }
       if (!$("payDescSheet").classList.contains("hidden")) closeDescriptor();
       if (!$("payDetailSheet").classList.contains("hidden")) closeDetail();
     });
@@ -1222,6 +1501,182 @@
      entry), or a pay link to copy or text. ── */
 
   var take = { wired: false, busy: false, tab: "card", url: "", urlKey: "", intent: null, intentKey: "", stripe: null, stripeKey: "", card: null };
+
+  /* ── Who it's for: an existing client, a new client (saved), or a guest (this payment only) ── */
+  var picker = { clients: null, loading: null, choice: null, active: -1, items: [] };
+
+  function loadPickerClients() {
+    if (picker.clients) return Promise.resolve(picker.clients);
+    if (picker.loading) return picker.loading;
+    var tid = state.session && state.session.tenantId;
+    if (!tid) return Promise.resolve([]);
+    picker.loading = firebase.firestore().collection("tenants").doc(tid).collection("customers").get().then(function (snap) {
+      picker.clients = snap.docs.map(function (d) {
+        var x = d.data() || {};
+        return { id: d.id, name: String(x.name || "").trim(), phone: String(x.phone || "").trim(), email: String(x.email || "").trim() };
+      }).filter(function (c) { return c.name; }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+      return picker.clients;
+    }).catch(function () { picker.clients = []; return []; });
+    return picker.loading;
+  }
+
+  function pickerPhoneLabel(p) {
+    var d = String(p || "").replace(/\D/g, "").slice(-10);
+    return d.length === 10 ? "(" + d.slice(0, 3) + ") " + d.slice(3, 6) + "-" + d.slice(6) : String(p || "");
+  }
+
+  function setPickerOpen(open) {
+    setHidden("payTakeClientMenu", !open);
+    $("payTakeName").setAttribute("aria-expanded", open ? "true" : "false");
+    if (!open) picker.active = -1;
+  }
+
+  function paintPicker() {
+    var q = $("payTakeName").value.trim();
+    var menu = $("payTakeClientMenu");
+    var items = [];
+    var html = "";
+    if (!q) {
+      items.push({ kind: "new", name: "" });
+      items.push({ kind: "guest", name: "" });
+      html += '<button type="button" class="app-take-client-act" data-i="0">+ New client</button>' +
+        '<button type="button" class="app-take-client-guest" data-i="1">Guest<small>They enter their name when they pay</small></button>';
+    } else {
+      var ql = q.toLowerCase();
+      var qd = q.replace(/\D/g, "");
+      var hits = (picker.clients || []).filter(function (c) {
+        return c.name.toLowerCase().indexOf(ql) !== -1 || (qd.length >= 3 && c.phone.replace(/\D/g, "").indexOf(qd) !== -1);
+      }).slice(0, 6);
+      hits.forEach(function (c) {
+        html += '<button type="button" data-i="' + items.length + '">' + esc(c.name) + (c.phone ? "<small>" + esc(pickerPhoneLabel(c.phone)) + "</small>" : "") + "</button>";
+        items.push({ kind: "client", client: c });
+      });
+      if (hits.length) html += "<hr>";
+      html += '<button type="button" class="app-take-client-act" data-i="' + items.length + '">+ Add \u201c' + esc(q) + '\u201d as a new client</button>';
+      items.push({ kind: "new", name: q });
+      html += '<button type="button" class="app-take-client-guest" data-i="' + items.length + '">Use \u201c' + esc(q) + '\u201d just for this payment</button>';
+      items.push({ kind: "guest", name: q });
+    }
+    picker.items = items;
+    menu.innerHTML = html;
+    setPickerOpen(true);
+  }
+
+  function choosePicker(item) {
+    var nameEl = $("payTakeName");
+    setPickerOpen(false);
+    if (item.kind === "client") {
+      picker.choice = { kind: "client", id: item.client.id, name: item.client.name, phone: item.client.phone };
+      nameEl.value = item.client.name;
+      if (item.client.phone && !$("payTakePhone").value.trim()) $("payTakePhone").value = pickerPhoneLabel(item.client.phone);
+      setHidden("payTakeNewClient", true);
+    } else if (item.kind === "new") {
+      picker.choice = { kind: "new", name: item.name };
+      nameEl.value = item.name;
+      setHidden("payTakeNewClient", false);
+      if (!item.name) nameEl.focus(); else $("payTakeNewPhone").focus();
+    } else {
+      picker.choice = { kind: "guest", name: item.name };
+      nameEl.value = item.name;
+      // The box now holds the guest's name (optional); typing no longer searches.
+      nameEl.placeholder = "Guest name (optional)";
+      setHidden("payTakeNewClient", true);
+      if (!item.name) nameEl.focus();
+    }
+    paintPickerTag();
+    take.url = "";
+    if (take.intent) clearIntent();
+  }
+
+  function paintPickerTag() {
+    var tag = $("payTakeClientTag");
+    var ch = picker.choice;
+    var text = !ch ? "" :
+      ch.kind === "client" ? "Client on file" :
+      ch.kind === "new" ? "New client \u00b7 saved to Clients" :
+      ($("payTakeName").value.trim() ? "Guest \u00b7 this payment only" : "Guest \u00b7 no name? They enter it when they pay");
+    tag.innerHTML = text ? esc(text) + '<button type="button" id="payTakeClientClear">Change</button>' : "";
+    setHidden("payTakeClientTag", !text);
+    var clear = $("payTakeClientClear");
+    if (clear) clear.addEventListener("click", function () {
+      resetPicker();
+      $("payTakeName").focus();
+      paintPicker();
+    });
+  }
+
+  function resetPicker() {
+    picker.choice = null;
+    $("payTakeName").value = "";
+    $("payTakeName").placeholder = "Search or type a name";
+    $("payTakeNewPhone").value = "";
+    $("payTakeNewEmail").value = "";
+    setHidden("payTakeNewClient", true);
+    setPickerOpen(false);
+    paintPickerTag();
+  }
+
+  /** What createDepositLink gets as `customer` (or undefined: the pay page asks for a name). */
+  function pickerCustomer() {
+    var ch = picker.choice;
+    var typed = $("payTakeName").value.trim();
+    if (ch && ch.kind === "client" && typed === ch.name) return { id: ch.id };
+    if (ch && ch.kind === "new" && typed) {
+      return { name: typed, phone: $("payTakeNewPhone").value.trim(), email: $("payTakeNewEmail").value.trim(), save: true };
+    }
+    return typed ? { name: typed } : undefined;
+  }
+
+  function wirePicker() {
+    var nameEl = $("payTakeName");
+    function isGuest() { return !!(picker.choice && picker.choice.kind === "guest"); }
+    nameEl.addEventListener("focus", function () {
+      if (isGuest()) return;
+      loadPickerClients().then(paintPicker);
+    });
+    nameEl.addEventListener("input", function () {
+      if (isGuest()) {
+        picker.choice.name = nameEl.value.trim();
+        paintPickerTag();
+        take.url = "";
+        return;
+      }
+      // Typing again after a choice: back to searching (a guest name keeps being a guest).
+      if (picker.choice && picker.choice.kind === "client") { picker.choice = null; paintPickerTag(); }
+      if (picker.choice && picker.choice.kind !== "client") paintPickerTag();
+      take.url = "";
+      loadPickerClients().then(paintPicker);
+    });
+    nameEl.addEventListener("keydown", function (ev) {
+      var menu = $("payTakeClientMenu");
+      if (menu.classList.contains("hidden")) return;
+      var n = picker.items.length;
+      if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+        ev.preventDefault();
+        picker.active = (picker.active + (ev.key === "ArrowDown" ? 1 : n - 1)) % n;
+        Array.prototype.forEach.call(menu.querySelectorAll("button"), function (b) {
+          b.classList.toggle("is-active", Number(b.getAttribute("data-i")) === picker.active);
+        });
+      } else if (ev.key === "Enter" && picker.active >= 0) {
+        ev.preventDefault();
+        choosePicker(picker.items[picker.active]);
+      } else if (ev.key === "Escape") {
+        ev.stopPropagation();
+        setPickerOpen(false);
+      }
+    });
+    // mousedown so the choice lands before the input loses focus.
+    $("payTakeClientMenu").addEventListener("mousedown", function (ev) {
+      var b = ev.target.closest("button[data-i]");
+      if (!b) return;
+      ev.preventDefault();
+      choosePicker(picker.items[Number(b.getAttribute("data-i"))]);
+    });
+    nameEl.addEventListener("blur", function () { setTimeout(function () { setPickerOpen(false); }, 120); });
+    ["payTakeNewPhone", "payTakeNewEmail"].forEach(function (id) {
+      $(id).addEventListener("input", function () { take.url = ""; });
+    });
+  }
 
   function canTextLinks() {
     var s = state.session || {};
@@ -1292,6 +1747,9 @@
 
   function resetTake() {
     ["payTakeAmt", "payTakeFor", "payTakeName", "payTakePhone"].forEach(function (id) { $(id).value = ""; });
+    resetPicker();
+    picker.clients = null;
+    picker.loading = null;
     take.url = "";
     take.urlKey = "";
     clearIntent();
@@ -1452,20 +1910,34 @@
 
   /** Makes the pay link (once per amount, description and client). */
   function takeLink(v) {
-    var key = v.cents + "|" + v.what + "|" + v.name;
+    var customer = pickerCustomer();
+    if (customer && customer.save && customer.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email)) {
+      return Promise.reject(new Error("Check the new client's email address."));
+    }
+    var key = v.cents + "|" + v.what + "|" + JSON.stringify(customer || null);
     if (take.url && take.urlKey === key) return Promise.resolve(take.url);
     return call("createDepositLink", {
       serviceAmountCents: v.cents,
       paymentKind: "payment",
       productName: v.what || "Payment",
       productDescription: v.name || undefined,
+      customer: customer,
       source: "web-payments",
       appVersion: "web",
     }).then(function (res) {
-      var url = res && res.data && res.data.url;
+      var data = (res && res.data) || {};
+      var url = data.url;
       if (!url) throw new Error("Couldn't create the pay link.");
       take.url = url;
       take.urlKey = key;
+      // A new client is saved now: later links pick them from the list (with their id).
+      if (customer && customer.save && data.customerId) {
+        picker.choice = { kind: "client", id: data.customerId, name: data.customerName || customer.name, phone: customer.phone };
+        picker.clients = null;
+        picker.loading = null;
+        setHidden("payTakeNewClient", true);
+        paintPickerTag();
+      }
       return url;
     });
   }
@@ -1526,6 +1998,7 @@
       });
     });
     $("payTakeAgain").addEventListener("click", resetTake);
+    wirePicker();
     $("payTakeTabCard").addEventListener("click", function () { setTakeTab("card"); });
     $("payTakeTabLink").addEventListener("click", function () { setTakeTab("link"); });
     $("payTakeContinue").addEventListener("click", continueToCard);

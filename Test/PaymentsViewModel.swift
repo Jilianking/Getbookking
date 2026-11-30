@@ -40,6 +40,8 @@ struct PaymentTransaction: Identifiable, Hashable {
     let sourcePassThroughFee: Double?
     /// The client's name, when the payment recorded it (web checkouts).
     var clientName: String? = nil
+    /// The Clients record the payment is tied to (set from a deposit link or Payments → Add name).
+    var clientId: String? = nil
     /// What the payment was for, e.g. "Full-day charter deposit".
     var serviceLabel: String? = nil
     /// The service part of the payment, before add-ons and fees.
@@ -114,10 +116,21 @@ struct PaymentTransaction: Identifiable, Hashable {
         if type == "refund" || isCustomerRefundLine {
             return "Refund"
         }
-        if let clientName, !clientName.isEmpty { return clientName }
-        let trimmed = (customerName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var trimmed = (customerName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        // The client's name is a label next to the title, so take it out of descriptions like "Sam Rivera · Half-day charter".
+        if let name = nameLabel {
+            if trimmed.caseInsensitiveCompare(name) == .orderedSame { trimmed = "" }
+            let prefix = name + " · "
+            if trimmed.lowercased().hasPrefix(prefix.lowercased()) { trimmed = String(trimmed.dropFirst(prefix.count)) }
+        }
         if !trimmed.isEmpty, trimmed.lowercased() != "payment" { return trimmed }
         return channelLabel
+    }
+
+    /// The client's name, shown as a label next to the title (refunds carry the refunded payment's name).
+    var nameLabel: String? {
+        let name = (clientName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? nil : name
     }
 
     private var isCustomerRefundLine: Bool {
@@ -175,10 +188,28 @@ struct PaymentTransaction: Identifiable, Hashable {
             .trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
             return Self.initials(from: name)
         }
-        return Self.initials(from: displayTitle)
+        return Self.initials(from: nameLabel ?? displayTitle)
     }
 
     var isPaid: Bool { isCredit && status != "pending" }
+
+    /// Client payments (not payouts, refunds, studio shares) can have a name added or changed.
+    var canAddName: Bool {
+        guard isCredit, !isPayoutLine, !isStudioShareLine, !isApplicationFeeRefundLine else { return false }
+        if type == "refund" || isCustomerRefundLine { return false }
+        if let chargeId, chargeId.hasPrefix("ch_") { return true }
+        if let paymentIntentId, paymentIntentId.hasPrefix("pi_") { return true }
+        return id.hasPrefix("txn_") || id.hasPrefix("demo_tx_")
+    }
+
+    /// No name to show: the title fell back to "Payment", "Deposit", "Tap to Pay on iPhone"…
+    var needsName: Bool {
+        guard canAddName, (clientName ?? "").isEmpty else { return false }
+        if displayTitle == channelLabel { return true }
+        let generic = ["tap to pay", "terminal", "deposit", "payment", "charge", "balance", "checkout", "pay link", "invoice"]
+        let title = displayTitle.lowercased()
+        return generic.contains { title.contains($0) }
+    }
 
     var allowsManualRefund: Bool {
         if refundBlocked { return false }
@@ -255,6 +286,7 @@ struct PaymentTransaction: Identifiable, Hashable {
             sourcePaymentService: sourceService.flatMap { $0 > 0 ? Double($0) / 100.0 : nil },
             sourcePassThroughFee: sourceSurcharge.flatMap { $0 > 0 ? Double($0) / 100.0 : nil },
             clientName: Self.trimmedNonEmpty(t["clientName"]),
+            clientId: Self.trimmedNonEmpty(t["clientId"]),
             serviceLabel: Self.trimmedNonEmpty(t["serviceLabel"]),
             serviceAmount: (t["serviceCents"] as? NSNumber).flatMap { $0.intValue > 0 ? Double($0.intValue) / 100 : nil },
             addonsLabel: Self.trimmedNonEmpty(t["addonsLabel"]),
@@ -1629,7 +1661,48 @@ class PaymentsViewModel: ObservableObject {
     }
 
     /// Creates a Stripe Payment Link for the service/deposit amount (fees grossed up server-side).
-    func createDepositLink(serviceAmountCents: Int, bookingRequestId: String? = nil, source: String) async {
+    /// "Visa ending 4242" / "Apple Pay · Visa 4242" for a charge, or nil when it isn't a card payment.
+    func paymentCardLabel(chargeId: String) async -> String? {
+        guard chargeId.hasPrefix("ch_") else { return nil }
+        guard let result = try? await functions.httpsCallable("getPaymentReceiptDetail").call(["chargeId": chargeId]),
+              let data = result.data as? [String: Any] else { return nil }
+        let last4 = (data["cardLast4"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        guard !last4.isEmpty else { return nil }
+        let brandRaw = (data["cardBrand"] as? String ?? "").lowercased()
+        let brands = ["visa": "Visa", "mastercard": "Mastercard", "amex": "Amex", "discover": "Discover",
+                      "jcb": "JCB", "diners": "Diners", "unionpay": "UnionPay"]
+        let brand = brands[brandRaw] ?? (brandRaw.isEmpty ? "Card" : brandRaw.capitalized)
+        let wallets = ["apple_pay": "Apple Pay", "google_pay": "Google Pay", "link": "Link"]
+        if let wallet = wallets[(data["cardWallet"] as? String ?? "").lowercased()] {
+            return "\(wallet) · \(brand) \(last4)"
+        }
+        return "\(brand) ending \(last4)"
+    }
+
+    /// Payments → Add name / Change. Returns the saved name and updates the list.
+    func setPaymentCustomer(_ transaction: PaymentTransaction, customer: [String: Any]) async throws -> String {
+        var payload: [String: Any] = ["transactionId": transaction.id, "customer": customer]
+        if let chargeId = transaction.chargeId { payload["chargeId"] = chargeId }
+        if let paymentIntentId = transaction.paymentIntentId { payload["paymentIntentId"] = paymentIntentId }
+        let result = try await functions.httpsCallable("setPaymentCustomer").call(payload)
+        let data = result.data as? [String: Any] ?? [:]
+        let name = (data["customerName"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let clientId = (data["customerId"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        for index in transactions.indices {
+            let sameRow = transactions[index].id == transaction.id
+            let refundOfIt = !transactions[index].isCredit && transaction.chargeId != nil && transactions[index].chargeId == transaction.chargeId
+            guard sameRow || refundOfIt else { continue }
+            transactions[index].clientName = name.isEmpty ? nil : name
+            transactions[index].clientId = clientId.isEmpty ? nil : clientId
+        }
+        if selectedTransaction?.id == transaction.id {
+            selectedTransaction?.clientName = name.isEmpty ? nil : name
+            selectedTransaction?.clientId = clientId.isEmpty ? nil : clientId
+        }
+        return name
+    }
+
+    func createDepositLink(serviceAmountCents: Int, bookingRequestId: String? = nil, customer: [String: Any]? = nil, source: String) async {
         guard serviceAmountCents >= 50 else { return }
         isCreatingDepositLink = true
         errorMessage = nil
@@ -1643,6 +1716,8 @@ class PaymentsViewModel: ObservableObject {
             if let bookingRequestId, !bookingRequestId.isEmpty {
                 payload["bookingRequestId"] = bookingRequestId
             }
+            // Who it's for (existing, new, or guest); the name shows on the payment.
+            if let customer { payload["customer"] = customer }
             let result = try await functions.httpsCallable("createDepositLink").call(payload)
             let data = result.data as? [String: Any]
             let urlString = data?["url"] as? String

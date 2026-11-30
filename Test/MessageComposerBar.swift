@@ -118,7 +118,7 @@ struct MessageComposerBar: View {
     @State private var photoPickerItems: [PhotosPickerItem] = []
     @State private var pendingPhotos: [PendingMessagePhoto] = []
 
-    private static let maxPendingPhotos = 5
+    private static let maxPendingPhotos = 10
 
     private var usablePresets: [String] {
         quickPresets

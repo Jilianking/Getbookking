@@ -295,7 +295,11 @@ class FirebaseService: ObservableObject {
             paymentUrl: (paymentUrl?.isEmpty == false) ? paymentUrl : nil,
             mediaUrls: mediaUrls,
             deliveryFailed: direction == "outbound" && (status == "failed" || status == "undelivered"),
-            systemKind: (systemKind?.isEmpty == false) ? systemKind : nil
+            systemKind: (systemKind?.isEmpty == false) ? systemKind : nil,
+            igUnsent: data["igUnsent"] as? Bool ?? false,
+            igShare: InstagramShare.from(data["igShare"]),
+            mediaKinds: (data["mediaKinds"] as? [Any] ?? []).map { ($0 as? String) ?? "image" },
+            hiddenFromInbox: data["hiddenAt"] != nil
         )
     }
 
@@ -432,7 +436,7 @@ class FirebaseService: ObservableObject {
         }) {
             payload["threadPreview"] = preview
         } else if message.hasMedia, message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            payload["threadPreview"] = Message.photoThreadPreview
+            payload["threadPreview"] = Message.photoThreadPreview(count: message.mediaUrls.count)
         }
         let media = message.mediaUrls
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }

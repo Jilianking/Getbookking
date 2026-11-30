@@ -30,6 +30,8 @@ const IG_APP_ID = "1646058753784138";
 const IG_SCOPES = "instagram_business_basic,instagram_business_manage_messages";
 const GRAPH = "https://graph.instagram.com";
 const WINDOW_MS = 24 * 60 * 60 * 1000;
+/** Webhook fields each connected account subscribes to (messaging_seen = read receipts). */
+const SUBSCRIBED_FIELDS = "messages,messaging_seen";
 const STATE_TTL_MS = 15 * 60 * 1000;
 const REGION = "us-central1";
 
@@ -435,7 +437,7 @@ async function fetchScopedProfile(scopedUserId, token) {
 
 async function subscribeMessages(token) {
   const url = new URL(`${GRAPH}/v21.0/me/subscribed_apps`);
-  url.searchParams.set("subscribed_fields", "messages");
+  url.searchParams.set("subscribed_fields", SUBSCRIBED_FIELDS);
   url.searchParams.set("access_token", token);
   const res = await fetch(url, { method: "POST" });
   const json = await readJson(res);
@@ -539,7 +541,7 @@ const runtimeSecrets = [metaAppSecret, metaInstagramAppSecret, metaWebhookVerify
 
 const metaInstagramWebhook = functions
   .region(REGION)
-  .runWith({ secrets: runtimeSecrets })
+  .runWith({ secrets: runtimeSecrets, timeoutSeconds: 120, memory: "512MB" })
   .https.onRequest(async (req, res) => {
     if (req.method === "GET") {
       const mode = hubParam(req, "mode");
@@ -615,9 +617,320 @@ async function handleWebhookEntry(entry) {
   }
 }
 
+function tenantCol(tenantId, name) {
+  return getDb().collection("tenants").doc(tenantId).collection(name);
+}
+
+/** The client read the shop's messages (messaging_seen). Shows "Seen 2:14 PM" in the app. */
+async function handleSeenEvent(located, igUserId, event) {
+  const customerId = ((event.sender && event.sender.id) || "").toString().trim();
+  if (!customerId || customerId === igUserId) return;
+  const at = admin.firestore.Timestamp.fromMillis(eventMs(event.timestamp));
+  const mid = ((event.read && event.read.mid) || "").toString().trim();
+  const threadRef = tenantCol(located.tenantId, "smsThreads").doc(threadIdFor(igUserId, customerId));
+  try {
+    const patch = { igClientSeenAt: at };
+    if (mid) patch.igClientSeenMid = mid;
+    await threadRef.update(patch);
+  } catch (e) {
+    // No conversation yet (or it was removed): nothing to mark.
+    if (e && e.code !== 5) console.warn("instagram seen", e.message || e);
+  }
+}
+
+/** The client unsent a message: keep the bubble, drop what it said. */
+async function handleUnsend(located, igUserId, event, message) {
+  const logId = logDocId(message.mid);
+  if (!logId) return;
+  const logRef = tenantCol(located.tenantId, "smsLog").doc(logId);
+  const snap = await logRef.get();
+  if (!snap.exists) return;
+  const log = snap.data() || {};
+  await deleteInstagramMediaCopies(located.tenantId, log.mediaUrls);
+  const del = admin.firestore.FieldValue.delete();
+  await logRef.set(
+    {
+      igUnsent: true,
+      igUnsentAt: admin.firestore.Timestamp.fromMillis(eventMs(event.timestamp)),
+      body: "",
+      mediaUrls: del,
+      mediaKinds: del,
+      igShare: del,
+    },
+    { merge: true }
+  );
+  const threadId = (log.threadId || "").toString();
+  if (!threadId) return;
+  const threadRef = tenantCol(located.tenantId, "smsThreads").doc(threadId);
+  const threadSnap = await threadRef.get();
+  if (!threadSnap.exists) return;
+  const thread = threadSnap.data() || {};
+  const lastAt = thread.lastMessageAt && thread.lastMessageAt.toMillis ? thread.lastMessageAt.toMillis() : 0;
+  const logAt = log.createdAt && log.createdAt.toMillis ? log.createdAt.toMillis() : -1;
+  // Only rewrite the preview when the unsent message was the latest one.
+  if (lastAt && lastAt === logAt) {
+    await threadRef.set({ lastMessageBody: "Message unsent" }, { merge: true });
+  }
+}
+
+const IG_MEDIA_PREFIX = (tenantId) => `tenants/${tenantId}/smsMedia/`;
+const IG_MEDIA_MAX_PER_MESSAGE = 30;
+const IG_MEDIA_MAX_BYTES = 40 * 1024 * 1024;
+/** Before 2026-11-29 the server kept only 5 photos per message, so 5 may mean some were cut. */
+const IG_OLD_MEDIA_LIMIT = 5;
+const IG_MEDIA_REPAIR_VERSION = 1;
+const IG_SHARE_TYPES = { ig_reel: "reel", reel: "reel", ig_post: "post", share: "post", post: "post" };
+
+function cleanHttps(raw) {
+  const url = (raw || "").toString().trim();
+  return url.startsWith("https://") ? url.slice(0, 2000) : "";
+}
+
+function igMediaExtension(contentType) {
+  const ct = (contentType || "").toString().toLowerCase();
+  if (ct.includes("png")) return "png";
+  if (ct.includes("gif")) return "gif";
+  if (ct.includes("webp")) return "webp";
+  if (ct.includes("heic")) return "heic";
+  if (ct.includes("mp4")) return "mp4";
+  if (ct.includes("quicktime")) return "mov";
+  if (ct.startsWith("audio/")) return ct.includes("mpeg") ? "mp3" : "m4a";
+  if (ct.startsWith("video/")) return "mp4";
+  return "jpg";
+}
+
+/** Guess from a saved file's name (our copies end in .mp4 / .m4a / .jpg ...). */
+function mediaKindFromUrl(url) {
+  const path = (url || "").toString().split("?")[0].toLowerCase();
+  if (/\.(mp4|mov|m4v)$/.test(path) || /%2f[^/]*\.(mp4|mov|m4v)$/.test(path)) return "video";
+  if (/\.(m4a|mp3|aac|wav)$/.test(path)) return "audio";
+  return "image";
+}
+
+function isOurCopy(url) {
+  return /^https:\/\/firebasestorage\.googleapis\.com\//i.test((url || "").toString());
+}
+
+/**
+ * Instagram's photo/video links expire, so keep our own copy (same private folder as texted photos).
+ * items: [{ url, hint: "image"|"video"|"audio"|"file", keep? }]. Returns [{ url, kind, failed? }] in order.
+ * A file that can't be copied keeps Instagram's link and is marked failed.
+ */
+async function persistInstagramMedia(tenantId, logId, items) {
+  if (!items.length) return [];
+  const bucket = admin.storage().bucket();
+  const stamp = Date.now();
+  const tag = ((logId || "").slice(-24) || stamp.toString(36)).replace(/[^A-Za-z0-9_-]/g, "_");
+  return Promise.all(
+    items.map(async (item, i) => {
+      const hint = item.hint || "image";
+      if (item.keep) return { url: item.url, kind: hint };
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 20000);
+      try {
+        const res = await fetch(item.url, { redirect: "follow", signal: controller.signal });
+        if (!res.ok) return { url: item.url, kind: hint, failed: true };
+        const contentType = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+        const main = contentType.split("/")[0];
+        if (!["image", "video", "audio"].includes(main)) return { url: item.url, kind: hint, failed: true };
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (!buf.length || buf.length > IG_MEDIA_MAX_BYTES) return { url: item.url, kind: main, failed: !buf.length };
+        const token = crypto.randomUUID();
+        const path = `${IG_MEDIA_PREFIX(tenantId)}ig_${stamp}_${tag}_${i}.${igMediaExtension(contentType)}`;
+        await bucket.file(path).save(buf, {
+          resumable: false,
+          metadata: { contentType, metadata: { firebaseStorageDownloadTokens: token } },
+        });
+        return {
+          url: `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(path)}?alt=media&token=${token}`,
+          kind: main,
+        };
+      } catch (e) {
+        console.warn("instagram media save", e && e.message ? e.message : e);
+        return { url: item.url, kind: hint, failed: true };
+      } finally {
+        clearTimeout(timer);
+      }
+    })
+  );
+}
+
+/** Removes our saved copies (used when the client unsends). */
+async function deleteInstagramMediaCopies(tenantId, urls) {
+  const prefix = IG_MEDIA_PREFIX(tenantId);
+  const bucket = admin.storage().bucket();
+  await Promise.all(
+    (Array.isArray(urls) ? urls : []).map(async (url) => {
+      const match = /\/o\/([^?]+)/.exec((url || "").toString());
+      const path = match ? decodeURIComponent(match[1]) : "";
+      if (!path.startsWith(prefix)) return;
+      try {
+        await bucket.file(path).delete();
+      } catch (_) {
+        // Already gone.
+      }
+    })
+  );
+}
+
+/**
+ * What a webhook message carries: the files to show, plus a Reel / Post / Story label.
+ * Shared reels and posts, story mentions and story replies all come with a media link.
+ */
+function mediaFromWebhookMessage(message) {
+  const attachments = Array.isArray(message.attachments) ? message.attachments : [];
+  const items = [];
+  let share = null;
+  for (const item of attachments) {
+    const type = ((item && item.type) || "").toString().toLowerCase();
+    const payload = (item && item.payload) || {};
+    const url = cleanHttps(payload.url || payload.story_media_url);
+    if (IG_SHARE_TYPES[type]) {
+      if (!share) {
+        share = {
+          kind: IG_SHARE_TYPES[type],
+          context: "shared",
+          title: (payload.title || "").toString().trim().slice(0, 200),
+          mediaId: (payload.reel_video_id || payload.ig_post_media_id || "").toString().trim().slice(0, 64),
+        };
+      }
+      if (url) items.push({ url, hint: IG_SHARE_TYPES[type] === "reel" ? "video" : "image" });
+      continue;
+    }
+    if (type === "story_mention") {
+      if (!share) share = { kind: "story", context: "mention" };
+      if (url) items.push({ url, hint: "image" });
+      continue;
+    }
+    if (url) {
+      const hint = ["video", "audio", "file"].includes(type) ? type : "image";
+      items.push({ url, hint });
+    }
+  }
+  const story = message.reply_to && message.reply_to.story;
+  if (story) {
+    if (!share) share = { kind: "story", context: "reply" };
+    const url = cleanHttps(story.url);
+    if (url) items.push({ url, hint: "image" });
+  }
+  return { items: items.slice(0, IG_MEDIA_MAX_PER_MESSAGE), share };
+}
+
+/** Conversation list text for a message with no words. */
+function mediaPreview(share, kinds) {
+  if (share) {
+    if (share.kind === "story") return share.context === "mention" ? "Mentioned you in their story" : "Replied to your story";
+    return share.kind === "reel" ? "Shared a reel" : "Shared a post";
+  }
+  const list = (kinds || []).filter((k) => k !== "missing");
+  if (!list.length) return "Attachment";
+  if (list.every((k) => k === "audio")) return "Voice message";
+  if (list.length === 1) return list[0] === "video" ? "Video" : "Photo";
+  if (list.every((k) => k === "image")) return `${list.length} photos`;
+  if (list.every((k) => k === "video")) return `${list.length} videos`;
+  return `${list.length} photos and videos`;
+}
+
+/**
+ * Asks Instagram for a message again to get fresh file links (and every photo, not just 5).
+ * Instagram only answers for recent messages (about the last 20 in a conversation).
+ */
+async function refetchInstagramMessageMedia(token, mid) {
+  for (const fields of ["id,attachments,shares,story", "id,attachments"]) {
+    try {
+      const url = new URL(`${GRAPH}/v21.0/${encodeURIComponent(mid)}`);
+      url.searchParams.set("fields", fields);
+      url.searchParams.set("access_token", token);
+      // eslint-disable-next-line no-await-in-loop
+      const res = await fetch(url);
+      // eslint-disable-next-line no-await-in-loop
+      const json = await readJson(res);
+      if (!res.ok || !json) continue;
+      const items = [];
+      let share = null;
+      const attachments = (json.attachments && Array.isArray(json.attachments.data) && json.attachments.data) || [];
+      for (const a of attachments) {
+        const video = a.video_data && cleanHttps(a.video_data.url);
+        const image = a.image_data && cleanHttps(a.image_data.url);
+        const file = cleanHttps(a.file_url);
+        const mime = (a.mime_type || "").toString().toLowerCase();
+        if (video) items.push({ url: video, hint: "video" });
+        else if (image) items.push({ url: image, hint: "image" });
+        else if (file) items.push({ url: file, hint: mime.startsWith("video") ? "video" : mime.startsWith("audio") ? "audio" : "image" });
+      }
+      const shares = (json.shares && Array.isArray(json.shares.data) && json.shares.data) || [];
+      for (const s of shares) {
+        const link = cleanHttps(s.link);
+        if (!share) share = { kind: "post", context: "shared", title: (s.name || "").toString().trim().slice(0, 200) };
+        if (link && !/^https:\/\/(www\.)?instagram\.com\//i.test(link)) items.push({ url: link, hint: "image" });
+        else if (link) share.url = link;
+      }
+      const story = json.story && (json.story.reply_to || json.story.mention);
+      if (story) {
+        share = { kind: "story", context: json.story.mention ? "mention" : "reply" };
+        const link = cleanHttps(story.link);
+        if (link) items.push({ url: link, hint: "image" });
+      }
+      return { items: items.slice(0, IG_MEDIA_MAX_PER_MESSAGE), share };
+    } catch (e) {
+      console.warn("instagram refetch", e && e.message ? e.message : e);
+    }
+  }
+  return null;
+}
+
+/** Saves our own copy of an older message's photos/videos (and recovers cut-off photos when Instagram allows). */
+async function repairLogMedia(tenantId, logId, log, token) {
+  const urls = (Array.isArray(log.mediaUrls) ? log.mediaUrls : []).map((u) => (u || "").toString()).filter(Boolean);
+  const mid = (log.igMid || logId || "").toString();
+  let share = null;
+  let triedGraph = false;
+  const fromGraph = async () => {
+    triedGraph = true;
+    if (!token || !mid) return null;
+    const fresh = await refetchInstagramMessageMedia(token, mid);
+    if (!fresh || !fresh.items.length) {
+      if (fresh && fresh.share) share = fresh.share;
+      return null;
+    }
+    share = fresh.share;
+    return persistInstagramMedia(tenantId, logId, fresh.items);
+  };
+
+  let result = null;
+  if (urls.length === IG_OLD_MEDIA_LIMIT) result = await fromGraph();
+  if (!result) {
+    result = await persistInstagramMedia(
+      tenantId,
+      logId,
+      urls.map((url) => ({ url, hint: mediaKindFromUrl(url), keep: isOurCopy(url) }))
+    );
+    if (result.some((r) => r.failed) && !triedGraph) {
+      const again = await fromGraph();
+      const ok = (list) => list.filter((r) => !r.failed).length;
+      if (again && ok(again) >= ok(result)) result = again;
+    }
+  }
+  const patch = {
+    mediaUrls: result.map((r) => r.url),
+    mediaKinds: result.map((r) => (r.failed ? "missing" : r.kind)),
+    igMediaRepairedAt: admin.firestore.FieldValue.serverTimestamp(),
+  };
+  if (share && !log.igShare) patch.igShare = share;
+  return patch;
+}
+
 async function handleMessagingEvent(located, igUserId, token, event) {
+  if (event && event.read) {
+    await handleSeenEvent(located, igUserId, event);
+    return;
+  }
   const message = event && event.message;
   if (!message) return;
+  if (message.is_deleted === true) {
+    await handleUnsend(located, igUserId, event, message);
+    return;
+  }
   const isEcho = message.is_echo === true;
   const senderId = ((event.sender && event.sender.id) || "").toString().trim();
   const recipientId = ((event.recipient && event.recipient.id) || "").toString().trim();
@@ -625,18 +938,8 @@ async function handleMessagingEvent(located, igUserId, token, event) {
   if (!customerId || customerId === igUserId) return;
 
   const text = (message.text || "").toString();
-  const attachments = Array.isArray(message.attachments) ? message.attachments : [];
-  const mediaUrls = attachments
-    .map((item) => {
-      const url =
-        (item && item.payload && item.payload.url) ||
-        (item && item.payload && item.payload.story_media_url) ||
-        "";
-      return url.toString().trim();
-    })
-    .filter((url) => url.startsWith("https://"))
-    .slice(0, 5);
-  if (!text.trim() && !mediaUrls.length) return;
+  const { items: mediaItems, share } = mediaFromWebhookMessage(message);
+  if (!text.trim() && !mediaItems.length && !share) return;
 
   const at = eventMs(event.timestamp);
   const threadId = threadIdFor(igUserId, customerId);
@@ -653,9 +956,7 @@ async function handleMessagingEvent(located, igUserId, token, event) {
 
   const preview = text.trim()
     ? text.trim().slice(0, 500)
-    : mediaUrls.length
-      ? "Photo"
-      : "Attachment";
+    : mediaPreview(share, mediaItems.map((m) => m.hint));
   const direction = isEcho ? "outbound" : "inbound";
   const logPayload = {
     channel: "instagram",
@@ -670,8 +971,9 @@ async function handleMessagingEvent(located, igUserId, token, event) {
     smsLineScope: located.smsLineScope,
     createdAt: admin.firestore.Timestamp.fromMillis(at),
   };
-  if (mediaUrls.length) logPayload.mediaUrls = mediaUrls;
+  if (share) logPayload.igShare = share;
   if (igUsername) logPayload.igUsername = igUsername;
+  if (message.mid) logPayload.igMid = message.mid.toString().slice(0, 1000);
 
   const logId = logDocId(message.mid);
   const logRef = logId
@@ -683,13 +985,14 @@ async function handleMessagingEvent(located, igUserId, token, event) {
     : getDb().collection("tenants").doc(located.tenantId).collection("smsLog").doc();
 
   let created = false;
-  if (logId) {
-    const existing = await logRef.get();
-    if (!existing.exists) {
-      await logRef.set(logPayload);
-      created = true;
+  const existing = logId ? await logRef.get() : null;
+  if (!existing || !existing.exists) {
+    // Copy photos/videos only for new messages (Meta can deliver the same event twice).
+    if (mediaItems.length) {
+      const saved = await persistInstagramMedia(located.tenantId, logId, mediaItems);
+      logPayload.mediaUrls = saved.map((r) => r.url);
+      logPayload.mediaKinds = saved.map((r) => r.kind);
     }
-  } else {
     await logRef.set(logPayload);
     created = true;
   }
@@ -704,6 +1007,7 @@ async function handleMessagingEvent(located, igUserId, token, event) {
     assignedMemberUid: located.assignedMemberUid || "",
     smsLineScope: located.smsLineScope,
     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    hiddenAt: admin.firestore.FieldValue.delete(),
   };
   if (!isEcho) {
     threadPatch.igWindowExpiresAt = admin.firestore.Timestamp.fromMillis(at + WINDOW_MS);
@@ -800,6 +1104,7 @@ const instagramOAuthCallback = functions
         igConnectedByUid: caller.uid,
         igProvisionError: provisionError,
       };
+      if (!provisionError) patch.igSubscribedFields = SUBSCRIBED_FIELDS;
       await accountRef(caller, state.scope).set(patch, { merge: true });
       const note = provisionError
         ? `Connected @${profile.username}. ${provisionError} You can close this and return to Get Bookking.`
@@ -889,6 +1194,96 @@ const disconnectInstagram = functions
     return { ok: true };
   });
 
+/**
+ * Loads an Instagram conversation the caller may act on, plus the business account and token.
+ * needsWindow: Instagram only allows sends within 24 hours of the client's last message.
+ */
+async function loadThreadForCaller(caller, threadId, { needsWindow = false, needsToken = true } = {}) {
+  if (!threadId.startsWith("ig:")) {
+    throw new functions.https.HttpsError("invalid-argument", "An Instagram conversation is required.");
+  }
+  const threadRef = tenantCol(caller.tenantId, "smsThreads").doc(threadId);
+  const threadSnap = await threadRef.get();
+  if (!threadSnap.exists) {
+    throw new functions.https.HttpsError("not-found", "Conversation not found.");
+  }
+  const thread = threadSnap.data() || {};
+  if ((thread.channel || "").toString() !== "instagram") {
+    throw new functions.https.HttpsError("failed-precondition", "This is not an Instagram conversation.");
+  }
+  const scope = (thread.smsLineScope || "tenant").toString();
+  const assigned = (thread.assignedMemberUid || "").toString().trim();
+  if (scope === "member") {
+    if (assigned !== caller.uid) {
+      throw new functions.https.HttpsError(
+        "permission-denied",
+        "You can only reply in your own Instagram conversations."
+      );
+    }
+  } else if (!(caller.isOwner || caller.accessRole === "manager")) {
+    throw new functions.https.HttpsError(
+      "permission-denied",
+      "You do not have permission to reply to the business Instagram."
+    );
+  }
+  if (needsWindow) {
+    const exp = thread.igWindowExpiresAt;
+    const expMs = exp && typeof exp.toMillis === "function" ? exp.toMillis() : 0;
+    if (!expMs || expMs < Date.now()) {
+      throw new functions.https.HttpsError("failed-precondition", WINDOW_CLOSED_MESSAGE);
+    }
+  }
+  const customerId = (thread.igScopedUserId || "").toString().trim();
+  const parts = threadId.split(":");
+  const businessIgId = parts.length >= 3 ? parts[1] : "";
+  if (!customerId || !businessIgId) {
+    throw new functions.https.HttpsError("failed-precondition", "This Instagram conversation is incomplete.");
+  }
+  const out = { threadRef, thread, scope, assigned, customerId, businessIgId, token: "" };
+  if (!needsToken) return out;
+  out.token = await tokenForThread(caller, out);
+  return out;
+}
+
+/** The connected account's Instagram token for a conversation (throws if not connected). */
+async function tokenForThread(caller, { scope, businessIgId }) {
+  const accountDoc =
+    scope === "member"
+      ? getDb().collection("users").doc(caller.uid)
+      : getDb().collection("tenants").doc(caller.tenantId);
+  const accountSnap = await accountDoc.get();
+  let account = accountSnap.exists ? accountSnap.data() || {} : {};
+  account = await maybeRefreshAccount(accountDoc, account);
+  if ((account.igStatus || "") !== "connected" || (account.igUserId || "") !== businessIgId) {
+    throw new functions.https.HttpsError(
+      "failed-precondition",
+      "Instagram is not connected for this conversation."
+    );
+  }
+  const token = (account.igToken || "").toString().trim();
+  if (!token) {
+    throw new functions.https.HttpsError("failed-precondition", "Instagram login expired. Connect again.");
+  }
+  return token;
+}
+
+async function graphSend(ctx, message) {
+  const url = new URL(`${GRAPH}/v21.0/${encodeURIComponent(ctx.businessIgId)}/messages`);
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${ctx.token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ recipient: { id: ctx.customerId }, ...message }),
+  });
+  const json = await readJson(res);
+  if (!res.ok) {
+    const raw = graphErrorMessage(json, "Instagram could not send that message.");
+    const lowered = raw.toLowerCase();
+    const msg = lowered.includes("24") || lowered.includes("window") ? WINDOW_CLOSED_MESSAGE : raw;
+    throw new functions.https.HttpsError("failed-precondition", msg);
+  }
+  return json;
+}
+
 const sendClientInstagramMessage = functions
   .region(REGION)
   .runWith({ secrets: runtimeSecrets })
@@ -900,7 +1295,17 @@ const sendClientInstagramMessage = functions
     assertPaid(caller, !caller.isOwner);
     const threadId = ((data && data.threadId) || "").toString().trim();
     const body = ((data && data.body) || "").toString().trim();
-    if (!threadId.startsWith("ig:") || !body) {
+    // Forward: a photo or video already saved in this shop's message storage.
+    const mediaUrl = ((data && data.mediaUrl) || "").toString().trim();
+    const mediaKindRaw = ((data && data.mediaKind) || "image").toString().trim().toLowerCase();
+    const mediaKind = ["image", "video", "audio"].includes(mediaKindRaw) ? mediaKindRaw : "image";
+    if (mediaUrl) {
+      const ownPrefix = encodeURIComponent(IG_MEDIA_PREFIX(caller.tenantId));
+      if (!isOurCopy(mediaUrl) || !mediaUrl.includes(`/o/${ownPrefix}`) || mediaUrl.length > 2000) {
+        throw new functions.https.HttpsError("invalid-argument", "That photo or video can't be forwarded.");
+      }
+    }
+    if (!threadId.startsWith("ig:") || (!body && !mediaUrl)) {
       throw new functions.https.HttpsError(
         "invalid-argument",
         "A message and an Instagram conversation are required."
@@ -912,87 +1317,16 @@ const sendClientInstagramMessage = functions
         "Instagram messages are limited to 1000 characters."
       );
     }
-    const threadRef = getDb()
-      .collection("tenants")
-      .doc(caller.tenantId)
-      .collection("smsThreads")
-      .doc(threadId);
-    const threadSnap = await threadRef.get();
-    if (!threadSnap.exists) {
-      throw new functions.https.HttpsError("not-found", "Conversation not found.");
-    }
-    const thread = threadSnap.data() || {};
-    if ((thread.channel || "").toString() !== "instagram") {
-      throw new functions.https.HttpsError("failed-precondition", "This is not an Instagram conversation.");
-    }
-    const scope = (thread.smsLineScope || "tenant").toString();
-    const assigned = (thread.assignedMemberUid || "").toString().trim();
-    if (scope === "member") {
-      if (assigned !== caller.uid) {
-        throw new functions.https.HttpsError(
-          "permission-denied",
-          "You can only reply in your own Instagram conversations."
-        );
-      }
-    } else if (!(caller.isOwner || caller.accessRole === "manager")) {
-      throw new functions.https.HttpsError(
-        "permission-denied",
-        "You do not have permission to reply to the business Instagram."
-      );
-    }
-    const exp = thread.igWindowExpiresAt;
-    const expMs = exp && typeof exp.toMillis === "function" ? exp.toMillis() : 0;
-    if (!expMs || expMs < Date.now()) {
-      throw new functions.https.HttpsError("failed-precondition", WINDOW_CLOSED_MESSAGE);
-    }
-    const customerId = (thread.igScopedUserId || "").toString().trim();
-    const parts = threadId.split(":");
-    const businessIgId = parts.length >= 3 ? parts[1] : "";
-    if (!customerId || !businessIgId) {
-      throw new functions.https.HttpsError("failed-precondition", "This Instagram conversation is incomplete.");
-    }
+    const ctx = await loadThreadForCaller(caller, threadId, { needsWindow: true });
 
-    const accountDoc =
-      scope === "member"
-        ? getDb().collection("users").doc(caller.uid)
-        : getDb().collection("tenants").doc(caller.tenantId);
-    let accountSnap = await accountDoc.get();
-    let account = accountSnap.exists ? accountSnap.data() || {} : {};
-    account = await maybeRefreshAccount(accountDoc, account);
-    if ((account.igStatus || "") !== "connected" || (account.igUserId || "") !== businessIgId) {
-      throw new functions.https.HttpsError(
-        "failed-precondition",
-        "Instagram is not connected for this conversation."
-      );
-    }
-    const token = (account.igToken || "").toString().trim();
-    if (!token) {
-      throw new functions.https.HttpsError("failed-precondition", "Instagram login expired. Connect again.");
-    }
+    const json = await graphSend(
+      ctx,
+      mediaUrl
+        ? { message: { attachment: { type: mediaKind, payload: { url: mediaUrl } } } }
+        : { message: { text: body } }
+    );
 
-    const url = new URL(`${GRAPH}/v21.0/${encodeURIComponent(businessIgId)}/messages`);
-    const res = await fetch(url, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        recipient: { id: customerId },
-        message: { text: body },
-      }),
-    });
-    const json = await readJson(res);
-    if (!res.ok) {
-      const raw = graphErrorMessage(json, "Instagram could not send that message.");
-      const lowered = raw.toLowerCase();
-      const message =
-        lowered.includes("24") || lowered.includes("window")
-          ? WINDOW_CLOSED_MESSAGE
-          : raw;
-      throw new functions.https.HttpsError("failed-precondition", message);
-    }
-
+    const thread = ctx.thread;
     const clientName = (
       displayHandle(thread.igUsername) ||
       (data && data.clientName) ||
@@ -1004,32 +1338,35 @@ const sendClientInstagramMessage = functions
     const now = admin.firestore.FieldValue.serverTimestamp();
     const messageId = (json.message_id || "").toString().trim();
     const logId = logDocId(messageId);
-    const logCollection = getDb()
-      .collection("tenants")
-      .doc(caller.tenantId)
-      .collection("smsLog");
+    const logCollection = tenantCol(caller.tenantId, "smsLog");
     const logRef = logId ? logCollection.doc(logId) : logCollection.doc();
-    // The echo webhook uses this same message id. Skip if it already arrived.
+    const preview = mediaUrl ? (mediaKind === "video" ? "Video" : mediaKind === "audio" ? "Voice message" : "Photo") : body.slice(0, 500);
+    // The echo webhook uses this same message id; skip if it already logged this message.
     const existingLog = logId ? await logRef.get() : null;
     if (!existingLog || !existingLog.exists) {
-      await logRef.set({
+      const log = {
         channel: "instagram",
         direction: "outbound",
-        from: businessIgId,
-        to: customerId,
+        from: ctx.businessIgId,
+        to: ctx.customerId,
         threadId,
-        body: body.slice(0, 1000),
+        body: mediaUrl ? "" : body.slice(0, 1000),
         clientName,
-        igScopedUserId: customerId,
-        assignedMemberUid: assigned,
-        smsLineScope: scope,
+        igScopedUserId: ctx.customerId,
+        assignedMemberUid: ctx.assigned,
+        smsLineScope: ctx.scope,
         createdAt: now,
-      });
+      };
+      if (mediaUrl) {
+        log.mediaUrls = [mediaUrl];
+        log.mediaKinds = [mediaKind];
+      }
+      await logRef.set(log);
     }
-    await threadRef.set(
+    await ctx.threadRef.set(
       {
         lastDirection: "outbound",
-        lastMessageBody: body.slice(0, 500),
+        lastMessageBody: preview,
         lastMessageAt: now,
         clientName,
         updatedAt: now,
@@ -1039,6 +1376,117 @@ const sendClientInstagramMessage = functions
     return { ok: true, threadId };
   });
 
+/**
+ * Older Instagram photos and videos were saved as Instagram links (they expire) and only 5 photos
+ * per message were kept. When a conversation opens, save our own copies, ask Instagram again for
+ * cut-off or expired files, and record which files are videos. Runs once per conversation; never
+ * throws to the app. Params: { threadId }
+ */
+const repairInstagramThreadMedia = functions
+  .region(REGION)
+  .runWith({ secrets: runtimeSecrets, timeoutSeconds: 300, memory: "512MB" })
+  .https.onCall(async (data, context) => {
+    if (!context.auth) return { ok: false };
+    try {
+      const caller = await loadCaller(context.auth.uid);
+      const threadId = ((data && data.threadId) || "").toString().trim();
+      const ctx = await loadThreadForCaller(caller, threadId, { needsToken: false });
+      if (ctx.thread.igMediaRepairV === IG_MEDIA_REPAIR_VERSION) return { ok: true, skipped: true };
+      let token = "";
+      try {
+        token = await tokenForThread(caller, ctx);
+      } catch (_) {
+        // Not connected any more: still copy links that work.
+      }
+      const logs = await tenantCol(caller.tenantId, "smsLog").where("threadId", "==", threadId).get();
+      const started = Date.now();
+      let fixed = 0;
+      let pending = 0;
+      for (const doc of logs.docs) {
+        const log = doc.data() || {};
+        if ((log.channel || "") !== "instagram" || log.igUnsent === true || Array.isArray(log.mediaKinds)) continue;
+        if (!Array.isArray(log.mediaUrls) || !log.mediaUrls.length) continue;
+        if (Date.now() - started > 240000) {
+          pending += 1;
+          continue;
+        }
+        // eslint-disable-next-line no-await-in-loop
+        const patch = await repairLogMedia(caller.tenantId, doc.id, log, token);
+        // eslint-disable-next-line no-await-in-loop
+        await doc.ref.set(patch, { merge: true });
+        fixed += 1;
+      }
+      if (!pending) await ctx.threadRef.set({ igMediaRepairV: IG_MEDIA_REPAIR_VERSION }, { merge: true });
+      return { ok: true, fixed, pending };
+    } catch (e) {
+      console.warn("repairInstagramThreadMedia", (e && e.message) || e);
+      return { ok: false };
+    }
+  });
+
+/**
+ * Lets the client see "Seen" when the shop opens their messages (sender_action mark_seen).
+ * Best effort: never throws to the app. Params: { threadId }
+ */
+const markInstagramThreadSeen = functions
+  .region(REGION)
+  .runWith({ secrets: runtimeSecrets })
+  .https.onCall(async (data, context) => {
+    if (!context.auth) return { ok: false };
+    try {
+      const caller = await loadCaller(context.auth.uid);
+      const threadId = ((data && data.threadId) || "").toString().trim();
+      const ctx = await loadThreadForCaller(caller, threadId, { needsWindow: true });
+      if ((ctx.thread.lastDirection || "") !== "inbound") return { ok: true, skipped: true };
+      await graphSend(ctx, { sender_action: "mark_seen" });
+      return { ok: true };
+    } catch (e) {
+      console.warn("markInstagramThreadSeen", (e && e.message) || e);
+      return { ok: false };
+    }
+  });
+
+/**
+ * "Delete from Get Bookking": hides a message or a whole conversation in the inbox only.
+ * Instagram itself does not allow a business to delete DMs. Params: { threadId, messageId? }
+ */
+const hideInstagramInboxItem = functions
+  .region(REGION)
+  .https.onCall(async (data, context) => {
+    if (!context.auth) {
+      throw new functions.https.HttpsError("unauthenticated", "Must be signed in.");
+    }
+    const caller = await loadCaller(context.auth.uid);
+    const threadId = ((data && data.threadId) || "").toString().trim();
+    const messageId = ((data && data.messageId) || "").toString().trim();
+    const ctx = await loadThreadForCaller(caller, threadId, { needsToken: false });
+    const stamp = { hiddenAt: admin.firestore.FieldValue.serverTimestamp(), hiddenByUid: caller.uid };
+    if (messageId) {
+      const logRef = tenantCol(caller.tenantId, "smsLog").doc(messageId);
+      const snap = await logRef.get();
+      if (!snap.exists || (snap.data() || {}).threadId !== threadId) {
+        throw new functions.https.HttpsError("not-found", "Message not found.");
+      }
+      await logRef.set(stamp, { merge: true });
+      return { ok: true };
+    }
+    await ctx.threadRef.set(stamp, { merge: true });
+    return { ok: true };
+  });
+
+/** Accounts connected before a new webhook field was added get subscribed to it once. */
+async function ensureSubscribedFields(docRef, data) {
+  if ((data.igSubscribedFields || "") === SUBSCRIBED_FIELDS) return;
+  const token = ((data && data.igToken) || "").toString().trim();
+  if (!token) return;
+  try {
+    await subscribeMessages(token);
+    await docRef.set({ igSubscribedFields: SUBSCRIBED_FIELDS }, { merge: true });
+  } catch (e) {
+    console.warn("ensureSubscribedFields", e.message || e);
+  }
+}
+
 const refreshInstagramTokens = functions
   .region(REGION)
   .pubsub.schedule("every 24 hours")
@@ -1046,17 +1494,24 @@ const refreshInstagramTokens = functions
     const tenants = await getDb().collection("tenants").where("igStatus", "==", "connected").get();
     for (const doc of tenants.docs) {
       // eslint-disable-next-line no-await-in-loop
-      await maybeRefreshAccount(doc.ref, doc.data() || {});
+      const data = await maybeRefreshAccount(doc.ref, doc.data() || {});
+      // eslint-disable-next-line no-await-in-loop
+      await ensureSubscribedFields(doc.ref, data || {});
     }
     const users = await getDb().collection("users").where("igStatus", "==", "connected").get();
     for (const doc of users.docs) {
       // eslint-disable-next-line no-await-in-loop
-      await maybeRefreshAccount(doc.ref, doc.data() || {});
+      const data = await maybeRefreshAccount(doc.ref, doc.data() || {});
+      // eslint-disable-next-line no-await-in-loop
+      await ensureSubscribedFields(doc.ref, data || {});
     }
     return null;
   });
 
 module.exports = {
+  markInstagramThreadSeen,
+  hideInstagramInboxItem,
+  repairInstagramThreadMedia,
   metaInstagramWebhook,
   instagramOAuthCallback,
   startInstagramConnect,

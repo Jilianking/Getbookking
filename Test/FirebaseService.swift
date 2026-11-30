@@ -295,7 +295,11 @@ class FirebaseService: ObservableObject {
             paymentUrl: (paymentUrl?.isEmpty == false) ? paymentUrl : nil,
             mediaUrls: mediaUrls,
             deliveryFailed: direction == "outbound" && (status == "failed" || status == "undelivered"),
-            systemKind: (systemKind?.isEmpty == false) ? systemKind : nil
+            systemKind: (systemKind?.isEmpty == false) ? systemKind : nil,
+            igUnsent: data["igUnsent"] as? Bool ?? false,
+            igShare: InstagramShare.from(data["igShare"]),
+            mediaKinds: (data["mediaKinds"] as? [Any] ?? []).map { ($0 as? String) ?? "image" },
+            hiddenFromInbox: data["hiddenAt"] != nil
         )
     }
 

@@ -14,6 +14,16 @@ struct SmsThreadSummary: Identifiable, Equatable {
     var igUsername: String? = nil
     var igScopedUserId: String? = nil
     var igWindowExpiresAt: Date? = nil
+    /// When the client last read the shop's Instagram messages ("Seen 2:14 PM").
+    var igClientSeenAt: Date? = nil
+    /// "Delete from Get Bookking" on the whole conversation; a newer message brings it back.
+    var hiddenAt: Date? = nil
+
+    var isHiddenFromInbox: Bool {
+        guard let hiddenAt else { return false }
+        guard let lastMessageAt else { return true }
+        return lastMessageAt <= hiddenAt
+    }
 
     var isInstagram: Bool {
         channel.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "instagram"
@@ -92,7 +102,55 @@ struct SmsThreadSummary: Identifiable, Equatable {
             channel: channel.isEmpty ? "sms" : channel,
             igUsername: igUsername?.isEmpty == false ? igUsername : nil,
             igScopedUserId: igScopedUserId?.isEmpty == false ? igScopedUserId : nil,
-            igWindowExpiresAt: (data["igWindowExpiresAt"] as? Timestamp)?.dateValue()
+            igWindowExpiresAt: (data["igWindowExpiresAt"] as? Timestamp)?.dateValue(),
+            igClientSeenAt: (data["igClientSeenAt"] as? Timestamp)?.dateValue(),
+            hiddenAt: (data["hiddenAt"] as? Timestamp)?.dateValue()
+        )
+    }
+}
+
+/// Instagram label for a message's media: a shared reel or post, or a story reply / mention.
+/// The files themselves are in the message's mediaUrls.
+struct InstagramShare: Codable, Equatable {
+    var kind: String
+    /// "shared", "reply" (replied to your story) or "mention" (mentioned you in their story).
+    var context: String?
+    /// Instagram link, when Instagram gave one instead of a file.
+    var url: String?
+    var title: String?
+    var mediaId: String?
+
+    var isReel: Bool { kind == "reel" }
+    var isStory: Bool { kind == "story" }
+
+    var tagLabel: String {
+        switch kind {
+        case "reel": return "Reel"
+        case "story": return "Story"
+        default: return "Post"
+        }
+    }
+
+    /// Line under a story ("Replied to your story"); nil for reels and posts.
+    var storyCaption: String? {
+        guard isStory else { return nil }
+        return context == "mention" ? "Mentioned you in their story" : "Replied to your story"
+    }
+
+    var unavailableLabel: String { "\(tagLabel) no longer available" }
+
+    static func from(_ raw: Any?) -> InstagramShare? {
+        guard let d = raw as? [String: Any] else { return nil }
+        func str(_ key: String) -> String? {
+            let v = (d[key] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return v.isEmpty ? nil : v
+        }
+        return InstagramShare(
+            kind: str("kind") ?? "post",
+            context: str("context"),
+            url: str("url"),
+            title: str("title"),
+            mediaId: str("mediaId")
         )
     }
 }
@@ -135,6 +193,14 @@ struct Message: Codable, Identifiable {
     var deliveryFailed: Bool = false
     /// Automatic texts (opt-in request, opt-in confirmation) rather than ones the shop typed.
     var systemKind: String? = nil
+    /// Instagram: the client unsent this message (shows "Message unsent").
+    var igUnsent: Bool = false
+    /// Instagram: a reel or post shared in the conversation, or a story reply / mention.
+    var igShare: InstagramShare? = nil
+    /// Per file in mediaUrls: "image", "video", "audio", or "missing" (Instagram deleted it). Empty on older messages.
+    var mediaKinds: [String] = []
+    /// "Delete from Get Bookking": hidden in the inbox only.
+    var hiddenFromInbox: Bool = false
 
     enum MessageSender: String, Codable {
         case client = "client"

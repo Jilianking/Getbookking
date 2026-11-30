@@ -16092,6 +16092,51 @@ exports.releaseSmsPhoneNumber = functions
 
 /** Team: send an appointment-related SMS from the tenant number. */
 /**
+ * "Select" → trash: hides messages in Get Bookking only (texts and Instagram). Nothing is erased;
+ * the client still has them. Owners and managers can hide in any conversation; a team member only
+ * in conversations on their own line. Params: { threadId: string, messageIds: string[] } (up to 200)
+ */
+exports.hideInboxMessages = functions.https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError("unauthenticated", "Must be signed in.");
+  }
+  const threadId = ((data && data.threadId) || "").toString().trim();
+  const raw = Array.isArray(data && data.messageIds) ? data.messageIds : [];
+  const messageIds = [...new Set(raw.map((id) => (id || "").toString().trim()).filter((id) => id && !id.includes("/")))];
+  if (!threadId || threadId.includes("/") || !messageIds.length || messageIds.length > 200) {
+    throw new functions.https.HttpsError("invalid-argument", "Choose 1 to 200 messages.");
+  }
+  const uid = context.auth.uid;
+  const ctx = await getMemberAccessContext(uid);
+  const tenantRef = db.collection("tenants").doc(ctx.tenantId);
+  const threadSnap = await tenantRef.collection("smsThreads").doc(threadId).get();
+  if (!threadSnap.exists) {
+    throw new functions.https.HttpsError("not-found", "Conversation not found.");
+  }
+  const thread = threadSnap.data() || {};
+  const ownLine =
+    (thread.smsLineScope || "").toString() === "member" &&
+    (thread.assignedMemberUid || "").toString() === uid;
+  const canAny = ctx.isOwner || ctx.accessRole === "manager";
+  // A personal line stays with its teammate, as for replying.
+  if ((thread.smsLineScope || "").toString() === "member" ? !ownLine : !canAny) {
+    throw new functions.https.HttpsError("permission-denied", "You can't delete messages in this conversation.");
+  }
+  const refs = messageIds.map((id) => tenantRef.collection("smsLog").doc(id));
+  const snaps = await db.getAll(...refs);
+  const stamp = { hiddenAt: admin.firestore.FieldValue.serverTimestamp(), hiddenByUid: uid };
+  const batch = db.batch();
+  let hidden = 0;
+  for (const snap of snaps) {
+    if (!snap.exists || ((snap.data() || {}).threadId || "") !== threadId) continue;
+    batch.set(snap.ref, stamp, { merge: true });
+    hidden += 1;
+  }
+  if (hidden) await batch.commit();
+  return { ok: true, hidden };
+});
+
+/**
  * Permanently deletes text conversations and their messages (and any photos texted in them).
  * Owners and managers can delete any conversation in the business; a team member only those on
  * their own personal number. Consent and STOP opt-outs are stored separately and are kept.
@@ -17441,4 +17486,7 @@ exports.instagramOAuthCallback = instagram.instagramOAuthCallback;
 exports.startInstagramConnect = instagram.startInstagramConnect;
 exports.disconnectInstagram = instagram.disconnectInstagram;
 exports.sendClientInstagramMessage = instagram.sendClientInstagramMessage;
+exports.markInstagramThreadSeen = instagram.markInstagramThreadSeen;
+exports.hideInstagramInboxItem = instagram.hideInstagramInboxItem;
+exports.repairInstagramThreadMedia = instagram.repairInstagramThreadMedia;
 exports.refreshInstagramTokens = instagram.refreshInstagramTokens;

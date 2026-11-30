@@ -36,6 +36,8 @@
     readSince: 0,
     readSinceSet: false,
     unsubReads: null,
+    selecting: false,
+    selected: {},
   };
 
   function $(id) {
@@ -74,12 +76,15 @@
   /** Line-scoped thread ids (l…_c…) are used as-is; everything else is the client's phone. */
   function threadIdFor(raw) {
     var t = String(raw || "").trim();
-    if (/^l\d+_c/.test(t)) return t;
+    if (/^l\d+_c/.test(t) || t.indexOf("ig:") === 0) return t;
     return e164(t) || t;
   }
 
   function initials(name) {
-    var parts = String(name || "?").trim().split(/\s+/);
+    var raw = String(name || "?").trim();
+    // Instagram handles: "@mike.reyes" -> "MR".
+    if (raw.charAt(0) === "@") raw = raw.slice(1).replace(/[._]+/g, " ").trim() || "?";
+    var parts = raw.split(/\s+/);
     return ((parts[0] || "?").charAt(0) + (parts.length > 1 ? parts[parts.length - 1].charAt(0) : "")).toUpperCase();
   }
 
@@ -114,7 +119,8 @@
   }
 
   /** Same rule as the app: owners and managers see the studio line; others see their own line's threads. */
-  function visible(list) {
+  function visible(all) {
+    var list = all.filter(function (t) { return !isHidden(t); });
     var s = state.session;
     var a = access();
     if (s.isOwner || a.accessRole === "manager") return list.filter(isStudioLine);
@@ -132,26 +138,54 @@
 
   function mapThread(doc) {
     var d = doc.data() || {};
-    var phone = d.counterpartPhone || doc.id;
+    var tid = String(d.threadId || doc.id);
+    var ig = String(d.channel || "").toLowerCase() === "instagram" || tid.indexOf("ig:") === 0;
+    var phone = ig ? "" : d.counterpartPhone || doc.id;
     var name = String(d.clientName || "").trim();
+    var handle = String(d.igUsername || "").trim().replace(/^@/, "");
     return {
       id: doc.id,
-      threadId: String(d.threadId || doc.id),
-      name: name || prettyPhone(phone),
+      threadId: tid,
+      ig: ig,
+      name: ig ? (handle ? "@" + handle : name || "Instagram") : name || prettyPhone(phone),
       phone: phone,
       last: String(d.lastMessageBody || ""),
       at: toDate(d.lastMessageAt),
       assignedMemberUid: String(d.assignedMemberUid || ""),
       smsLineScope: d.smsLineScope || "",
+      igWindowExpiresAt: toDate(d.igWindowExpiresAt),
+      igClientSeenAt: toDate(d.igClientSeenAt),
+      hiddenAt: toDate(d.hiddenAt),
     };
+  }
+
+  /** "Delete from Get Bookking" hides a conversation until a newer message arrives. */
+  function isHidden(t) {
+    return !!(t.hiddenAt && (!t.at || t.at <= t.hiddenAt));
+  }
+
+  /** Instagram allows a reply only within 24 hours of the client's last message. */
+  function igReplyOpen(t) {
+    if (!t || !t.ig) return true;
+    return !t.igWindowExpiresAt || t.igWindowExpiresAt > new Date();
   }
 
   function mapMessage(doc) {
     var d = doc.data() || {};
     var out = String(d.direction || "").toLowerCase() === "outbound";
     var status = String(d.status || "").toLowerCase();
+    var share = d.igShare && typeof d.igShare === "object" ? d.igShare : null;
     return {
       id: doc.id,
+      unsent: d.igUnsent === true,
+      hidden: !!d.hiddenAt,
+      share: share ? {
+        kind: String(share.kind || "post"),
+        context: String(share.context || ""),
+        url: String(share.url || ""),
+        title: String(share.title || ""),
+      } : null,
+      kinds: Array.isArray(d.mediaKinds) ? d.mediaKinds.map(String) : [],
       body: String(d.body || ""),
       out: out,
       at: toDate(d.createdAt),
@@ -277,11 +311,23 @@
       return;
     }
     $("msgTitle").textContent = t.name;
-    // Don't repeat the number under itself when there's no saved name.
-    $("msgSub").textContent = t.name === prettyPhone(t.phone) ? "" : prettyPhone(t.phone);
+    if (t.ig) {
+      var hrs = t.igWindowExpiresAt ? Math.floor((t.igWindowExpiresAt - new Date()) / 3600000) : null;
+      $("msgSub").textContent = "Instagram" + (hrs == null ? "" : hrs >= 1 ? " \u00b7 reply window open " + hrs + "h" : igReplyOpen(t) ? " \u00b7 reply window closes soon" : " \u00b7 reply window closed");
+    } else {
+      // Don't repeat the number under itself when there's no saved name.
+      $("msgSub").textContent = t.name === prettyPhone(t.phone) ? "" : prettyPhone(t.phone);
+    }
     var lastDay = "";
     var tidNow = threadIdFor(t.threadId || t.phone);
-    var shown = state.messages.concat(state.pending.filter(function (p) { return p.threadKey === tidNow; }));
+    var saved = state.messages.filter(function (m) { return !m.hidden; });
+    var shown = saved.concat(state.pending.filter(function (p) { return p.threadKey === tidNow; }));
+    // "Seen 2:14 PM" under the shop's latest message, once the client has read it.
+    var seenId = "";
+    if (t.ig && t.igClientSeenAt) {
+      var lastOut = saved.filter(function (m) { return m.out && !m.unsent; }).pop();
+      if (lastOut && lastOut.at && t.igClientSeenAt.getTime() + 5000 >= lastOut.at.getTime()) seenId = lastOut.id;
+    }
     host.innerHTML = shown.map(function (m) {
       var day = m.at ? m.at.toDateString() : "";
       var sep = "";
@@ -292,16 +338,32 @@
       if (m.system) {
         return sep + '<div class="app-msg-system">' + esc(m.body) + "</div>";
       }
-      var media = m.media.map(function (u) {
+      var selectable = state.selecting && m.id && !m.sending;
+      var check = selectable
+        ? '<span class="app-msg-check' + (state.selected[m.id] ? " is-on" : "") + '" aria-hidden="true"></span>'
+        : "";
+      var selAttr = selectable ? ' data-sel-id="' + esc(m.id) + '" role="checkbox" aria-checked="' + (state.selected[m.id] ? "true" : "false") + '" tabindex="0"' : "";
+      if (m.unsent) {
+        return sep + '<div class="app-msg-wrap is-in' + (selectable ? " is-sel" : "") + '"' + selAttr + ">" + check + '<div class="app-msg-unsent">\u21a9 Message unsent</div></div>';
+      }
+      var shareHtml = t.ig && (m.media.length || m.share) ? instagramMediaHtml(m) : "";
+      var media = shareHtml ? "" : m.media.map(function (u) {
         return '<a href="' + esc(u) + '" target="_blank" rel="noopener"><img src="' + esc(u) + '" alt="Photo" loading="lazy"></a>';
       }).join("");
       var pay = m.payUrl && m.cents ? '<a class="app-msg-pay" href="' + esc(m.payUrl) + '" target="_blank" rel="noopener">' +
         esc((m.payKind === "deposit" ? "Deposit" : "Payment") + " request · $" + (m.cents / 100).toFixed(2)) + "</a>" : "";
-      return sep + '<div class="app-msg ' + (m.out ? "is-out" : "is-in") + (m.failed || m.error ? " is-failed" : "") + (m.sending ? " is-sending" : "") + '">' +
-        (media ? '<div class="app-msg-media">' + media + "</div>" : "") +
-        (m.body ? '<p>' + esc(m.body).replace(/\n/g, "<br>") + "</p>" : "") + pay +
-        '<time>' + esc(m.sending ? (m.error ? "Not sent" : "Sending…") : m.at ? m.at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : "") +
-        (m.failed ? " · Not delivered" : "") + "</time></div>";
+      var timeText = m.sending ? (m.error ? "Not sent" : "Sending…") : m.at ? m.at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : "";
+      var bubble = shareHtml && !m.body && !media
+        ? shareHtml + '<time class="app-msg-share-time">' + esc(timeText) + "</time>"
+        : (shareHtml ? shareHtml : "") + '<div class="app-msg ' + (m.out ? "is-out" : "is-in") + (m.failed || m.error ? " is-failed" : "") + (m.sending ? " is-sending" : "") + '">' +
+          (media ? '<div class="app-msg-media">' + media + "</div>" : "") +
+          (m.body ? '<p>' + esc(m.body).replace(/\n/g, "<br>") + "</p>" : "") + pay +
+          '<time>' + esc(timeText) + (m.failed ? " · Not delivered" : "") + "</time></div>";
+      var seen = m.id && m.id === seenId
+        ? '<div class="app-msg-seen">Seen ' + esc(t.igClientSeenAt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })) + "</div>"
+        : "";
+      if (!t.ig && !selectable) return sep + bubble;
+      return sep + '<div class="app-msg-wrap ' + (m.out ? "is-out" : "is-in") + (selectable ? " is-sel" : "") + '"' + selAttr + ">" + check + '<div class="app-msg-col">' + bubble + "</div></div>" + seen;
     }).join("") || '<p class="app-empty">No messages yet. Say hello.</p>';
     if (state.pending.some(function (p) { return p.threadKey === tidNow; })) host.scrollTop = host.scrollHeight;
     host.scrollTop = host.scrollHeight;
@@ -309,10 +371,74 @@
     var note = $("msgCantSend");
     if (composer) composer.classList.toggle("hidden", !canSend());
     if (note) note.classList.toggle("hidden", canSend());
+    paintInstagramComposer(t);
+    paintSelection();
+  }
+
+  /* ── Instagram media: photos, videos and reels (play here), story replies and mentions ── */
+
+  function guessMediaKind(u) {
+    var path = String(u || "").split("?")[0].toLowerCase();
+    if (/\.(mp4|mov|m4v)$/.test(path)) return "video";
+    if (/\.(m4a|mp3)$/.test(path)) return "audio";
+    return "image";
+  }
+
+  function shareTag(share) {
+    if (!share) return "";
+    return share.kind === "reel" ? "Reel" : share.kind === "story" ? "Story" : "Post";
+  }
+
+  function instagramMediaHtml(m) {
+    var tag = shareTag(m.share);
+    var missingText = tag ? tag + " no longer available" : "";
+    var link = m.share && /^https:\/\//.test(m.share.url) ? m.share.url : "";
+    var missing = function (label) {
+      return '<div class="app-msg-igmissing"><span>' + esc(label) + "</span>" +
+        (link ? '<a href="' + esc(link) + '" target="_blank" rel="noopener">Open in Instagram \u2197</a>' : "") + "</div>";
+    };
+    var tiles = m.media.map(function (u, i) {
+      var kind = m.kinds[i] || guessMediaKind(u);
+      var tagHtml = i === 0 && tag ? '<span class="app-msg-igtag">' + esc(tag) + "</span>" : "";
+      if (kind === "missing") return missing(missingText || (guessMediaKind(u) === "video" ? "Video" : "Photo") + " no longer available");
+      if (kind === "video") {
+        return '<div class="app-msg-igtile is-video">' + tagHtml + '<video src="' + esc(u) + '" controls playsinline preload="metadata"></video></div>';
+      }
+      if (kind === "audio") {
+        return '<div class="app-msg-igaudio"><span class="app-msg-igtag">Voice message</span><audio src="' + esc(u) + '" controls preload="metadata"></audio></div>';
+      }
+      return '<div class="app-msg-igtile">' + tagHtml + '<a href="' + esc(u) + '" target="_blank" rel="noopener"><img src="' + esc(u) + '" alt="' + esc(tag || "Photo") + '" loading="lazy" data-ig-img></a></div>';
+    }).join("");
+    if (!tiles && m.share) tiles = missing(missingText);
+    var caption = "";
+    if (m.share && m.share.kind === "story") caption = m.share.context === "mention" ? "Mentioned you in their story" : "Replied to your story";
+    else if (m.share && m.share.title) caption = m.share.title;
+    return '<div class="app-msg-igmedia' + (m.out ? " is-out" : "") + '">' + tiles + (caption ? '<p class="app-msg-igcap">' + esc(caption) + "</p>" : "") + "</div>";
+  }
+
+  function paintInstagramComposer(t) {
+    var ig = !!(t && t.ig);
+    var open = igReplyOpen(t);
+    var plus = $("msgPlus");
+    var input = $("msgInput");
+    var note = $("msgIgClosed");
+    // Instagram replies are text; photos and pay links stay on texting.
+    if (plus) plus.classList.toggle("hidden", ig);
+    if (note) note.classList.toggle("hidden", !ig || open);
+    if (input) {
+      input.placeholder = ig ? (open ? "Write a message…" : "Reply window closed") : "Write a text…";
+      // Leaving a closed Instagram thread must not leave a texting thread locked.
+      input.disabled = ig ? !open : paintConsent();
+    }
+    var sendBtn = $("msgSend");
+    if (sendBtn) sendBtn.disabled = (ig ? !open : paintConsent()) || state.sending;
   }
 
   function setOpen(id) {
     if (id) endCompose();
+    state.selecting = false;
+    state.selected = {};
+    closeMenus();
     state.openId = id || "";
     if (state.unsubMessages) {
       state.unsubMessages();
@@ -346,7 +472,15 @@
         paintConversation();
       });
     markRead(t);
-    loadConsent(tid);
+    if (t && t.ig) {
+      state.consent = null;
+      paintConsent();
+      firebase.app().functions(REGION).httpsCallable("markInstagramThreadSeen")({ threadId: tid }).catch(function () {});
+      // Saves our own copies of older photos and videos (Instagram's links expire). Once per conversation.
+      firebase.app().functions(REGION).httpsCallable("repairInstagramThreadMedia")({ threadId: tid }).catch(function () {});
+    } else {
+      loadConsent(tid);
+    }
     closePop();
     setTray(false);
     state.pendingPhotos = [];
@@ -574,6 +708,7 @@
     state.menuFor = id;
     menu.querySelector('[data-row-act="delete"]').classList.toggle("hidden", !canSend());
     var tr = byId(id);
+    menu.querySelector('[data-row-act="delete"]').textContent = "Delete conversation";
     menu.querySelector('[data-row-act="unread"]').textContent = tr && isUnread(tr) && tr.id !== state.openId ? "Mark as read" : "Mark as unread";
     var box = list.parentNode.getBoundingClientRect();
     var top, left;
@@ -963,6 +1098,329 @@
     }).join("");
   }
 
+  function sendInstagram(t, input, body) {
+    if (!body) return;
+    if (!igReplyOpen(t)) return setError("Instagram only allows a reply within 24 hours of their last message.");
+    var tid = threadIdFor(t.threadId);
+    state.sending = true;
+    setError("");
+    $("msgSend").disabled = true;
+    var pending = { threadKey: tid, body: body, out: true, sending: true, at: null, since: new Date(Date.now() - 5000), media: [] };
+    state.pending.push(pending);
+    saveRead(t, Date.now() + 60000);
+    input.value = "";
+    autoGrow();
+    paintConversation();
+    firebase.app().functions(REGION).httpsCallable("sendClientInstagramMessage")({ threadId: tid, body: body, clientName: t.name }).catch(function (e) {
+      pending.error = true;
+      if (!input.value) input.value = body;
+      setError(callableMessage(e, "Instagram could not send that message."));
+    }).then(function () {
+      state.sending = false;
+      $("msgSend").disabled = false;
+      paintConversation();
+    });
+  }
+
+  /* ── Instagram: Delete from Get Bookking (inbox only; Instagram keeps it) ── */
+
+  function confirmDark(title, text, okLabel) {
+    return new Promise(function (resolve) {
+      var scrim = document.createElement("div");
+      scrim.className = "app-msg-confirm-scrim";
+      scrim.innerHTML = '<div class="app-msg-confirm" role="alertdialog" aria-labelledby="msgConfirmTitle"><strong id="msgConfirmTitle">' + esc(title) + "</strong><p>" + esc(text) + '</p><div class="app-sheet-actions">' +
+        '<button type="button" class="app-btn app-btn--ghost" data-confirm="0">Cancel</button><button type="button" class="app-btn app-btn--primary" data-confirm="1">' + esc(okLabel) + "</button></div></div>";
+      function done(v) {
+        document.removeEventListener("keydown", onKey);
+        if (scrim.parentNode) scrim.parentNode.removeChild(scrim);
+        resolve(v);
+      }
+      function onKey(ev) { if (ev.key === "Escape") done(false); }
+      scrim.addEventListener("click", function (ev) {
+        var b = ev.target.closest("[data-confirm]");
+        if (b) done(b.getAttribute("data-confirm") === "1");
+        else if (ev.target === scrim) done(false);
+      });
+      document.addEventListener("keydown", onKey);
+      document.body.appendChild(scrim);
+      scrim.querySelector('[data-confirm="1"]').focus();
+    });
+  }
+
+  function hideInstagram(t) {
+    if (!t) return;
+    confirmDark("Delete this conversation?", "Removed from Get Bookking. It stays in Instagram, and a new message from them brings it back.", "Delete").then(function (ok) {
+      if (!ok) return;
+      firebase.app().functions(REGION).httpsCallable("hideInstagramInboxItem")({ threadId: threadIdFor(t.threadId) }).then(function () {
+        t.hiddenAt = new Date();
+        if (state.openId === t.id) setOpen("");
+        else paintThreads();
+      }).catch(function (e) {
+        setError(callableMessage(e, "Couldn't remove that."));
+      });
+    });
+  }
+
+  /* ── Select messages: delete from Get Bookking, forward to clients, share ── */
+
+  function closeMenus() {
+    ["msgHeadMenu", "msgFwdMenu"].forEach(function (id) {
+      var el = $(id);
+      if (el && el.parentNode) el.parentNode.removeChild(el);
+    });
+  }
+
+  function popMenu(id, anchor, items, up) {
+    closeMenus();
+    var menu = document.createElement("div");
+    menu.className = "app-msg-msgmenu app-msg-floatmenu";
+    menu.id = id;
+    menu.setAttribute("role", "menu");
+    menu.innerHTML = items.map(function (it) {
+      return '<button type="button" role="menuitem" data-menu-act="' + esc(it.act) + '">' + esc(it.label) + "</button>";
+    }).join("");
+    var host = $("msgPanel");
+    host.appendChild(menu);
+    var hb = host.getBoundingClientRect();
+    var r = anchor.getBoundingClientRect();
+    menu.style.right = Math.max(8, hb.right - r.right) + "px";
+    if (up) menu.style.bottom = (hb.bottom - r.top + 6) + "px";
+    else menu.style.top = (r.bottom - hb.top + 6) + "px";
+    menu.addEventListener("click", function (ev) {
+      var b = ev.target.closest("[data-menu-act]");
+      if (!b) return;
+      closeMenus();
+      var act = b.getAttribute("data-menu-act");
+      items.filter(function (it) { return it.act === act; })[0].run();
+    });
+  }
+
+  function openHeadMenu() {
+    var t = byId(state.openId);
+    if (!t) return;
+    var items = [{ act: "select", label: "Select messages", run: function () { setSelecting(true); } }];
+    if (canSend()) items.push({ act: "delete", label: "Delete conversation", run: function () { if (t.ig) hideInstagram(t); else deleteConversation(t.id); } });
+    popMenu("msgHeadMenu", $("msgMore"), items, false);
+  }
+
+  function setSelecting(on) {
+    state.selecting = !!on;
+    state.selected = {};
+    closeMenus();
+    paintConversation();
+  }
+
+  function selectedMessages() {
+    return state.messages.filter(function (m) { return !m.hidden && m.id && state.selected[m.id]; });
+  }
+
+  function paintSelection() {
+    var on = state.selecting && !!state.openId;
+    var n = on ? selectedMessages().length : 0;
+    var bar = $("msgSelBar");
+    if (bar) bar.classList.toggle("hidden", !on);
+    if ($("msgSelCancel")) $("msgSelCancel").classList.toggle("hidden", !on);
+    if ($("msgMore")) $("msgMore").classList.toggle("hidden", on || !state.openId);
+    if ($("msgSelCount")) $("msgSelCount").textContent = n ? n + " selected" : "Click messages to select";
+    if ($("msgSelDelete")) $("msgSelDelete").disabled = !n || !canSend();
+    if ($("msgSelForward")) $("msgSelForward").disabled = !n;
+    if (on) {
+      ["msgComposer", "msgConsent", "msgIgClosed", "msgCantSend"].forEach(function (id) {
+        var el = $(id);
+        if (el) el.classList.add("hidden");
+      });
+    }
+  }
+
+  function toggleSelected(id) {
+    if (state.selected[id]) delete state.selected[id];
+    else state.selected[id] = true;
+    paintConversation();
+  }
+
+  function deleteSelected() {
+    var t = byId(state.openId);
+    var list = selectedMessages();
+    if (!t || !list.length) return;
+    var title = list.length === 1 ? "Delete 1 message?" : "Delete " + list.length + " messages?";
+    var text = t.ig ? "Removed from Get Bookking. Messages stay in Instagram." : "Removed from Get Bookking. Your client still has them.";
+    confirmDark(title, text, "Delete").then(function (ok) {
+      if (!ok) return;
+      var ids = list.map(function (m) { return m.id; });
+      firebase.app().functions(REGION).httpsCallable("hideInboxMessages")({ threadId: threadIdFor(t.threadId), messageIds: ids }).then(function () {
+        state.messages.forEach(function (m) { if (ids.indexOf(m.id) !== -1) m.hidden = true; });
+        setSelecting(false);
+      }).catch(function (e) {
+        setError(callableMessage(e, "Couldn't delete those messages."));
+      });
+    });
+  }
+
+  function openForwardMenu() {
+    var items = [];
+    if (canSend()) items.push({ act: "forward", label: "Forward to a client", run: openForwardPicker });
+    items.push({ act: "share", label: "Share…", run: shareSelected });
+    popMenu("msgFwdMenu", $("msgSelForward"), items, true);
+  }
+
+  /** Our saved copies only; Instagram's own links expire and can't be sent on. */
+  function forwardableMedia(m) {
+    return m.media.map(function (u, i) {
+      return { url: u, kind: m.kinds[i] || guessMediaKind(u) };
+    }).filter(function (x) {
+      return x.kind !== "missing" && /^https:\/\/firebasestorage\.googleapis\.com\//.test(x.url);
+    });
+  }
+
+  function forwardOne(list, target) {
+    var call = function (name, payload) { return firebase.app().functions(REGION).httpsCallable(name)(payload); };
+    var chain = Promise.resolve();
+    list.forEach(function (m) {
+      if (m.unsent) return;
+      var text = String(m.body || "").trim();
+      var media = forwardableMedia(m);
+      chain = chain.then(function () {
+        if (target.ig) {
+          var steps = Promise.resolve();
+          if (text) steps = steps.then(function () { return call("sendClientInstagramMessage", { threadId: threadIdFor(target.threadId), body: text, clientName: target.name }); });
+          media.forEach(function (x) {
+            steps = steps.then(function () { return call("sendClientInstagramMessage", { threadId: threadIdFor(target.threadId), mediaUrl: x.url, mediaKind: x.kind }); });
+          });
+          return steps;
+        }
+        // Texts carry photos (up to 5); videos and extra photos go as links.
+        var photos = media.filter(function (x) { return x.kind === "image"; }).slice(0, 5).map(function (x) { return x.url; });
+        var links = media.filter(function (x) { return photos.indexOf(x.url) === -1; }).map(function (x) { return x.url; });
+        var body = [text].concat(links).filter(Boolean).join("\n");
+        if (!body && !photos.length) return null;
+        var payload = { to: e164(target.phone), body: body, clientName: target.name, threadId: threadIdFor(target.threadId) };
+        if (photos.length) {
+          payload.mediaUrls = photos;
+          if (!body) payload.threadPreview = "Photo";
+        }
+        return call("sendClientSms", payload);
+      });
+    });
+    return chain;
+  }
+
+  function openForwardPicker() {
+    var list = selectedMessages();
+    if (!list.length) return;
+    var picked = {};
+    var hasVideo = list.some(function (m) { return forwardableMedia(m).some(function (x) { return x.kind !== "image"; }); });
+    var scrim = document.createElement("div");
+    scrim.className = "app-msg-confirm-scrim";
+    scrim.innerHTML = '<div class="app-msg-confirm app-msg-fwd" role="dialog" aria-labelledby="msgFwdTitle"><strong id="msgFwdTitle">' +
+      esc(list.length === 1 ? "Forward 1 message" : "Forward " + list.length + " messages") + '</strong>' +
+      '<input type="search" class="app-msg-fwd-search" placeholder="Search clients and conversations" aria-label="Search clients and conversations">' +
+      '<div class="app-msg-fwd-list"></div>' + (hasVideo ? '<p>Videos go as a link in texts.</p>' : "") +
+      '<p class="app-sheet-error hidden" data-fwd-error></p><div class="app-sheet-actions"><button type="button" class="app-btn app-btn--ghost" data-fwd="cancel">Cancel</button>' +
+      '<button type="button" class="app-btn app-btn--primary" data-fwd="send" disabled>Send</button></div></div>';
+    document.body.appendChild(scrim);
+    var listEl = scrim.querySelector(".app-msg-fwd-list");
+    var search = scrim.querySelector(".app-msg-fwd-search");
+    var sendBtn = scrim.querySelector('[data-fwd="send"]');
+    var errEl = scrim.querySelector("[data-fwd-error]");
+    function paint() {
+      var q = search.value.trim().toLowerCase();
+      var qd = digits(q);
+      var rows = visible(state.threads).filter(function (t) {
+        if (t.id === state.openId) return false;
+        if (!q) return true;
+        return String(t.name || "").toLowerCase().indexOf(q) !== -1 || (qd && digits(t.phone).indexOf(qd) !== -1);
+      });
+      listEl.innerHTML = rows.map(function (t) {
+        var ok = !t.ig || igReplyOpen(t);
+        var sub = t.ig ? (ok ? "Instagram · reply open" : "Instagram · reply window closed") : prettyPhone(t.phone);
+        return '<button type="button" class="app-msg-fwd-row' + (ok ? "" : " is-off") + '" data-fwd-id="' + esc(t.id) + '"' + (ok ? "" : " disabled") + '>' +
+          '<span class="app-msg-check' + (picked[t.id] ? " is-on" : "") + '" aria-hidden="true"></span><span><b>' + esc(t.name || "Client") + "</b><em>" + esc(sub) + "</em></span></button>";
+      }).join("") || '<p class="app-hint">No conversations match.</p>';
+      sendBtn.disabled = !Object.keys(picked).length;
+    }
+    function close() {
+      document.removeEventListener("keydown", onKey);
+      if (scrim.parentNode) scrim.parentNode.removeChild(scrim);
+    }
+    function onKey(ev) { if (ev.key === "Escape") close(); }
+    search.addEventListener("input", paint);
+    scrim.addEventListener("click", function (ev) {
+      if (ev.target === scrim || ev.target.closest('[data-fwd="cancel"]')) return close();
+      var row = ev.target.closest("[data-fwd-id]");
+      if (row && !row.disabled) {
+        var id = row.getAttribute("data-fwd-id");
+        if (picked[id]) delete picked[id];
+        else picked[id] = true;
+        return paint();
+      }
+      if (ev.target.closest('[data-fwd="send"]')) {
+        var targets = Object.keys(picked).map(byId).filter(Boolean);
+        sendBtn.disabled = true;
+        sendBtn.textContent = "Sending…";
+        errEl.classList.add("hidden");
+        var failures = [];
+        var chain = Promise.resolve();
+        targets.forEach(function (t) {
+          chain = chain.then(function () {
+            return forwardOne(list, t).catch(function (e) {
+              failures.push({ id: t.id, text: t.name + ": " + callableMessage(e, "Couldn't send.") });
+            });
+          });
+        });
+        chain.then(function () {
+          if (!failures.length) {
+            close();
+            setSelecting(false);
+            return;
+          }
+          picked = {};
+          failures.forEach(function (f) { picked[f.id] = true; });
+          errEl.textContent = "Sent to " + (targets.length - failures.length) + " of " + targets.length + ". " + failures.map(function (f) { return f.text; }).join(" ");
+          errEl.classList.remove("hidden");
+          sendBtn.textContent = "Send";
+          paint();
+        });
+      }
+    });
+    document.addEventListener("keydown", onKey);
+    paint();
+    search.focus();
+  }
+
+  function shareSelected() {
+    var list = selectedMessages();
+    var text = list.map(function (m) { return m.unsent ? "" : String(m.body || "").trim(); }).filter(Boolean).join("\n\n");
+    var urls = [];
+    list.forEach(function (m) {
+      if (m.unsent) return;
+      m.media.forEach(function (u, i) { if ((m.kinds[i] || "") !== "missing") urls.push(u); });
+    });
+    var all = [text].concat(urls).filter(Boolean).join("\n");
+    var copy = function () {
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(all).then(function () { setError("Copied. Paste it anywhere."); }).catch(function () {});
+      }
+    };
+    if (!navigator.share) return copy();
+    // Try sending the actual files; fall back to text and links if the browser can't.
+    Promise.all(urls.map(function (u, i) {
+      return fetch(u).then(function (r) { return r.ok ? r.blob() : null; }).then(function (b) {
+        if (!b) return null;
+        var ext = (b.type.split("/")[1] || "jpg").replace("quicktime", "mov").replace("jpeg", "jpg");
+        return new File([b], "message-" + (i + 1) + "." + ext, { type: b.type });
+      }).catch(function () { return null; });
+    })).then(function (files) {
+      files = files.filter(Boolean);
+      var data = files.length && files.length === urls.length && navigator.canShare && navigator.canShare({ files: files })
+        ? { files: files, text: text || undefined }
+        : { text: all };
+      return navigator.share(data);
+    }).catch(function (e) {
+      if (e && e.name === "AbortError") return;
+      copy();
+    });
+  }
+
   function send() {
     if (state.sending) return;
     if (state.composing && !state.draftThread) {
@@ -975,6 +1433,7 @@
     if (!t) return;
     var input = $("msgInput");
     var body = String(input.value || "").trim();
+    if (t.ig) return sendInstagram(t, input, body);
     var photos = state.pendingPhotos.slice();
     if (!body && !photos.length) return;
     if (state.consent && state.consent.state && state.consent.state !== "opted_in" && state.openId) {
@@ -1181,6 +1640,62 @@
       });
     });
     $("msgSend").addEventListener("click", send);
+    // Older messages saved a reel's video as a photo link: if it won't load as a photo, try it as a video.
+    $("msgConversation").addEventListener("error", function (ev) {
+      var img = ev.target;
+      if (!img || !img.hasAttribute || !img.hasAttribute("data-ig-img")) return;
+      var tile = img.closest(".app-msg-igtile");
+      if (!tile || tile.getAttribute("data-tried")) return;
+      tile.setAttribute("data-tried", "1");
+      tile.classList.add("is-video");
+      var video = document.createElement("video");
+      video.controls = true;
+      video.playsInline = true;
+      video.preload = "metadata";
+      video.addEventListener("error", function () {
+        var gone = document.createElement("div");
+        gone.className = "app-msg-igmissing";
+        gone.innerHTML = "<span>No longer available</span>";
+        tile.replaceWith(gone);
+      });
+      video.src = img.getAttribute("src");
+      img.parentNode.replaceWith(video);
+    }, true);
+    $("msgConversation").addEventListener("click", function (ev) {
+      var row = state.selecting && ev.target.closest("[data-sel-id]");
+      if (row) {
+        ev.preventDefault();
+        toggleSelected(row.getAttribute("data-sel-id"));
+      }
+    });
+    $("msgConversation").addEventListener("keydown", function (ev) {
+      var row = state.selecting && (ev.key === " " || ev.key === "Enter") && ev.target.closest("[data-sel-id]");
+      if (row) {
+        ev.preventDefault();
+        toggleSelected(row.getAttribute("data-sel-id"));
+      }
+    });
+    $("msgMore").addEventListener("click", function (ev) {
+      ev.stopPropagation();
+      if ($("msgHeadMenu")) return closeMenus();
+      openHeadMenu();
+    });
+    $("msgSelCancel").addEventListener("click", function () { setSelecting(false); });
+    $("msgSelDelete").addEventListener("click", deleteSelected);
+    $("msgSelForward").addEventListener("click", function (ev) {
+      ev.stopPropagation();
+      if ($("msgFwdMenu")) return closeMenus();
+      openForwardMenu();
+    });
+    document.addEventListener("click", function (ev) {
+      if (!ev.target.closest(".app-msg-floatmenu, #msgMore, #msgSelForward")) closeMenus();
+    });
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape") {
+        if ($("msgHeadMenu") || $("msgFwdMenu")) return closeMenus();
+        if (state.selecting && !document.querySelector(".app-msg-confirm-scrim")) setSelecting(false);
+      }
+    });
     $("msgInput").addEventListener("keydown", function (ev) {
       // Enter sends; Shift+Enter adds a new line.
       if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
@@ -1274,7 +1789,10 @@
           if (state.openId === t.id) setOpen("");
         }
       }
-      else if (act === "delete") deleteConversation(id);
+      else if (act === "delete") {
+        if (t && t.ig) hideInstagram(t);
+        else deleteConversation(id);
+      }
     });
     document.addEventListener("click", function (ev) {
       if (state.menuFor && !ev.target.closest("#msgRowMenu, [data-row-more]")) closeRowMenu();

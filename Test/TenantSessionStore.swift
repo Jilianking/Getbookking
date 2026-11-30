@@ -314,7 +314,7 @@ final class TenantSessionStore: ObservableObject {
                     }
                     if message.hasMedia,
                        message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        return Message.photoThreadPreview
+                        return Message.photoThreadPreview(count: message.mediaUrls.count)
                     }
                     return message.content
                 }(),

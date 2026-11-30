@@ -436,7 +436,7 @@ class FirebaseService: ObservableObject {
         }) {
             payload["threadPreview"] = preview
         } else if message.hasMedia, message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            payload["threadPreview"] = Message.photoThreadPreview
+            payload["threadPreview"] = Message.photoThreadPreview(count: message.mediaUrls.count)
         }
         let media = message.mediaUrls
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }

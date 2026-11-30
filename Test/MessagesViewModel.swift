@@ -464,7 +464,7 @@ class MessagesViewModel: ObservableObject {
         }
         do {
             var urls: [String] = []
-            for data in payloads.prefix(5) {
+            for data in payloads.prefix(Message.maxPhotosPerText) {
                 let url = try await firebaseService.uploadSmsMediaImage(imageData: data)
                 urls.append(url)
             }

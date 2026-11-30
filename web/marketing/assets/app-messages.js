@@ -346,7 +346,9 @@
       if (m.unsent) {
         return sep + '<div class="app-msg-wrap is-in' + (selectable ? " is-sel" : "") + '"' + selAttr + ">" + check + '<div class="app-msg-unsent">\u21a9 Message unsent</div></div>';
       }
-      var shareHtml = t.ig && (m.media.length || m.share) ? instagramMediaHtml(m) : "";
+      // Instagram media, and texts with a video, get the player tiles.
+      var hasVideo = m.kinds.indexOf("video") !== -1;
+      var shareHtml = (t.ig && (m.media.length || m.share)) || (hasVideo && m.media.length) ? instagramMediaHtml(m) : "";
       var media = shareHtml ? "" : m.media.map(function (u) {
         return '<a href="' + esc(u) + '" target="_blank" rel="noopener"><img src="' + esc(u) + '" alt="Photo" loading="lazy"></a>';
       }).join("");
@@ -362,7 +364,7 @@
       var seen = m.id && m.id === seenId
         ? '<div class="app-msg-seen">Seen ' + esc(t.igClientSeenAt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })) + "</div>"
         : "";
-      if (!t.ig && !selectable) return sep + bubble;
+      if (!t.ig && !hasVideo && !selectable) return sep + bubble;
       return sep + '<div class="app-msg-wrap ' + (m.out ? "is-out" : "is-in") + (selectable ? " is-sel" : "") + '"' + selAttr + ">" + check + '<div class="app-msg-col">' + bubble + "</div></div>" + seen;
     }).join("") || '<p class="app-empty">No messages yet. Say hello.</p>';
     if (state.pending.some(function (p) { return p.threadKey === tidNow; })) host.scrollTop = host.scrollHeight;
@@ -379,7 +381,7 @@
 
   function guessMediaKind(u) {
     var path = String(u || "").split("?")[0].toLowerCase();
-    if (/\.(mp4|mov|m4v)$/.test(path)) return "video";
+    if (/\.(mp4|mov|m4v|3gp|3g2|webm)$/.test(path)) return "video";
     if (/\.(m4a|mp3)$/.test(path)) return "audio";
     return "image";
   }
@@ -1081,7 +1083,7 @@
     });
   }
 
-  var MAX_PHOTOS = 5;
+  var MAX_PHOTOS = 10;
 
   function paintPendingPhoto() {
     var box = $("msgAttachPreview");
@@ -1288,15 +1290,15 @@
           });
           return steps;
         }
-        // Texts carry photos (up to 5); videos and extra photos go as links.
-        var photos = media.filter(function (x) { return x.kind === "image"; }).slice(0, 5).map(function (x) { return x.url; });
+        // Texts carry photos (up to MAX_PHOTOS); videos and extra photos go as links.
+        var photos = media.filter(function (x) { return x.kind === "image"; }).slice(0, MAX_PHOTOS).map(function (x) { return x.url; });
         var links = media.filter(function (x) { return photos.indexOf(x.url) === -1; }).map(function (x) { return x.url; });
         var body = [text].concat(links).filter(Boolean).join("\n");
         if (!body && !photos.length) return null;
         var payload = { to: e164(target.phone), body: body, clientName: target.name, threadId: threadIdFor(target.threadId) };
         if (photos.length) {
           payload.mediaUrls = photos;
-          if (!body) payload.threadPreview = "Photo";
+          if (!body) payload.threadPreview = photos.length > 1 ? photos.length + " photos" : "Photo";
         }
         return call("sendClientSms", payload);
       });
@@ -1470,7 +1472,7 @@
       var payload = { to: to, body: body, clientName: t.name, threadId: threadIdFor(t.threadId || to) };
       if (mediaUrls.length) {
         payload.mediaUrls = mediaUrls;
-        if (!body) payload.threadPreview = "Photo";
+        if (!body) payload.threadPreview = mediaUrls.length > 1 ? mediaUrls.length + " photos" : "Photo";
       }
       return firebase.app().functions(REGION).httpsCallable("sendClientSms")(payload);
     }).then(function (res) {

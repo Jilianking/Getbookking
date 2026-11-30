@@ -229,7 +229,7 @@ struct BookingRequestMediaFullScreenPreview: View {
     }
 }
 
-private struct ZoomableRemoteImagePage: View {
+struct ZoomableRemoteImagePage: View {
     let url: URL
     @Binding var isZoomed: Bool
     @State private var loadState: ZoomableRemoteImageView.LoadState = .loading

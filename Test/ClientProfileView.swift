@@ -74,6 +74,11 @@ struct ClientProfileView: View {
         }
         .task {
             await viewModel.load(isDemoMode: authViewModel.isDemoMode)
+            await viewModel.loadMedia(
+                instagramThreadId: instagramThreadId,
+                instagramUsername: instagramHandle,
+                isDemoMode: authViewModel.isDemoMode
+            )
             requestsViewModel.sessionStore = sessionStore
             await requestsViewModel.loadRequests(
                 isDemoMode: authViewModel.isDemoMode,
@@ -409,6 +414,15 @@ struct ClientProfileView: View {
                 overviewTab
             case .history:
                 historyTab
+            case .photos:
+                ClientPhotosTab(
+                    items: viewModel.mediaItems,
+                    isLoading: viewModel.isLoadingMedia,
+                    onShowConversation: showMediaConversation,
+                    onOpenBooking: { item in
+                        if let id = item.bookingId { openBookingDetail(id: id) }
+                    }
+                )
             case .payments:
                 paymentsTab
             case .notes:
@@ -861,6 +875,16 @@ struct ClientProfileView: View {
     private var showsSmsConsent: Bool {
         if instagramHandle != nil, headerPhone == nil { return false }
         return true
+    }
+
+    /// Opens the conversation a photo came from.
+    private func showMediaConversation(_ item: ClientMediaItem) {
+        guard let threadId = item.threadId else { return }
+        dismiss()
+        drawerState.openExistingMessagesThread(
+            phone: threadId,
+            clientName: viewModel.client.name
+        )
     }
 
     private func openMessagesCompose() {

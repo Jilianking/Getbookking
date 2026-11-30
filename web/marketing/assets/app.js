@@ -228,7 +228,8 @@
     if (route === "messages" && window.ShopAppMessages) {
       // Insights → "Clients to win back" links here with ?phone= to open that conversation.
       var msgQs = new URLSearchParams(location.search);
-      ShopAppMessages.load(session, msgQs.get("phone") ? { phone: msgQs.get("phone") } : undefined);
+      ShopAppMessages.load(session, msgQs.get("thread") ? { thread: msgQs.get("thread") }
+        : msgQs.get("phone") ? { phone: msgQs.get("phone") } : undefined);
     }
     if (route === "requests" && window.ShopAppRequests) {
       ShopAppRequests.load(session);

@@ -7,6 +7,7 @@ import FirebaseFunctions
 enum ClientProfileTab: String, CaseIterable, Identifiable {
     case overview
     case history
+    case photos
     case payments
     case notes
 
@@ -16,6 +17,7 @@ enum ClientProfileTab: String, CaseIterable, Identifiable {
         switch self {
         case .overview: return "Overview"
         case .history: return "History"
+        case .photos: return "Photos"
         case .payments: return "Payments"
         case .notes: return "Notes"
         }
@@ -54,6 +56,9 @@ final class ClientProfileViewModel: ObservableObject {
     @Published var saveError: String?
     @Published var noteEntries: [Client.ClientNoteEntry] = []
     @Published var notesSaveState: NotesSaveState = .idle
+    /// Photos, videos and files from this client's texts, Instagram DMs and booking requests.
+    @Published var mediaItems: [ClientMediaItem] = []
+    @Published var isLoadingMedia = false
 
     private let firebaseService = FirebaseService()
     private var tenantId: String?
@@ -267,6 +272,28 @@ final class ClientProfileViewModel: ObservableObject {
         } catch {
             print("Client profile load error: \(error)")
         }
+    }
+
+    /// Call after `load` so the tenant and bookings are known.
+    func loadMedia(instagramThreadId: String?, instagramUsername: String?, isDemoMode: Bool) async {
+        guard !isDemoMode, let tenantId else {
+            mediaItems = []
+            return
+        }
+        isLoadingMedia = true
+        defer { isLoadingMedia = false }
+        var handle = instagramUsername
+        let name = client.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if (handle ?? "").isEmpty, name.hasPrefix("@"), !name.contains(" ") {
+            handle = String(name.dropFirst())
+        }
+        mediaItems = await ClientMediaLoader.load(
+            tenantId: tenantId,
+            phone: client.phone,
+            instagramThreadId: instagramThreadId,
+            instagramUsername: handle,
+            bookings: matchingBookings
+        )
     }
 
     func syncNoteEntriesFromClient() {

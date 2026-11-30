@@ -6,6 +6,8 @@ struct MessagesView: View {
     @EnvironmentObject var appTour: AppTourCoordinator
     @StateObject private var viewModel = MessagesViewModel()
     @State private var selectedThreadId: String?
+    /// Open conversation's Select mode and top-bar menu.
+    @StateObject private var threadChrome = MessageThreadChrome()
     @State private var showingCompose = false
     @State private var composePrefillPhone = ""
     @State private var composePrefillName = ""
@@ -29,12 +31,13 @@ struct MessagesView: View {
 
     private var visibleSummaries: [SmsThreadSummary] {
         let access = authViewModel.teamAccess
+        let inbox = viewModel.threadSummaries.filter { !$0.isHiddenFromInbox }
         if access.isOwner || access.accessRole == .manager {
             // Studio inbox only — personal-line texts stay with that teammate.
-            return viewModel.threadSummaries.filter(\.isStudioLine)
+            return inbox.filter(\.isStudioLine)
         }
         if access.usesOwnSms, let uid = authViewModel.currentUserUid {
-            return viewModel.threadSummaries.filter { summary in
+            return inbox.filter { summary in
                 guard let assigned = summary.assignedMemberUid else { return false }
                 return assigned == uid
             }
@@ -171,6 +174,7 @@ struct MessagesView: View {
                         drawerState: drawerState,
                         initialComposerDraft: pendingThreadComposerDraft,
                         onConsumedComposerDraft: { pendingThreadComposerDraft = "" },
+                        chrome: threadChrome,
                         onBack: {
                             selectedThreadId = nil
                             pendingThreadComposerDraft = ""
@@ -182,17 +186,41 @@ struct MessagesView: View {
             }
             .appScreenBackground()
             .appNavigationChrome()
-            .navigationTitle(sectionTitle)
+            .navigationTitle(navigationTitleText)
             .navigationBarTitleDisplayMode(selectedThreadId == nil ? .large : .inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button(action: { drawerState.isOpen = true }) {
-                        Image(systemName: "line.3.horizontal")
-                            .foregroundStyle(AppDesign.textPrimary)
+                    if selectedThreadId != nil, threadChrome.isSelecting {
+                        Button("Cancel") { threadChrome.reset() }
+                    } else {
+                        Button(action: { drawerState.isOpen = true }) {
+                            Image(systemName: "line.3.horizontal")
+                                .foregroundStyle(AppDesign.textPrimary)
+                        }
                     }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    if selectedThreadId == nil, isSelecting {
+                    if let openId = selectedThreadId {
+                        if !threadChrome.isSelecting, canDeleteConversations {
+                            Menu {
+                                Button {
+                                    threadChrome.start()
+                                } label: {
+                                    Label("Select messages", systemImage: "checkmark.circle")
+                                }
+                                Button {
+                                    deleteOpenConversation(openId)
+                                } label: {
+                                    Label("Delete conversation", systemImage: "trash")
+                                }
+                            } label: {
+                                Image(systemName: "ellipsis")
+                                    .font(.body.weight(.semibold))
+                                    .frame(width: 32, height: 32)
+                            }
+                            .accessibilityLabel("Conversation options")
+                        }
+                    } else if isSelecting {
                         Button("Done") {
                             isSelecting = false
                             selectedForDelete = []
@@ -260,6 +288,10 @@ struct MessagesView: View {
                         if ok {
                             selectedForDelete.subtract(ids)
                             if selectedForDelete.isEmpty { isSelecting = false }
+                            if let open = selectedThreadId, ids.contains(open) {
+                                threadChrome.reset()
+                                selectedThreadId = nil
+                            }
                         }
                     }
                 }
@@ -275,6 +307,7 @@ struct MessagesView: View {
                 Text(viewModel.lastError ?? "")
             }
             .onChange(of: selectedThreadId) { _, threadId in
+                threadChrome.reset()
                 // Thread owns left-edge swipe for back; inbox allows root drawer edge-open.
                 drawerState.suppressDrawerEdgeOpen = threadId != nil
                 guard threadId == nil else { return }
@@ -475,6 +508,24 @@ extension MessagesView {
     /// Deleting talks to the server, so it's off in demo mode.
     var canDeleteConversations: Bool { !authViewModel.isDemoMode }
 
+    private var navigationTitleText: String {
+        guard selectedThreadId != nil, threadChrome.isSelecting else { return sectionTitle }
+        let count = threadChrome.selectedIds.count
+        return count == 0 ? "Select messages" : "\(count) selected"
+    }
+
+    /// Top bar "Delete conversation": Instagram hides it in Get Bookking; texts are deleted for good (with the usual warning).
+    private func deleteOpenConversation(_ threadId: String) {
+        let isInstagram = viewModel.summary(for: threadId)?.isInstagram == true
+            || PhoneFormatting.isInstagramThreadId(threadId)
+        if isInstagram {
+            threadChrome.hideInstagramThreadRequest += 1
+        } else {
+            pendingDeleteIds = [threadId]
+            showDeleteConfirm = true
+        }
+    }
+
     func toggleSelected(_ threadId: String) {
         if selectedForDelete.contains(threadId) {
             selectedForDelete.remove(threadId)
@@ -547,6 +598,7 @@ struct MessageThreadView: View {
     var drawerState: DrawerState
     var initialComposerDraft: String = ""
     var onConsumedComposerDraft: () -> Void = {}
+    @ObservedObject var chrome: MessageThreadChrome
     let onBack: () -> Void
     @State private var messages: [Message] = []
     @State private var newMessage = ""
@@ -566,6 +618,12 @@ struct MessageThreadView: View {
     @State private var consentStatus: SmsConsentStatus?
     @State private var showResendConfirm = false
     @State private var isResendingConsent = false
+    /// Instagram: "Delete conversation" hides it in Get Bookking.
+    @State private var confirmDeleteThread = false
+    /// Select mode: trash, forward, share.
+    @State private var confirmHideSelected = false
+    @State private var showForwardSheet = false
+    @State private var showShareSheet = false
 
     private let interactiveBackEdgeWidth: CGFloat = 28
     private let interactiveBackDismissThreshold: CGFloat = 110
@@ -622,14 +680,36 @@ struct MessageThreadView: View {
                 GeometryReader { geo in
                     ScrollView {
                         LazyVStack(spacing: 12) {
-                            ForEach(messages, id: \.stableId) { message in
-                                MessageBubble(message: message) { urls, index in
-                                    isComposerFocused = false
-                                    mediaPreviewSelection = MessageMediaPreviewSelection(
-                                        urls: urls,
-                                        initialIndex: index
+                            ForEach(visibleMessages, id: \.stableId) { message in
+                                HStack(spacing: 10) {
+                                    if chrome.isSelecting {
+                                        MessageSelectCircle(isOn: message.id.map { chrome.selectedIds.contains($0) } ?? false)
+                                            .opacity(message.id == nil ? 0 : 1)
+                                    }
+                                    MessageBubble(
+                                        message: message,
+                                        onOpenMedia: { urls, index in
+                                            isComposerFocused = false
+                                            mediaPreviewSelection = MessageMediaPreviewSelection(
+                                                urls: urls,
+                                                initialIndex: index
+                                            )
+                                        },
+                                        seenAt: message.stableId == seenMessageId ? instagramSeenAt : nil,
+                                        onSelect: canSelectMessages && message.id != nil ? {
+                                            isComposerFocused = false
+                                            chrome.start(with: message.id)
+                                        } : nil,
+                                        isInstagram: isInstagramThread
                                     )
+                                    .allowsHitTesting(!chrome.isSelecting)
                                 }
+                                .contentShape(Rectangle())
+                                .onTapGesture {
+                                    guard chrome.isSelecting, let id = message.id else { return }
+                                    chrome.toggle(id)
+                                }
+                                .accessibilityAddTraits(chrome.isSelecting ? .isButton : [])
                                 .id(message.stableId)
                             }
                         }
@@ -656,6 +736,16 @@ struct MessageThreadView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
+            if chrome.isSelecting {
+                MessageSelectionBar(
+                    count: chrome.selectedIds.count,
+                    canDelete: canSelectMessages,
+                    canForward: !authViewModel.isDemoMode,
+                    onDelete: { confirmHideSelected = true },
+                    onForward: { showForwardSheet = true },
+                    onShare: { showShareSheet = true }
+                )
+            } else {
             if isInstagramThread, !instagramReplyOpen {
                 Text("Instagram only allows a reply within 24 hours of their last message.")
                     .font(.caption)
@@ -691,6 +781,7 @@ struct MessageThreadView: View {
             .appTourAnchor(.messagesReply, isActive: appTour.isStepActive(.messagesReply))
             .disabled(!composerAllowsSending)
             .opacity(composerAllowsSending ? 1 : 0.45)
+            }
         }
         .background(AppDesign.cardBackground)
         .offset(x: max(0, interactiveBackOffset))
@@ -734,6 +825,10 @@ struct MessageThreadView: View {
             )
             refreshClientDisplayName()
             await loadMessages()
+            if isInstagramThread, !authViewModel.isDemoMode {
+                InstagramInboxAPI.markSeen(threadId: threadId)
+                InstagramInboxAPI.repairMedia(threadId: threadId)
+            }
             await refreshConsentStatus()
             await viewModel.loadSmsQuickPresets(isDemoMode: authViewModel.isDemoMode)
         }
@@ -746,6 +841,34 @@ struct MessageThreadView: View {
         }
         .onChange(of: viewModel.lastError) { _, err in
             showThreadError = err != nil
+        }
+        .alert("Delete this conversation?", isPresented: $confirmDeleteThread) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete") { hideInstagramThread() }
+        } message: {
+            Text("Removed from Get Bookking. It stays in Instagram, and a new message from them brings it back.")
+        }
+        .alert(selectedVisibleMessages.count == 1 ? "Delete 1 message?" : "Delete \(selectedVisibleMessages.count) messages?", isPresented: $confirmHideSelected) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete") { hideSelectedMessages() }
+        } message: {
+            Text(isInstagramThread
+                 ? "Removed from Get Bookking. Messages stay in Instagram."
+                 : "Removed from Get Bookking. Your client still has them.")
+        }
+        .sheet(isPresented: $showForwardSheet) {
+            ForwardMessagesSheet(
+                messages: selectedVisibleMessages,
+                sourceThreadId: threadId,
+                threads: viewModel.threadSummaries,
+                onSent: { chrome.reset() }
+            )
+        }
+        .sheet(isPresented: $showShareSheet) {
+            MessageShareLoader(messages: selectedVisibleMessages)
+        }
+        .onChange(of: chrome.hideInstagramThreadRequest) { _, _ in
+            confirmDeleteThread = true
         }
         .alert("Resend opt-in text?", isPresented: $showResendConfirm) {
             Button("Cancel", role: .cancel) {}
@@ -806,6 +929,62 @@ struct MessageThreadView: View {
     private var isInstagramThread: Bool {
         viewModel.summary(for: threadId)?.isInstagram == true
             || PhoneFormatting.isInstagramThreadId(threadId)
+    }
+
+    /// Messages minus ones removed with "Delete from Get Bookking".
+    private var visibleMessages: [Message] {
+        messages.filter { !$0.hiddenFromInbox }
+    }
+
+    private var canSelectMessages: Bool {
+        !authViewModel.isDemoMode
+    }
+
+    /// Selected messages, oldest first.
+    private var selectedVisibleMessages: [Message] {
+        visibleMessages.filter { message in message.id.map { chrome.selectedIds.contains($0) } ?? false }
+    }
+
+    private var instagramSeenAt: Date? {
+        guard isInstagramThread else { return nil }
+        return viewModel.summary(for: threadId)?.igClientSeenAt
+    }
+
+    /// "Seen" goes under the shop's latest message, once the client has read it.
+    private var seenMessageId: String? {
+        guard let seenAt = instagramSeenAt,
+              let last = visibleMessages.last(where: { $0.sender == .admin && !$0.igUnsent }) else { return nil }
+        return seenAt.addingTimeInterval(5) >= last.createdAt ? last.stableId : nil
+    }
+
+    private func hideInstagramThread() {
+        Task {
+            do {
+                try await InstagramInboxAPI.hide(threadId: threadId)
+                chrome.reset()
+                onBack()
+            } catch {
+                viewModel.lastError = error.localizedDescription
+            }
+        }
+    }
+
+    private func hideSelectedMessages() {
+        let ids = selectedVisibleMessages.compactMap(\.id)
+        guard !ids.isEmpty else { return }
+        Task {
+            do {
+                try await MessageSelectionAPI.hide(threadId: threadId, messageIds: ids)
+                for id in ids {
+                    if let index = messages.firstIndex(where: { $0.id == id }) {
+                        messages[index].hiddenFromInbox = true
+                    }
+                }
+                chrome.reset()
+            } catch {
+                viewModel.lastError = error.localizedDescription
+            }
+        }
     }
 
     /// Username without @, used to open the Instagram conversation.
@@ -1089,6 +1268,12 @@ struct MessageThreadView: View {
 struct MessageBubble: View {
     let message: Message
     var onOpenMedia: (([URL], Int) -> Void)? = nil
+    /// Instagram: when set, this bubble shows "Seen 2:14 PM" instead of its time.
+    var seenAt: Date? = nil
+    /// Press-and-hold "Select" (starts Select mode with this message).
+    var onSelect: (() -> Void)? = nil
+    /// Instagram conversation: videos/reels play, stories get a label.
+    var isInstagram: Bool = false
 
     private var isAdmin: Bool { message.sender == .admin }
 
@@ -1098,11 +1283,16 @@ struct MessageBubble: View {
                 Spacer()
             }
             VStack(alignment: isAdmin ? .trailing : .leading, spacing: 4) {
-                if message.isPaymentRequest {
+                if message.igUnsent {
+                    InstagramUnsentBubble()
+                        .contextMenu { messageMenu }
+                } else if message.isPaymentRequest {
                     MessagePaymentBubble(message: message, isAdmin: isAdmin)
                 } else {
                     VStack(alignment: isAdmin ? .trailing : .leading, spacing: 8) {
-                        if message.hasMedia {
+                        if isInstagram, message.hasMedia || message.igShare != nil {
+                            InstagramMediaGroup(message: message, isAdmin: isAdmin, onOpenPhotos: onOpenMedia)
+                        } else if message.hasMedia {
                             MessageMediaBubble(
                                 urls: message.mediaUrls,
                                 isAdmin: isAdmin,
@@ -1120,10 +1310,17 @@ struct MessageBubble: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                         }
                     }
+                    .contextMenu { messageMenu }
                 }
-                Text(message.createdAt, style: .time)
-                    .font(.caption2)
-                    .foregroundColor(.secondary)
+                if let seenAt {
+                    Text("Seen \(seenAt.formatted(date: .omitted, time: .shortened))")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                } else {
+                    Text(message.createdAt, style: .time)
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
                 if message.deliveryFailed {
                     Label("Not delivered", systemImage: "exclamationmark.circle.fill")
                         .font(.caption2.weight(.semibold))
@@ -1132,6 +1329,22 @@ struct MessageBubble: View {
             }
             if message.sender == .client {
                 Spacer()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var messageMenu: some View {
+        if let onSelect {
+            if !message.content.isEmpty {
+                Button {
+                    UIPasteboard.general.string = message.content
+                } label: {
+                    Label("Copy", systemImage: "doc.on.doc")
+                }
+            }
+            Button(action: onSelect) {
+                Label("Select", systemImage: "checkmark.circle")
             }
         }
     }

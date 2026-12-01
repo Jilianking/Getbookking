@@ -1,0 +1,51 @@
+{
+ "input": "../work/raw/ios-takepay.mov",
+ "output": "../work/out/ios-ht-client-or-guest.mp4",
+ "poster": "../work/out/ios-ht-client-or-guest.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  {
+   "start": 6.5,
+   "end": 8.5
+  },
+  {
+   "start": 8.5,
+   "end": 19.5,
+   "speed": 6
+  },
+  {
+   "start": 19.5,
+   "end": 22
+  },
+  {
+   "start": 22,
+   "end": 28.5,
+   "speed": 3
+  },
+  {
+   "start": 28.5,
+   "end": 30
+  },
+  {
+   "start": 30,
+   "end": 44,
+   "speed": 8
+  },
+  {
+   "start": 44,
+   "end": 47,
+   "hold": 0.8
+  }
+ ],
+ "posterAt": 6,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

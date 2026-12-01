@@ -1,0 +1,33 @@
+{
+ "input": "../work/raw/ios-clients.mov",
+ "output": "../work/out/ios-ht-add-client.mp4",
+ "poster": "../work/out/ios-ht-add-client.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  {
+   "start": 84.5,
+   "end": 86.5
+  },
+  {
+   "start": 86.5,
+   "end": 96.5,
+   "speed": 5
+  },
+  {
+   "start": 96.5,
+   "end": 99,
+   "hold": 0.8
+  }
+ ],
+ "posterAt": 5,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

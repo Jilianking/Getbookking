@@ -1,0 +1,33 @@
+{
+ "input": "../work/raw/ios-pay2.mov",
+ "output": "../work/out/ios-ht-link-fees.mp4",
+ "poster": "../work/out/ios-ht-link-fees.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  {
+   "start": 37.5,
+   "end": 40
+  },
+  {
+   "start": 40,
+   "end": 44.5,
+   "speed": 3
+  },
+  {
+   "start": 44.5,
+   "end": 48,
+   "hold": 1.5
+  }
+ ],
+ "posterAt": 5.5,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

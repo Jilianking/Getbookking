@@ -1,0 +1,50 @@
+{
+ "input": "../work/raw/ios-payments.mov",
+ "output": "../work/out/ios-manual.mp4",
+ "poster": "../work/out/ios-manual.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1800000,
+ "segments": [
+  {
+   "start": 23.0,
+   "end": 25.0
+  },
+  {
+   "start": 30.9,
+   "end": 32.4,
+   "hold": 2.0
+  }
+ ],
+ "posterAt": 4.8,
+ "zoom_page": [
+  {
+   "t": 0,
+   "y": 0,
+   "w": 1
+  },
+  {
+   "t": 2.4,
+   "y": 0,
+   "w": 1
+  },
+  {
+   "t": 3.2,
+   "y": 0.05,
+   "w": 0.8
+  },
+  {
+   "t": 5.5,
+   "y": 0.05,
+   "w": 0.8
+  }
+ ],
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

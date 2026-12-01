@@ -1,0 +1,42 @@
+{
+ "input": "../work/raw/ios-msg2.mov",
+ "output": "../work/out/ios-ht-quick-reply.mp4",
+ "poster": "../work/out/ios-ht-quick-reply.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  {
+   "start": 37.5,
+   "end": 39.5
+  },
+  {
+   "start": 39.5,
+   "end": 43.5,
+   "speed": 3
+  },
+  {
+   "start": 43.5,
+   "end": 45.5
+  },
+  {
+   "start": 45.5,
+   "end": 50,
+   "speed": 3
+  },
+  {
+   "start": 50,
+   "end": 53,
+   "hold": 1.2
+  }
+ ],
+ "posterAt": 5,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

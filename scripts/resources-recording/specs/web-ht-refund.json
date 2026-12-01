@@ -1,0 +1,24 @@
+{
+ "input": "../work/rawweb/web-ht-refund",
+ "output": "../work/out/web-ht-refund.mp4",
+ "poster": "../work/out/web-ht-refund.jpg",
+ "width": 1600,
+ "height": 1000,
+ "bitrate": 2200000,
+ "segments": [
+  {
+   "start": 0.3,
+   "end": 10.17,
+   "hold": 0.6
+  }
+ ],
+ "zoom": [
+  {
+   "x": 0.12,
+   "y": 0.0,
+   "w": 0.88,
+   "t": 0
+  }
+ ],
+ "posterAt": 7.71
+}

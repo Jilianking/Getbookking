@@ -1,0 +1,46 @@
+{
+ "input": "../work/raw/ios-select.mov",
+ "output": "../work/out/ios-ht-select.mp4",
+ "poster": "../work/out/ios-ht-select.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  {
+   "start": 5,
+   "end": 7.5
+  },
+  {
+   "start": 7.5,
+   "end": 11.5,
+   "speed": 3
+  },
+  {
+   "start": 11.5,
+   "end": 13.5
+  },
+  {
+   "start": 13.5,
+   "end": 20.5,
+   "speed": 4
+  },
+  {
+   "start": 20.5,
+   "end": 23.5
+  },
+  {
+   "start": 23.5,
+   "end": 26.5,
+   "hold": 0.8
+  }
+ ],
+ "posterAt": 7,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

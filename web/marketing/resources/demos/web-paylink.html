@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1280" />
+  <meta name="robots" content="noindex" />
+  <title>Deposit link by text — web demo</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/assets/app.css?v=93" />
+  <link rel="stylesheet" href="/assets/resources-web-demo.css?v=2" />
+</head>
+<body class="gbw" data-route="messages">
+  <div class="app-shell">
+    <main class="app-canvas">
+      <section class="app-view" data-view="messages">
+        <div class="app-greeting app-pay-head">
+          <div>
+            <h1>Messages</h1>
+            <p>Text your clients from your shop's number. Replies show up here and in the app.</p>
+          </div>
+          <div class="app-pay-head-actions">
+            <button type="button" class="app-btn app-btn--ghost">Messaging settings</button>
+            <button type="button" class="app-btn app-btn--primary">+ New message</button>
+          </div>
+        </div>
+        <div class="app-msg-layout">
+          <article class="app-card app-msg-list">
+            <div class="app-msg-search"><input class="app-pay-search" type="search" placeholder="Search conversations" tabindex="-1" /></div>
+            <div>
+              <div class="app-msg-rowwrap is-active"><button type="button" class="app-req-row app-msg-row is-active"><span class="app-req-avatar">MC</span><span class="app-req-copy"><strong>Maya Chen</strong><span id="rowLast">Yes please!</span></span><span class="app-req-side"><time id="rowTime">9:36 AM</time></span></button></div>
+              <div class="app-msg-rowwrap"><button type="button" class="app-req-row app-msg-row"><span class="app-req-avatar">NP</span><span class="app-req-copy"><strong>Nina Patel</strong><span>Amazing, it's my sister Priya 💛</span></span><span class="app-req-side"><time>9:12 AM</time></span></button></div>
+              <div class="app-msg-rowwrap"><button type="button" class="app-req-row app-msg-row"><span class="app-req-avatar">SR</span><span class="app-req-copy"><strong>@sloane.reed</strong><span>Sending a photo of what I want</span></span><span class="app-req-side"><time>8:12 AM</time></span></button></div>
+              <div class="app-msg-rowwrap"><button type="button" class="app-req-row app-msg-row"><span class="app-req-avatar">CD</span><span class="app-req-copy"><strong>Chris Dalton</strong><span>No problem, we'll hold your spot.</span></span><span class="app-req-side"><time>Yesterday</time></span></button></div>
+              <div class="app-msg-rowwrap"><button type="button" class="app-req-row app-msg-row"><span class="app-req-avatar">LB</span><span class="app-req-copy"><strong>Lena Brooks</strong><span>Yes please</span></span><span class="app-req-side"><time>Mon</time></span></button></div>
+            </div>
+          </article>
+          <section class="app-sheet app-msg-panel">
+            <header class="app-msg-head">
+              <span><strong>Maya Chen</strong><em>(737) 555-0192</em></span>
+            </header>
+            <div class="app-msg-thread" id="thread">
+              <div class="app-msg-day">Today</div>
+              <div class="app-msg is-in"><p>Hi! Do you have anything open Friday afternoon?</p><time>9:30 AM</time></div>
+              <div class="app-msg is-out"><p>I can do 3:00 for a full balayage. A $50 deposit holds it.</p><time>9:34 AM</time></div>
+              <div class="app-msg is-in"><p>Yes please!</p><time>9:36 AM</time></div>
+              <div class="app-msg is-out gbd-hidden" id="pay"><a class="app-msg-pay">Deposit request · $50.00</a><time>9:41 AM</time></div>
+            </div>
+            <div class="app-msg-composer">
+              <div class="app-msg-tray gbd-hidden" id="tray" role="menu" aria-label="Message actions">
+                <button type="button" class="app-msg-tray-item"><span class="app-msg-tray-icon" style="background:#3FA764"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="M5 17l4.5-4.5 3 3L15 13l4 4"/></svg></span>Photos</button>
+                <button type="button" class="app-msg-tray-item"><span class="app-msg-tray-icon" style="background:#3B7BF2"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="6" width="17" height="12" rx="2"/><path d="M3.5 10h17M7 14.5h3"/></svg></span>Request payment</button>
+                <button type="button" class="app-msg-tray-item" id="trayDeposit"><span class="app-msg-tray-icon" style="background:#2F8CF2"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7.5v8M8.5 12.5 12 16l3.5-3.5"/></svg></span>Request deposit</button>
+                <button type="button" class="app-msg-tray-item"><span class="app-msg-tray-icon" style="background:#F08A33"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 9.5h16M8.5 3.5v4M15.5 3.5v4"/></svg></span>Book session</button>
+                <button type="button" class="app-msg-tray-item"><span class="app-msg-tray-icon" style="background:#8C6647"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l2.6-2.6a4 4 0 0 0-5.7-5.7L11.5 6.8"/><path d="M14 10a4 4 0 0 0-5.7 0l-2.6 2.6a4 4 0 0 0 5.7 5.7l1.1-1.1"/></svg></span>Booking link</button>
+                <button type="button" class="app-msg-tray-item"><span class="app-msg-tray-icon" style="background:#9A9A9A"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/></svg></span>Quick reply</button>
+              </div>
+              <div class="app-msg-pop gbd-hidden" id="pop">
+                <div class="app-msg-pay-form"><strong>Request a deposit</strong>
+                  <div class="app-msg-pay-row"><span>$</span><input id="amt" type="text" placeholder="0.00" tabindex="-1" readonly></div>
+                  <div class="app-msg-pay-chips"><button type="button">$25</button><button type="button" id="chip50">$50</button><button type="button">$100</button></div>
+                  <button type="button" class="app-btn app-btn--primary app-btn--small" id="paySend">Send deposit link</button>
+                  <p class="app-hint">The client gets a secure pay link by text. Money goes to your connected payments account.</p>
+                </div>
+              </div>
+              <div class="app-msg-input">
+                <button type="button" class="app-msg-plus" id="plus" tabindex="-1"><span aria-hidden="true">+</span></button>
+                <div class="gbd-field" data-placeholder="Write a text…"></div>
+                <button type="button" class="app-btn app-btn--primary" tabindex="-1">Send</button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/assets/resources-web-demo.js?v=2"></script>
+  <script src="/assets/resources-demo.js?v=1"></script>
+  <script>
+    (function () {
+      var D = GBDemo;
+      var $ = function (id) { return document.getElementById(id); };
+      function tray(open) { $("tray").classList.toggle("gbd-hidden", !open); $("plus").classList.toggle("is-open", open); }
+      D.scene({
+        reset: function () {
+          tray(false); D.hide("#pop"); D.hide("#pay"); $("amt").value = "";
+          $("rowLast").textContent = "Yes please!"; $("rowTime").textContent = "9:36 AM";
+        },
+        steps: [
+          [800, function (i) { D.tap("#plus", i); }],
+          [800, function (i) { tray(true); D.show("#tray", i); }],
+          [900, function (i) { D.tap("#trayDeposit", i); }],
+          [800, function (i) { tray(false); D.show("#pop", i); }],
+          [900, function (i) { D.tap("#chip50", i); }],
+          [800, function () { $("amt").value = "50.00"; }],
+          [500, function (i) { D.tap("#paySend", i); }],
+          [1000, function (i) {
+            D.hide("#pop"); D.show("#pay", i);
+            $("rowLast").textContent = "Deposit · $50.00"; $("rowTime").textContent = "9:41 AM";
+          }]
+        ],
+        hold: 3600
+      });
+    })();
+  </script>
+</body>
+</html>

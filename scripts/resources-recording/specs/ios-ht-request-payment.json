@@ -1,0 +1,42 @@
+{
+ "input": "../work/raw/ios-msg2.mov",
+ "output": "../work/out/ios-ht-request-payment.mp4",
+ "poster": "../work/out/ios-ht-request-payment.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  {
+   "start": 149,
+   "end": 150.8
+  },
+  {
+   "start": 150.8,
+   "end": 163.5,
+   "speed": 6
+  },
+  {
+   "start": 163.5,
+   "end": 166
+  },
+  {
+   "start": 166,
+   "end": 173.5,
+   "speed": 4
+  },
+  {
+   "start": 173.5,
+   "end": 177,
+   "hold": 1.2
+  }
+ ],
+ "posterAt": 8,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

@@ -1,0 +1,60 @@
+{
+ "input": "../work/raw/ios-inbox.mov",
+ "output": "../work/out/ios-text.mp4",
+ "poster": "../work/out/ios-text.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1800000,
+ "segments": [
+  {
+   "start": 0.3,
+   "end": 1.9
+  },
+  {
+   "start": 1.9,
+   "end": 6.9,
+   "speed": 5
+  },
+  {
+   "start": 6.9,
+   "end": 9.2
+  },
+  {
+   "input": "../work/raw/ios-reply.mov",
+   "start": 0.0,
+   "end": 2.6,
+   "hold": 1.6
+  }
+ ],
+ "posterAt": 1.4,
+ "zoom_page": [
+  {
+   "t": 0,
+   "y": 0,
+   "w": 1
+  },
+  {
+   "t": 5.0,
+   "y": 0,
+   "w": 1
+  },
+  {
+   "t": 5.9,
+   "y": 0.2,
+   "w": 0.8
+  },
+  {
+   "t": 9.4,
+   "y": 0.2,
+   "w": 0.8
+  }
+ ],
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

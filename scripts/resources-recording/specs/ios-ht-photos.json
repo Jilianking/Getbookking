@@ -1,0 +1,28 @@
+{
+ "input": "../work/raw/ios-photos.mov",
+ "output": "../work/out/ios-ht-photos.mp4",
+ "poster": "../work/out/ios-ht-photos.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  {
+   "start": 19.6,
+   "end": 21.9
+  },
+  {
+   "start": 37.2,
+   "end": 40.5,
+   "hold": 1.2
+  }
+ ],
+ "posterAt": 4.0,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

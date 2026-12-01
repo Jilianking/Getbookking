@@ -1,0 +1,56 @@
+{
+ "input": "../work/raw/ios-msg2.mov",
+ "output": "../work/out/ios-ht-new-message.mp4",
+ "poster": "../work/out/ios-ht-new-message.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  {
+   "start": 224.5,
+   "end": 227.5
+  },
+  {
+   "start": 227.5,
+   "end": 264.5,
+   "speed": 12
+  },
+  {
+   "start": 264.5,
+   "end": 266
+  },
+  {
+   "start": 266,
+   "end": 272.5,
+   "speed": 4
+  },
+  {
+   "start": 272.5,
+   "end": 274
+  },
+  {
+   "start": 274,
+   "end": 282.5,
+   "speed": 4
+  },
+  {
+   "start": 282.5,
+   "end": 285
+  },
+  {
+   "start": 285,
+   "end": 289,
+   "speed": 3,
+   "hold": 1.2
+  }
+ ],
+ "posterAt": 9,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

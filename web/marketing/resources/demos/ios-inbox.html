@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=390" />
+  <meta name="robots" content="noindex" />
+  <title>Messages inbox — iPhone demo</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/assets/resources-ios.css?v=2" />
+</head>
+<body class="ios">
+  <div class="ios-status"><span>9:41</span><span class="ios-status-icons"><svg class="i"><use href="#i-signal"/></svg><svg class="i"><use href="#i-wifi"/></svg><span class="ios-battery"></span></span></div>
+
+  <div class="ios-toolbar">
+    <span class="ios-glass"><svg class="i"><use href="#i-menu"/></svg></span>
+    <span class="ios-glass ios-glass--warm"><svg class="i"><use href="#i-ellipsis"/></svg></span>
+  </div>
+
+  <div class="ios-inbox-head">
+    <div class="ios-largetitle"><h1 class="t-large">Messages</h1></div>
+    <div class="ios-chips">
+      <button class="ios-chip is-on" id="chipAll">All</button>
+      <button class="ios-chip" id="chipTexts">Texts</button>
+      <button class="ios-chip" id="chipIg">Instagram</button>
+    </div>
+  </div>
+
+  <div class="ios-list" id="list">
+    <div class="ios-row gbd-hidden" id="rowNew" data-ch="text">
+      <span class="ios-avatar">MC</span>
+      <span class="ios-row-copy"><span class="ios-row-name">Maya Chen</span><span class="ios-row-last">Hi! Do you have anything open Friday afternoon?</span></span>
+      <span class="ios-row-time">9:41 AM</span>
+    </div>
+    <div class="ios-row" data-ch="ig">
+      <span class="ios-avatar">SL</span>
+      <span class="ios-row-copy"><span class="ios-row-name">@sloane.reed</span><span class="ios-row-ch">Instagram</span><span class="ios-row-last">Sending a photo of what I want</span></span>
+      <span class="ios-row-time">9:12 AM</span>
+    </div>
+    <div class="ios-row" data-ch="text">
+      <span class="ios-avatar">NP</span>
+      <span class="ios-row-copy"><span class="ios-row-name">Nina Patel</span><span class="ios-row-last">Can I add a second person to Saturday?</span></span>
+      <span class="ios-row-time">8:30 AM</span>
+    </div>
+    <div class="ios-row" data-ch="ig">
+      <span class="ios-avatar">OM</span>
+      <span class="ios-row-copy"><span class="ios-row-name">@omar.west</span><span class="ios-row-ch">Instagram</span><span class="ios-row-last">You're down for 11:30.</span></span>
+      <span class="ios-row-time">Yesterday</span>
+    </div>
+    <div class="ios-row" data-ch="text">
+      <span class="ios-avatar">CD</span>
+      <span class="ios-row-copy"><span class="ios-row-name">Chris Dalton</span><span class="ios-row-last">No problem, we'll hold your spot.</span></span>
+      <span class="ios-row-time">Yesterday</span>
+    </div>
+    <div class="ios-row" data-ch="ig">
+      <span class="ios-avatar">JU</span>
+      <span class="ios-row-copy"><span class="ios-row-name">@june.harper</span><span class="ios-row-ch">Instagram</span><span class="ios-row-last">Yes, we can fit you at 4.</span></span>
+      <span class="ios-row-time">Monday</span>
+    </div>
+    <div class="ios-row" data-ch="text">
+      <span class="ios-avatar">LB</span>
+      <span class="ios-row-copy"><span class="ios-row-name">Lena Brooks</span><span class="ios-row-last">Yes please</span></span>
+      <span class="ios-row-time">Monday</span>
+    </div>
+  </div>
+
+  <div class="ios-bottom">
+    <div class="ios-search"><svg class="i"><use href="#i-search"/></svg><span>Search conversations...</span></div>
+    <span class="ios-fab"><svg class="i"><use href="#i-compose"/></svg></span>
+  </div>
+  <div class="ios-home"></div>
+
+  <script src="/assets/resources-demo.js?v=1"></script>
+  <script>
+    (function () {
+      var D = GBDemo;
+      var rows = function () { return Array.prototype.slice.call(document.querySelectorAll("#list .ios-row")); };
+      function filter(ch) {
+        ["chipAll", "chipTexts", "chipIg"].forEach(function (id) { document.getElementById(id).classList.remove("is-on"); });
+        document.getElementById(ch === "ig" ? "chipIg" : ch === "text" ? "chipTexts" : "chipAll").classList.add("is-on");
+        rows().forEach(function (r) {
+          if (r.id === "rowNew" && r.classList.contains("gbd-hidden") && !r.dataset.shown) return;
+          var hideIt = ch !== "all" && r.getAttribute("data-ch") !== ch;
+          r.style.display = hideIt ? "none" : "";
+          r.querySelector(".ios-row-ch") && (r.querySelector(".ios-row-ch").style.display = ch === "ig" ? "none" : "");
+        });
+      }
+      D.scene({
+        reset: function () {
+          var n = document.getElementById("rowNew");
+          n.classList.add("gbd-hidden"); n.classList.remove("is-new"); delete n.dataset.shown;
+          filter("all");
+        },
+        steps: [
+          [900, function (i) { var n = document.getElementById("rowNew"); n.dataset.shown = "1"; D.show(n, i); n.classList.add("is-new"); }],
+          [1800, function (i) { document.getElementById("rowNew").classList.remove("is-new"); D.tap("#chipIg", i); }],
+          [250, function () { filter("ig"); }],
+          [2200, function (i) { D.tap("#chipTexts", i); }],
+          [250, function () { filter("text"); }],
+          [2200, function (i) { D.tap("#chipAll", i); }],
+          [250, function () { filter("all"); }]
+        ],
+        hold: 2400
+      });
+    })();
+  </script>
+</body>
+</html>

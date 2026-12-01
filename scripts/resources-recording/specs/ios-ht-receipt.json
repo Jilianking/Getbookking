@@ -1,0 +1,34 @@
+{
+ "input": "../work/raw/ios-pay2.mov",
+ "output": "../work/out/ios-ht-receipt.mp4",
+ "poster": "../work/out/ios-ht-receipt.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  {
+   "start": 79.5,
+   "end": 83
+  },
+  {
+   "start": 83,
+   "end": 88.5,
+   "speed": 3
+  },
+  {
+   "start": 88.5,
+   "end": 96.5,
+   "speed": 1.5,
+   "hold": 1.2
+  }
+ ],
+ "posterAt": 4,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

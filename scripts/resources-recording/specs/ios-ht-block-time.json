@@ -1,0 +1,33 @@
+{
+ "input": "../work/raw/ios-cal.mov",
+ "output": "../work/out/ios-ht-block-time.mp4",
+ "poster": "../work/out/ios-ht-block-time.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  {
+   "start": 53.5,
+   "end": 56
+  },
+  {
+   "start": 56,
+   "end": 62,
+   "speed": 4
+  },
+  {
+   "start": 62,
+   "end": 64.5,
+   "hold": 0.8
+  }
+ ],
+ "posterAt": 3,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

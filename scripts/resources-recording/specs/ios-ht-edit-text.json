@@ -1,0 +1,33 @@
+{
+ "input": "../work/raw/ios-site.mov",
+ "output": "../work/out/ios-ht-edit-text.mp4",
+ "poster": "../work/out/ios-ht-edit-text.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  {
+   "start": 37.5,
+   "end": 40
+  },
+  {
+   "start": 40,
+   "end": 54,
+   "speed": 6
+  },
+  {
+   "start": 54,
+   "end": 56,
+   "hold": 0.6
+  }
+ ],
+ "posterAt": 3,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

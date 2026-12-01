@@ -1,0 +1,24 @@
+{
+ "input": "../work/rawweb/web-ht-new-message",
+ "output": "../work/out/web-ht-new-message.mp4",
+ "poster": "../work/out/web-ht-new-message.jpg",
+ "width": 1600,
+ "height": 1000,
+ "bitrate": 2200000,
+ "segments": [
+  {
+   "start": 0.3,
+   "end": 13.09,
+   "hold": 0.6
+  }
+ ],
+ "zoom": [
+  {
+   "x": 0,
+   "y": 0,
+   "w": 1,
+   "t": 0
+  }
+ ],
+ "posterAt": 9.23
+}

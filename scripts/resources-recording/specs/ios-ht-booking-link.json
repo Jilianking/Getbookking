@@ -1,0 +1,33 @@
+{
+ "input": "../work/raw/ios-msg2.mov",
+ "output": "../work/out/ios-ht-booking-link.mp4",
+ "poster": "../work/out/ios-ht-booking-link.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  {
+   "start": 21,
+   "end": 23.5
+  },
+  {
+   "start": 23.5,
+   "end": 29.5,
+   "speed": 2.5
+  },
+  {
+   "start": 29.5,
+   "end": 33,
+   "hold": 1.2
+  }
+ ],
+ "posterAt": 4.5,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

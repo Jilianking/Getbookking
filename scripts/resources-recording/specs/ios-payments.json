@@ -1,0 +1,59 @@
+{
+ "input": "../work/raw/ios-payments.mov",
+ "output": "../work/out/ios-payments.mp4",
+ "poster": "../work/out/ios-payments.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1800000,
+ "segments": [
+  {
+   "start": 0.4,
+   "end": 1.8
+  },
+  {
+   "start": 6.3,
+   "end": 9.0
+  },
+  {
+   "start": 12.8,
+   "end": 16.0,
+   "hold": 1.0
+  }
+ ],
+ "posterAt": 0.6,
+ "zoom_page": [
+  {
+   "t": 0,
+   "y": 0,
+   "w": 1
+  },
+  {
+   "t": 1.5,
+   "y": 0,
+   "w": 1
+  },
+  {
+   "t": 2.3,
+   "y": 0.1,
+   "w": 0.82
+  },
+  {
+   "t": 3.9,
+   "y": 0.1,
+   "w": 0.82
+  },
+  {
+   "t": 4.6,
+   "y": 0,
+   "w": 1
+  }
+ ],
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

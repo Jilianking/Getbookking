@@ -1036,7 +1036,7 @@
       .subscription-start-actions button { width: 100%; }
     }
 
-    .start-options.hidden, .signup-card-box.hidden { display: none; }
+    .start-options.hidden, .signup-card-box.hidden, .signup-promo.hidden { display: none; }
     .start-options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 18px 0 14px; }
     @media (max-width: 560px) { .start-options { grid-template-columns: 1fr; } }
     .start-opt {
@@ -1044,6 +1044,8 @@
       padding: 14px; border-radius: 12px; border: 1.5px solid var(--border, #e5ddd2); background: #fff; color: inherit;
     }
     .start-opt.is-on { border-color: var(--brand-dark, #2c2018); box-shadow: 0 0 0 1px var(--brand-dark, #2c2018); }
+    .start-opt[hidden] { display: none; }
+    .start-options.is-single { grid-template-columns: 1fr; }
     .start-opt-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
     .start-opt-head strong { font-size: 15px; }
     .start-opt-price { font-size: 13px; font-weight: 600; color: var(--brand-warm, #8B6F47); white-space: nowrap; }
@@ -1060,6 +1062,22 @@
     .pay-summary-main strong { font-size: 15px; }
     .pay-summary-main span { font-size: 12px; font-weight: 600; color: var(--brand-warm, #8B6F47); text-transform: uppercase; letter-spacing: 0.04em; }
     .pay-summary-line { font-size: 13px; color: #6f6153; margin-top: 4px; line-height: 1.4; }
+    .signup-promo { margin: 0 0 14px; }
+    .signup-promo-opt { font-weight: 400; color: #8a7a6a; }
+    .signup-promo-row { display: flex; gap: 8px; }
+    .signup-promo-row input { flex: 1; min-width: 0; border: 1px solid var(--border, #e5ddd2); border-radius: 10px; padding: 12px; font: inherit; font-size: 16px; background: #fff; color: #2c2018; text-transform: uppercase; }
+    .signup-promo-row input::placeholder { text-transform: none; color: #a39383; }
+    .signup-promo-row input:focus { outline: none; border-color: var(--brand-warm, #8B6F47); box-shadow: 0 0 0 2px rgba(139,111,71,0.15); }
+    .signup-promo-row button { border: 1px solid #2b2118; border-radius: 10px; padding: 0 18px; background: #fff; color: #2b2118; font: inherit; font-size: 15px; font-weight: 500; cursor: pointer; }
+    .signup-promo-row button:disabled { opacity: 0.5; cursor: default; }
+    .signup-promo-msg { font-size: 13px; margin: 6px 0 0; }
+    .signup-promo-msg:empty { display: none; }
+    .signup-promo-msg.is-ok { color: #2f7a4b; line-height: 1.45; }
+    .signup-promo-msg strong { font-weight: 600; }
+    .pay-summary-promo { font-size: 13px; font-weight: 600; color: #2f7a4b; margin-top: 6px; }
+    .pay-summary-promo[hidden] { display: none; }
+    .signup-promo-msg.is-bad { color: #b3261e; }
+    .signup-promo-msg button { border: none; background: none; padding: 0; margin-left: 6px; font: inherit; font-weight: 400; color: #8a7a6a; text-decoration: underline; cursor: pointer; }
     .pay-summary-change { position: absolute; top: 12px; right: 12px; border: none; background: none; font: inherit; font-size: 13px; color: var(--brand-warm, #8B6F47); text-decoration: underline; cursor: pointer; }
     .signup-card-label { display: block; font-size: 13px; font-weight: 500; margin-bottom: 6px; }
     .signup-card-el { border: 1px solid var(--border, #e5ddd2); border-radius: 10px; padding: 13px 12px; background: #fff; min-height: 20px; }
@@ -1239,6 +1257,14 @@
             </span>
           </button>
         </div>
+        <div class="signup-promo hidden" id="signupPromo">
+          <label class="signup-card-label" for="signupPromoInput">Promo code <span class="signup-promo-opt">(optional)</span></label>
+          <div class="signup-promo-row">
+            <input id="signupPromoInput" type="text" placeholder="Enter code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40">
+            <button type="button" id="signupPromoApply" onclick="applySignupPromo()">Apply</button>
+          </div>
+          <p class="signup-promo-msg" id="signupPromoMsg" role="status"></p>
+        </div>
         <div class="btn-row">
           <button class="btn-next" type="button" id="btn0" disabled onclick="goTo(1)">Continue</button>
         </div>
@@ -1353,12 +1379,13 @@
         <div class="pay-summary" id="paySummary">
           <div class="pay-summary-main"><strong id="paySummaryPlan">Solo plan</strong><span id="paySummaryMode">Free trial</span></div>
           <div class="pay-summary-line" id="paySummaryLine"></div>
+          <div class="pay-summary-promo" id="paySummaryPromo" hidden></div>
           <button type="button" class="pay-summary-change" onclick="goTo(0)">Change</button>
         </div>
         <div class="signup-card-box" id="signupCardBox">
           <label class="signup-card-label" for="signupCardEl">Card</label>
           <div class="signup-card-el" id="signupCardEl"></div>
-          <p class="signup-card-note" id="signupCardNote">Processed securely by Stripe. Billing is monthly in USD.</p>
+          <p class="signup-card-note" id="signupCardNote">Processed securely by Stripe.</p>
           <p class="signup-card-error" id="signupCardError" role="alert"></p>
         </div>
         <p class="account-signin-email" id="accountSignInEmail" style="display:none">Account email: <strong id="accountSignInEmailValue"></strong></p>
@@ -1474,6 +1501,91 @@
         state.signupPath = 'studios';
         if (state.industry === 'charters') state.industry = null;
       }
+    })();
+
+    /* Promo code: typed on the plan step, or filled in from the link (business card QR: ?promo=1MONTHFREE).
+       Codes are made in Stripe (Coupons → promo code); checked with Stripe here, then applied when the plan starts. */
+    var signupPromo = null;
+
+    function setPromoMsg(text, kind, withRemove, more) {
+      var msg = document.getElementById('signupPromoMsg');
+      if (!msg) return;
+      msg.className = 'signup-promo-msg' + (kind ? ' is-' + kind : '');
+      msg.textContent = '';
+      if (kind === 'ok') {
+        var strong = document.createElement('strong');
+        strong.textContent = text;
+        msg.appendChild(strong);
+        if (more) msg.appendChild(document.createTextNode(' ' + more));
+      } else {
+        msg.textContent = text;
+      }
+      if (withRemove) {
+        var rm = document.createElement('button');
+        rm.type = 'button';
+        rm.textContent = 'Remove';
+        rm.onclick = removeSignupPromo;
+        msg.appendChild(rm);
+      }
+    }
+
+    function removeSignupPromo() {
+      signupPromo = null;
+      try { sessionStorage.removeItem('bkSignupPromo'); } catch (e) {}
+      var input = document.getElementById('signupPromoInput');
+      if (input) { input.value = ''; input.disabled = false; }
+      var btn = document.getElementById('signupPromoApply');
+      if (btn) btn.disabled = false;
+      setPromoMsg('', '');
+      showStartAndCard();
+    }
+
+    async function applySignupPromo() {
+      var input = document.getElementById('signupPromoInput');
+      var btn = document.getElementById('signupPromoApply');
+      var code = ((input && input.value) || '').trim().toUpperCase();
+      if (!code) { setPromoMsg('', ''); return; }
+      if (signupPromo && signupPromo.code === code) return;
+      if (!/^[A-Z0-9_-]{2,40}$/.test(code)) { setPromoMsg("That code isn't valid.", 'bad'); return; }
+      btn.disabled = true;
+      setPromoMsg('Checking…', '');
+      var d = {};
+      try {
+        var res = await fns.httpsCallable('checkSignupPromoCode')({ code: code });
+        d = (res && res.data) || {};
+      } catch (e) {
+        d = { error: true };
+      }
+      btn.disabled = false;
+      if (d.valid) {
+        signupPromo = d;
+        try { sessionStorage.setItem('bkSignupPromo', d.code); } catch (e) {}
+        input.value = d.code;
+        input.disabled = true;
+        btn.disabled = true;
+        var chargeOn = promoChargeStartLabel(true);
+        setPromoMsg((d.name || 'Code') + ' applied.', 'ok', true,
+          chargeOn ? "Everything is unlocked today, and you won't be charged until " + chargeOn + '.' : '');
+      } else {
+        signupPromo = null;
+        setPromoMsg(d.error ? "Couldn't check that code. Try again." : "That code isn't valid or has expired.", 'bad');
+      }
+      showStartAndCard();
+    }
+
+    (function () {
+      var input = document.getElementById('signupPromoInput');
+      if (!input) return;
+      input.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); applySignupPromo(); }
+      });
+      input.addEventListener('change', applySignupPromo);
+      var code = '';
+      try {
+        code = (new URLSearchParams(location.search).get('promo') || '').trim();
+        if (!code) code = sessionStorage.getItem('bkSignupPromo') || '';
+      } catch (e) {}
+      if (code) { input.value = code; applySignupPromo(); }
     })();
 
     function isCharterPath() {
@@ -1971,10 +2083,44 @@
       var plan = state.plan || (isCharterPath() ? 'charter' : '');
       if (!plan) return;
       var info = PLAN_CHECKOUT_INFO[plan] || PLAN_CHECKOUT_INFO.solo;
+      var todayOpt = document.querySelector('.start-opt[data-start="today"]');
+      var promoTrial = promoChargeStartLabel(false);
+      var promoToday = promoChargeStartLabel(true);
+      todayOpt.querySelector('.start-opt-price').innerHTML = promoToday ? '$0 today' : '<span data-plan-price></span> today';
+      todayOpt.querySelector('.start-opt-sub').innerHTML = promoToday
+        ? 'Then <span data-plan-price></span>/month starting ' + promoToday + '. Everything unlocked now.'
+        : 'Then <span data-plan-price></span> every month. Everything unlocked now.';
       document.querySelectorAll('[data-plan-price]').forEach(function (n) { n.textContent = info.price; });
-      document.querySelectorAll('[data-trial-end]').forEach(function (n) { n.textContent = trialEndLabel(); });
-      document.getElementById('startOptions').classList.remove('hidden');
+      document.querySelectorAll('[data-trial-end]').forEach(function (n) { n.textContent = promoTrial || trialEndLabel(); });
+      // A free-months code means starting today at $0 (texting and payments unlocked), so the trial card hides.
+      var trialOpt = document.querySelector('.start-opt[data-start="trial"]');
+      var startWrap = document.getElementById('startOptions');
+      if (promoToday) {
+        if (state.startModeBeforePromo == null) state.startModeBeforePromo = state.startMode;
+        trialOpt.hidden = true;
+        startWrap.classList.add('is-single');
+        if (state.startMode !== 'today') setStartMode('today');
+      } else {
+        trialOpt.hidden = false;
+        startWrap.classList.remove('is-single');
+        if (state.startModeBeforePromo != null) {
+          var before = state.startModeBeforePromo;
+          state.startModeBeforePromo = null;
+          setStartMode(before);
+        }
+      }
+      startWrap.classList.remove('hidden');
+      document.getElementById('signupPromo').classList.remove('hidden');
       renderPaySummary();
+    }
+
+    /** With a "free months" promo applied: the date the first charge happens, else null. */
+    function promoChargeStartLabel(today) {
+      var freeMonths = signupPromo && signupPromo.percentOff === 100 ? signupPromo.months : null;
+      if (!freeMonths) return null;
+      var starts = new Date(Date.now() + (today ? 0 : 14 * 24 * 60 * 60 * 1000));
+      starts.setMonth(starts.getMonth() + freeMonths);
+      return starts.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
     }
 
     /** Payment step: what they picked, and what's charged when. */
@@ -1986,9 +2132,20 @@
       if (!planEl) return;
       planEl.textContent = info.name + ' plan';
       document.getElementById('paySummaryMode').textContent = today ? 'Start today' : 'Free trial';
-      document.getElementById('paySummaryLine').textContent = today
+      var line = today
         ? info.price + ' today, then ' + info.price + ' every month. Everything unlocked now.'
         : '$0 today. ' + info.price + '/month starting ' + trialEndLabel() + '. Cancel anytime before then.';
+      var startsLabel = promoChargeStartLabel(today);
+      if (startsLabel) {
+        line = '$0 today. ' + info.price + '/month starting ' + startsLabel + '. ' +
+          (today ? 'Everything unlocked now.' : 'Cancel anytime before then.');
+      }
+      document.getElementById('paySummaryLine').textContent = line;
+      var promoEl = document.getElementById('paySummaryPromo');
+      if (promoEl) {
+        promoEl.hidden = !signupPromo;
+        promoEl.textContent = signupPromo ? '✓ ' + signupPromo.code + ': ' + (signupPromo.name || 'promo applied') : '';
+      }
       var sub = document.getElementById('step3Subtitle');
       if (sub) sub.textContent = today ? 'Add your card to start your plan today.' : "Add your card to start your free trial. You won't be charged today.";
     }
@@ -2042,7 +2199,13 @@
       });
       if (confirmed.error) throw new Error(confirmed.error.message || 'Your card was declined. Try another card.');
       var si = confirmed.setupIntent || {};
-      await fns.httpsCallable('startSignupTrialSubscription')({ setupIntentId: si.id, startToday: state.startMode === 'today' });
+      await fns.httpsCallable('startSignupTrialSubscription')({
+        setupIntentId: si.id,
+        startToday: state.startMode === 'today',
+        // A typed code that wasn't checked yet still goes along; the server checks it and skips it if it's bad.
+        promoCode: signupPromo ? signupPromo.code
+          : ((document.getElementById('signupPromoInput') || {}).value || '').trim().toUpperCase() || undefined
+      });
     }
 
     function showSuccess() {

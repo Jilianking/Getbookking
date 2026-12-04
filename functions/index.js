@@ -14678,6 +14678,51 @@ async function assertSignupTrialOwner(uid) {
   return ctx;
 }
 
+/**
+ * Sign-up promo codes (e.g. the business card QR: /signup.html?promo=1MONTH).
+ * Codes are made in the Stripe dashboard (Coupons → promo code). Returns the active promotion code
+ * with its coupon, or null when the code doesn't exist, is off, or its coupon is no longer valid.
+ */
+function normalizeSignupPromoCode(raw) {
+  const code = (raw || "").toString().trim().toUpperCase();
+  return /^[A-Z0-9_-]{2,40}$/.test(code) ? code : "";
+}
+
+async function findActiveSignupPromoCode(stripe, rawCode) {
+  const code = normalizeSignupPromoCode(rawCode);
+  if (!code) return null;
+  const list = await stripe.promotionCodes.list({ code, active: true, limit: 1, expand: ["data.coupon"] });
+  const pc = list.data && list.data[0];
+  if (!pc || !pc.coupon || pc.coupon.valid === false) return null;
+  if (pc.expires_at && pc.expires_at * 1000 <= Date.now()) return null;
+  return pc;
+}
+
+/** Public: the sign-up page checks a promo code from its link so it can show what's applied. */
+exports.checkSignupPromoCode = functions
+  .runWith({ secrets: [stripeSecretKey] })
+  .https.onCall(async (data) => {
+    const secretKey = stripeSecretKey.value();
+    if (!secretKey) return { valid: false };
+    const stripe = new Stripe(secretKey, { apiVersion: "2024-11-20.acacia" });
+    let pc = null;
+    try {
+      pc = await findActiveSignupPromoCode(stripe, data && data.code);
+    } catch (e) {
+      console.error("checkSignupPromoCode", e.message || e);
+      return { valid: false };
+    }
+    if (!pc) return { valid: false };
+    const c = pc.coupon;
+    return {
+      valid: true,
+      code: pc.code,
+      name: (c.name || "").toString(),
+      percentOff: c.percent_off || null,
+      months: c.duration === "once" ? 1 : c.duration === "repeating" ? c.duration_in_months || null : null,
+    };
+  });
+
 exports.createSignupCardSetup = functions
   .runWith({ secrets: [stripeSecretKey] })
   .https.onCall(async (data, context) => {
@@ -14769,14 +14814,40 @@ exports.startSignupTrialSubscription = functions
     } else {
       subParams.trial_end = providerTrialEndUnixFromTenant(ctx.tenant);
     }
+    // Promo code from the sign-up link. A bad or used-up code never blocks sign-up: the plan starts without it.
+    let promo = null;
+    if (normalizeSignupPromoCode(data && data.promoCode)) {
+      try {
+        promo = await findActiveSignupPromoCode(stripe, data.promoCode);
+      } catch (e) {
+        console.error("startSignupTrialSubscription promo lookup", e.message || e);
+      }
+      if (promo) {
+        subParams.discounts = [{ promotion_code: promo.id }];
+        meta.promoCode = promo.code;
+      }
+    }
+    const baseKey = `signup_${startToday ? "today" : "trial"}_${ctx.tenantId}_${setupIntentId}`;
     let sub;
     try {
       sub = await stripe.subscriptions.create(subParams, {
-        idempotencyKey: `signup_${startToday ? "today" : "trial"}_${ctx.tenantId}_${setupIntentId}`,
+        idempotencyKey: promo ? `${baseKey}_${promo.id}` : baseKey,
       });
     } catch (stripeErr) {
-      console.error("startSignupTrialSubscription Stripe", stripeErr);
-      throw new functions.https.HttpsError("failed-precondition", `Stripe could not start your trial: ${stripeErrorMessage(stripeErr)}`);
+      if (promo && /discount|promotion|coupon/i.test(`${stripeErr.param || ""} ${stripeErr.code || ""} ${stripeErr.message || ""}`)) {
+        console.error("startSignupTrialSubscription promo rejected, starting without it", promo.code, stripeErr.message || stripeErr);
+        delete subParams.discounts;
+        delete meta.promoCode;
+        try {
+          sub = await stripe.subscriptions.create(subParams, { idempotencyKey: baseKey });
+        } catch (retryErr) {
+          console.error("startSignupTrialSubscription Stripe", retryErr);
+          throw new functions.https.HttpsError("failed-precondition", `Stripe could not start your trial: ${stripeErrorMessage(retryErr)}`);
+        }
+      } else {
+        console.error("startSignupTrialSubscription Stripe", stripeErr);
+        throw new functions.https.HttpsError("failed-precondition", `Stripe could not start your trial: ${stripeErrorMessage(stripeErr)}`);
+      }
     }
 
     const syncPatch = { stripeSubscriptionId: sub.id, stripeCustomerId: customerId };

@@ -128,6 +128,22 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
     /// App business name from signup/settings (`businessName` / `users.business`); used as website fallback prompt.
     @Published var appBusinessName: String = ""
     @Published var logoUrl: String = ""
+    /// Website header shows the shop name, the logo, or both (`webHeaderBrand`: name / logo / both). Same as the web editor.
+    @Published var webHeaderBrand: String = "name"
+    /// Logo height in the website header, 24–96 px (`webLogoHeight`; 0 = template default).
+    @Published var webLogoHeight: Int = 0
+    /// Browser tab icon: the logo or the shop's first letter (`webTabIcon`: logo / letter).
+    @Published var webTabIcon: String = "logo"
+    @Published var isUploadingLogo = false
+    /// Section layouts by slot ("about": "stack", "aboutAlign": "center"…), same map as the web editor.
+    @Published var webSectionLayouts: [String: String] = [:]
+    /// Photo beside a section's content, by section id: { url, side } or { own: true, side } for template photos.
+    @Published var webSectionPhotos: [String: [String: Any]] = [:]
+    /// Button looks by CTA key: outline / pill / link (solid is the default and isn't stored).
+    @Published var webButtonStyles: [String: String] = [:]
+    /// Section order and hidden sections per page: { home: { order: [...], sections: { id: { hidden } } } }.
+    @Published var webPage: [String: Any] = [:]
+    @Published var isUploadingSectionPhoto = false
     @Published var heroImageUrl: String = ""
     /// Pixel size of the last uploaded hero JPEG; public site (all templates) matches this aspect so the live hero matches the in-app crop.
     @Published var heroImagePixelWidth: Int = 16
@@ -1424,6 +1440,14 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
                 displayName = (tenant?["displayName"] as? String ?? "")
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 logoUrl = tenant?["logoUrl"] as? String ?? ""
+                let brand = (tenant?["webHeaderBrand"] as? String ?? "").lowercased()
+                webHeaderBrand = (brand == "logo" || brand == "both") ? brand : "name"
+                webLogoHeight = Self.intFromFirestore(tenant?["webLogoHeight"]) ?? 0
+                webTabIcon = (tenant?["webTabIcon"] as? String ?? "") == "letter" ? "letter" : "logo"
+                webSectionLayouts = Self.coercedStringMap(tenant?["webSectionLayouts"])
+                webSectionPhotos = (tenant?["webSectionPhotos"] as? [String: Any] ?? [:]).compactMapValues { $0 as? [String: Any] }
+                webButtonStyles = Self.coercedStringMap(tenant?["webButtonStyles"])
+                webPage = tenant?["webPage"] as? [String: Any] ?? [:]
                 heroImageUrl = tenant?["heroImageUrl"] as? String ?? ""
                 if let w = Self.intFromFirestore(tenant?["heroImagePixelWidth"]),
                    let h = Self.intFromFirestore(tenant?["heroImagePixelHeight"]),
@@ -1998,6 +2022,182 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
     /// Keeps builder in sync when logo is changed in Settings.
     func syncLogoUrlFromExternal(_ url: String) {
         logoUrl = url.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    // MARK: - Logo tools (Edit toolbar → Logo), same settings as the web editor's Photos → Logo
+
+    /// What the header-brand preview message needs (`design-bridge.js` `applyHeaderBrand`).
+    /// `bustCache` forces the header `<img>` to reload (same Storage URL, or a WKWebView that kept the old file).
+    var headerBrandPreviewPayload: [String: Any] { headerBrandPreviewPayload(bustCache: false) }
+
+    func headerBrandPreviewPayload(bustCache: Bool) -> [String: Any] {
+        var payload: [String: Any] = ["mode": webHeaderBrand, "logoUrl": logoUrl, "height": webLogoHeight]
+        if bustCache { payload["bust"] = true }
+        return payload
+    }
+
+    /// Effective slider value: the saved height, or 40 (the web editor's default) when unset.
+    var webLogoHeightForSlider: Int { (24...96).contains(webLogoHeight) ? webLogoHeight : 40 }
+
+    private var logoToolSaveTask: Task<Void, Never>?
+
+    /// Saves header / size / tab icon a moment after the last change (slider drags send many).
+    func scheduleLogoToolSave() {
+        logoToolSaveTask?.cancel()
+        logoToolSaveTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            guard !Task.isCancelled, let self else { return }
+            await self.saveLogoToolSettings()
+        }
+    }
+
+    func saveLogoToolSettings() async {
+        guard let tid = tenantId else { return }
+        if blockIfDemoReadOnly() { return }
+        var updates: [String: Any] = ["webHeaderBrand": webHeaderBrand, "webTabIcon": webTabIcon]
+        if (24...96).contains(webLogoHeight) { updates["webLogoHeight"] = webLogoHeight }
+        do {
+            try await firebaseService.updateTenant(tenantId: tid, updates: updates)
+        } catch {
+            await MainActor.run { errorMessage = error.localizedDescription }
+        }
+    }
+
+    /// Uploads a new logo. Header set to Name is switched to name + logo so the image is actually visible.
+    func uploadLogo(imageData: Data) async -> Bool {
+        guard let tid = tenantId else { return false }
+        if blockIfDemoReadOnly() { return false }
+        await MainActor.run { isUploadingLogo = true; errorMessage = nil }
+        defer { Task { @MainActor in isUploadingLogo = false } }
+        do {
+            let url = try await firebaseService.uploadTenantWebLogo(tenantId: tid, imageData: imageData)
+            var updates: [String: Any] = ["logoUrl": url]
+            let revealLogo = webHeaderBrand == "name"
+            if revealLogo { updates["webHeaderBrand"] = "both" }
+            try await firebaseService.updateTenant(tenantId: tid, updates: updates)
+            await MainActor.run {
+                logoUrl = url
+                if revealLogo { webHeaderBrand = "both" }
+            }
+            NotificationCenter.default.post(name: .tenantLogoDidChange, object: nil, userInfo: ["logoUrl": url])
+            return true
+        } catch {
+            await MainActor.run { errorMessage = error.localizedDescription }
+            return false
+        }
+    }
+
+    // MARK: - Section tools (Edit toolbar → tap a section), same fields as the web editor's section panel
+
+    /// Reads the latest copy of one map field, changes it, saves it, and returns the saved map, so a change
+    /// made on the web since this screen loaded isn't overwritten.
+    private func updateTenantMap(_ field: String, _ change: (inout [String: Any]) -> Void) async -> [String: Any]? {
+        guard let tid = tenantId else { return nil }
+        if blockIfDemoReadOnly() { return nil }
+        do {
+            let doc = try await firebaseService.fetchTenant(tenantId: tid)
+            var map = doc?[field] as? [String: Any] ?? [:]
+            change(&map)
+            try await firebaseService.updateTenant(tenantId: tid, updates: [field: map])
+            return map
+        } catch {
+            await MainActor.run { errorMessage = error.localizedDescription }
+            return nil
+        }
+    }
+
+    /// Layout ("about" → "stack") or alignment ("aboutAlign" → "center"). Returns the map for the live preview.
+    func setSectionLayout(key: String, value: String) async -> [String: String] {
+        await MainActor.run { webSectionLayouts[key] = value }
+        if let saved = await updateTenantMap("webSectionLayouts", { $0[key] = value }) {
+            let map = Self.coercedStringMap(saved)
+            await MainActor.run { webSectionLayouts = map }
+        }
+        return webSectionLayouts
+    }
+
+    /// nil removes the section's photo setting. Returns the map for the live preview.
+    func setSectionPhoto(sectionId: String, _ photo: [String: Any]?) async -> [String: [String: Any]] {
+        await MainActor.run {
+            if let photo { webSectionPhotos[sectionId] = photo } else { webSectionPhotos.removeValue(forKey: sectionId) }
+        }
+        if let saved = await updateTenantMap("webSectionPhotos", { map in
+            if let photo { map[sectionId] = photo } else { map.removeValue(forKey: sectionId) }
+        }) {
+            let map = saved.compactMapValues { $0 as? [String: Any] }
+            await MainActor.run { webSectionPhotos = map }
+        }
+        return webSectionPhotos
+    }
+
+    /// Uploads a photo to show beside a section's content, on the chosen side.
+    func uploadSectionPhoto(sectionId: String, side: String, imageData: Data) async -> [String: [String: Any]]? {
+        guard let tid = tenantId else { return nil }
+        if blockIfDemoReadOnly() { return nil }
+        await MainActor.run { isUploadingSectionPhoto = true; errorMessage = nil }
+        defer { Task { @MainActor in isUploadingSectionPhoto = false } }
+        do {
+            let url = try await firebaseService.uploadTenantGalleryImage(tenantId: tid, imageData: imageData)
+            return await setSectionPhoto(sectionId: sectionId, ["url": url, "side": side == "right" ? "right" : "left"])
+        } catch {
+            await MainActor.run { errorMessage = error.localizedDescription }
+            return nil
+        }
+    }
+
+    /// Button look for one CTA: solid (default, removes the entry), outline, pill or link.
+    func setButtonStyle(key: String, look: String) async -> [String: String] {
+        await MainActor.run {
+            if look == "solid" { webButtonStyles.removeValue(forKey: key) } else { webButtonStyles[key] = look }
+        }
+        if let saved = await updateTenantMap("webButtonStyles", { map in
+            if look == "solid" { map.removeValue(forKey: key) } else { map[key] = look }
+        }) {
+            let map = Self.coercedStringMap(saved)
+            await MainActor.run { webButtonStyles = map }
+        }
+        return webButtonStyles
+    }
+
+    /// Hidden section ids on a page (from `webPage[page].sections`).
+    func hiddenSections(page: String) -> [String] {
+        let sections = ((webPage[page] as? [String: Any])?["sections"] as? [String: Any]) ?? [:]
+        return sections.compactMap { id, v in ((v as? [String: Any])?["hidden"] as? Bool) == true ? id : nil }
+    }
+
+    /// Saves a page's section order, and optionally flips one section's hidden switch.
+    /// Returns the live-preview payload `{ order, hidden }`.
+    func savePageSections(page: String, order: [String], toggleHiddenId: String? = nil, currentlyHidden: Bool = false) async -> [String: Any] {
+        func apply(_ webPage: inout [String: Any]) {
+            var pageMap = webPage[page] as? [String: Any] ?? [:]
+            var sections = pageMap["sections"] as? [String: Any] ?? [:]
+            if let id = toggleHiddenId {
+                var entry = sections[id] as? [String: Any] ?? [:]
+                entry["hidden"] = !currentlyHidden
+                sections[id] = entry
+            }
+            pageMap["order"] = order
+            pageMap["sections"] = sections
+            webPage[page] = pageMap
+        }
+        await MainActor.run { apply(&webPage) }
+        if let saved = await updateTenantMap("webPage", { apply(&$0) }) {
+            await MainActor.run { webPage = saved }
+        }
+        return ["order": order, "hidden": hiddenSections(page: page)]
+    }
+
+    /// Removes the logo; the header goes back to the shop name (web editor does the same).
+    func removeLogo() async {
+        guard let tid = tenantId else { return }
+        if blockIfDemoReadOnly() { return }
+        do {
+            try await firebaseService.updateTenant(tenantId: tid, updates: ["logoUrl": "", "webHeaderBrand": "name"])
+            await MainActor.run { logoUrl = ""; webHeaderBrand = "name" }
+            NotificationCenter.default.post(name: .tenantLogoDidChange, object: nil, userInfo: ["logoUrl": ""])
+        } catch {
+            await MainActor.run { errorMessage = error.localizedDescription }
+        }
     }
 
     func uploadHeroImage(imageData: Data) async {

@@ -1245,6 +1245,37 @@ class FirebaseService: ObservableObject {
         return url.absoluteString
     }
 
+    /// Website logo from the builder: keeps a see-through PNG background (JPEG would turn it white),
+    /// sized to 1024 px max. Saved as `tenants/{id}/logo-{time}.png|jpg`, like the web editor.
+    func uploadTenantWebLogo(tenantId: String, imageData: Data) async throws -> String {
+        var payload = ImageUploadPreprocessor.prepareJPEGForUpload(imageData, maxLongEdge: 1024, compressionQuality: 0.9)
+        var ext = "jpg"
+        var contentType = "image/jpeg"
+        if let image = UIImage(data: imageData), let cg = image.cgImage,
+           [.first, .last, .premultipliedFirst, .premultipliedLast].contains(cg.alphaInfo) {
+            let longEdge = max(image.size.width, image.size.height)
+            let scale = longEdge > 1024 ? 1024 / longEdge : 1
+            let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            format.opaque = false
+            let resized = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+                image.draw(in: CGRect(origin: .zero, size: size))
+            }
+            if let png = resized.pngData() {
+                payload = png
+                ext = "png"
+                contentType = "image/png"
+            }
+        }
+        let stamp = String(Int(Date().timeIntervalSince1970), radix: 36)
+        let ref = Storage.storage().reference().child("tenants/\(tenantId)/logo-\(stamp).\(ext)")
+        let metadata = StorageMetadata()
+        metadata.contentType = contentType
+        _ = try await ref.putDataAsync(payload, metadata: metadata)
+        return try await ref.downloadURL().absoluteString
+    }
+
     func deleteTenantLogoFile(tenantId: String) async throws {
         let ref = Storage.storage().reference().child("tenants/\(tenantId)/logo.jpg")
         try await ref.delete()

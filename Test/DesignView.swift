@@ -33,6 +33,8 @@ struct DesignView: View {
     @State private var selectedChromeColorTarget: PreviewQuickEditColorTarget?
     @State private var selectedChromeCtaKey: String?
     @State private var isQuickEditChromeCollapsed = false
+    /// Page section tapped in the Edit preview (section tools in the toolbar).
+    @State private var selectedPreviewSection: PreviewSectionInfo?
     @State private var quickEditSheet: QuickEditSheetPayload?
     @State private var quickEditHeroImageSheet = false
     @State private var quickEditFeaturedSlot: QuickEditFeaturedSlotPayload?
@@ -166,7 +168,18 @@ struct DesignView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .tenantLogoDidChange)) { note in
                 if let url = note.userInfo?["logoUrl"] as? String {
+                    let previous = viewModel.logoUrl
                     viewModel.syncLogoUrlFromExternal(url)
+                    // Builder upload already set `logoUrl` and pushed the header. Settings (or
+                    // another screen) changing it is the case that still needs a preview paint.
+                    if previous != viewModel.logoUrl {
+                        quickEditBridge.sendDesign(
+                            "header-brand",
+                            viewModel.headerBrandPreviewPayload(bustCache: true)
+                        ) {
+                            viewModel.invalidateWebPreview()
+                        }
+                    }
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: .customDomainDidChange)) { _ in
@@ -687,9 +700,26 @@ struct DesignView: View {
     }
 
     /// Same path as `bookingUrl` with a cache-busting query so WKWebView reloads after Firestore updates (token bumps in `DesignViewModel`).
+    /// Debug builds only: `BK_PREVIEW_BASE=http://localhost:4005` (simulator launch env) previews a local
+    /// copy of the booking site at `{base}/{slug}`, to test site changes before they're deployed.
+    #if DEBUG
+    private static let debugLaunchStamp = String(Int(Date().timeIntervalSince1970))
+    #endif
+
+    private var previewBookingUrl: String {
+        #if DEBUG
+        if let base = ProcessInfo.processInfo.environment["BK_PREVIEW_BASE"], !base.isEmpty,
+           let slug = URL(string: viewModel.bookingUrl)?.host?.split(separator: ".").first {
+            // A fresh query each launch so the local copy's latest scripts load, not a cached page.
+            return base.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/" + slug + "?bk_local=" + Self.debugLaunchStamp
+        }
+        #endif
+        return viewModel.bookingUrl
+    }
+
     private var sitePreviewURL: URL? {
         guard viewModel.hasTenant, !viewModel.bookingUrl.isEmpty,
-              var components = URLComponents(string: viewModel.bookingUrl) else { return nil }
+              var components = URLComponents(string: previewBookingUrl) else { return nil }
         if isShowingManage, isCharterPlan {
             let suffix = managePreviewPathForCharterTab(selectedTab)
             if !suffix.isEmpty {
@@ -814,6 +844,10 @@ struct DesignView: View {
                             surfaceKey: surfaceKey
                         )
                     }
+                case let .sectionSelect(section):
+                    selectedPreviewSection = section
+                case .sectionClear:
+                    selectedPreviewSection = nil
                 case let .openChromeColor(targetId, ctaKey):
                     if let target = PreviewQuickEditColorTarget(rawValue: targetId) {
                         selectedChromeCtaKey = ctaKey
@@ -953,6 +987,7 @@ struct DesignView: View {
                         selectedChromeColorTarget: $selectedChromeColorTarget,
                         selectedChromeCtaKey: $selectedChromeCtaKey,
                         isChromeCollapsed: $isQuickEditChromeCollapsed,
+                        selectedSection: $selectedPreviewSection,
                         isBookingCanvasPreview: selectedTab == .book
                             && (activeTemplateFamily == .blade
                                 || activeTemplateFamily == .luxe
@@ -973,6 +1008,7 @@ struct DesignView: View {
         }
         .appCard()
         .onChange(of: isQuickEditEnabled) { _, enabled in
+            if !enabled { selectedPreviewSection = nil }
             if !enabled {
                 // Commit WKWebView text dirty buffer, then persist everything from ViewModel memory.
                 // Chrome is already leaving the tree — do not rely on its debounced Tasks.

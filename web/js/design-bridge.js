@@ -97,6 +97,12 @@
   }
 
   function post(type, payload) {
+    // iPhone builder: a section's details changed (layout, order); send them to the app instead.
+    if (type === 'section-refresh' && window.__bkNativeDesign && window.parent === window) {
+      var refreshed = document.querySelector('[data-bk-design-selected]');
+      if (refreshed) nativePost({ action: 'sectionSelect', info: nativeSectionPayload(refreshed) });
+      return;
+    }
     if (type === 'section-open' && (!parentOrigin || window.parent === window)) {
       pendingSection = payload || {};
       return;
@@ -719,11 +725,18 @@
     });
   }
 
+  function cacheBustLogoUrl(url) {
+    var logo = String(url || '');
+    if (!logo) return '';
+    return logo + (logo.indexOf('?') >= 0 ? '&' : '?') + 'bk=' + Date.now();
+  }
+
   /** Header shows the name, the logo, or both. */
   function applyHeaderBrand(payload) {
     var mode = payload.mode === 'logo' || payload.mode === 'both' ? payload.mode : 'name';
     var logo = String(payload.logoUrl || '');
     var h = parseInt(payload.height, 10);
+    var src = payload.bust ? cacheBustLogoUrl(logo) : logo;
     document.querySelectorAll('[data-bk-nav-brand]').forEach(function (el) {
       el.setAttribute('data-mode', mode);
       if (h >= 24 && h <= 96) el.style.setProperty('--bk-logo-h', h + 'px');
@@ -741,7 +754,7 @@
         img.alt = '';
         el.insertBefore(img, el.firstChild);
       }
-      img.src = logo;
+      img.src = src;
     });
   }
 
@@ -1251,7 +1264,11 @@
     if (!data || data.source !== 'bk-design-shell') return;
     parentOrigin = ev.origin;
     flushPendingSection();
+    handleShellMessage(data);
+  });
 
+  /** One message from the editor: the web Design shell (postMessage) or the iPhone app (__bkNativeDesign). */
+  function handleShellMessage(data) {
     switch (data.type) {
       case 'ping':
         post('pong', { href: location.href, cardClicks: true });
@@ -1376,7 +1393,117 @@
       default:
         break;
     }
-  });
+  }
+
+  // The iPhone builder's preview (WKWebView, no parent frame) sends the same live changes directly,
+  // e.g. __bkNativeDesign('header-brand', { mode: 'both', logoUrl: '...', height: 48 }). Only defined there.
+  if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.bkPreviewEdit) {
+    window.__bkNativeDesign = function (type, payload) {
+      try {
+        if (type === 'native-sections') nativeSetSections(!!(payload && payload.enabled));
+        else if (type === 'native-clear-section') nativeClearSection(false);
+        else if (type === 'native-describe-section') nativeDescribeSelected();
+        else handleShellMessage({ type: String(type || ''), payload: payload || {} });
+      } catch (e) { /* ignore */ }
+    };
+  }
+
+  /*
+   * iPhone builder: while Edit is on, tapping a page section (not its text, photos or buttons, which the
+   * app's own quick edit handles) selects it and tells the app which section it is, with the same
+   * details the web editor's section panel gets. The app then shows that section's tools.
+   */
+  var nativeSectionsOn = false;
+  var nativeScrollBound = false;
+
+  function nativePost(message) {
+    try { window.webkit.messageHandlers.bkPreviewEdit.postMessage(message); } catch (e) { /* ignore */ }
+  }
+
+  function nativeSectionPayload(card) {
+    var info = describeCard(card);
+    // Only a page section's own card gets Move / Hide / Photo (a service card inside Services doesn't).
+    var id = info.section ? info.section.id : '';
+    var sec = id ? card.closest('[data-bk-section]') : null;
+    info.sectionId = id;
+    info.isBlock = /^blk-/.test(id);
+    info.blockType = sec ? (sec.getAttribute('data-bk-block-type') || '') : '';
+    return info;
+  }
+
+  function nativeSelect(card) {
+    clearSelection();
+    clearHoverTarget();
+    card.setAttribute('data-bk-design-selected', '1');
+    selectFrame = ensureFrame('bk-design-select-frame', true);
+    selectFrame.setAttribute('data-label', describeCard(card).label);
+    syncFrames();
+    nativePost({ action: 'sectionSelect', info: nativeSectionPayload(card) });
+  }
+
+  function nativeClearSection(notify) {
+    clearSelection();
+    if (selectFrame) selectFrame.style.display = 'none';
+    if (notify) nativePost({ action: 'sectionClear' });
+  }
+
+  function nativeDescribeSelected() {
+    var card = document.querySelector('[data-bk-design-selected]');
+    if (card) nativePost({ action: 'sectionSelect', info: nativeSectionPayload(card) });
+  }
+
+  // iOS only sends click events to things that look clickable, and quick edit consumes touchend, so a
+  // tap is read from pointer events: a short press that didn't move. Text, photos and buttons are left
+  // to quick edit by onNativeSectionTap.
+  var nativePress = null;
+
+  function onNativePointerDown(ev) {
+    if (!nativeSectionsOn || ev.isPrimary === false) { nativePress = null; return; }
+    nativePress = { x: ev.clientX, y: ev.clientY, at: Date.now(), target: ev.target };
+  }
+
+  function onNativePointerUp(ev) {
+    var start = nativePress;
+    nativePress = null;
+    if (!nativeSectionsOn || !start) return;
+    if (Math.abs(ev.clientX - start.x) > 10 || Math.abs(ev.clientY - start.y) > 10 || Date.now() - start.at > 600) return;
+    onNativeSectionTap(start.target);
+  }
+
+  function onNativeSectionTap(t) {
+    while (t && t.nodeType !== 1) t = t.parentNode;
+    if (!t || !t.closest || isFrameNode(t)) return;
+    // Edit mode lays a see-through button over each color band (for Background paint); a tap there is
+    // still a tap on that section. Real buttons, links, text and photos stay with quick edit.
+    var bandHit = t.closest('.bk-color-band-hit');
+    if (!bandHit && t.closest('[data-edit-key], [data-cta-key], a[href], button, input, select, textarea, label, [contenteditable="true"]')) return;
+    var card = cardTargetFrom(t);
+    if (!card) {
+      if (document.querySelector('[data-bk-design-selected]')) nativeClearSection(true);
+      return;
+    }
+    nativeSelect(card);
+  }
+
+  function nativeSetSections(on) {
+    nativeSectionsOn = on;
+    document.removeEventListener('pointerdown', onNativePointerDown, true);
+    document.removeEventListener('pointerup', onNativePointerUp, true);
+    if (on) {
+      document.addEventListener('pointerdown', onNativePointerDown, true);
+      document.addEventListener('pointerup', onNativePointerUp, true);
+      if (!nativeScrollBound) {
+        nativeScrollBound = true;
+        // The selection frame is position:fixed; keep it on the section while the preview scrolls.
+        document.addEventListener('scroll', function () {
+          if (nativeSectionsOn && document.querySelector('[data-bk-design-selected]')) syncFrames();
+        }, true);
+        window.addEventListener('resize', function () { if (nativeSectionsOn) syncFrames(); });
+      }
+    } else {
+      nativeClearSection(false);
+    }
+  }
 
   var lastPointer = { x: 0, y: 0 };
   function trackPointer(ev) {

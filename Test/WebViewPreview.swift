@@ -27,6 +27,10 @@ enum WebViewQuickEditEvent {
     /// User tapped CTA chrome (padding outside label) → Background / Text / Button well.
     /// `ctaKey` is the per-button color key when present (Classic independent fills).
     case openChromeColor(targetId: String, ctaKey: String?)
+    /// A page section was tapped (Edit on): its details from `design-bridge.js` for the section tools.
+    case sectionSelect(PreviewSectionInfo)
+    /// The section selection was cleared by tapping outside any section.
+    case sectionClear
 }
 
 /// Native → WebView commands while quick edit is active.
@@ -39,6 +43,67 @@ final class WebViewQuickEditBridge {
     private(set) var cachedSurfaceColors: [String: String] = [:]
     private(set) var cachedTextColors: [String: String] = [:]
     private(set) var cachedTextFontSizes: [String: String] = [:]
+
+    /// Live preview change through the site's design bridge (same messages the web editor sends),
+    /// e.g. `sendDesign("header-brand", ["mode": "both", "logoUrl": url, "height": 48])`. Nothing is saved here.
+    /// `fallbackReload` runs when header-brand cannot paint in-page (old `design-bridge.js`, or no nav yet).
+    func sendDesign(_ type: String, _ payload: [String: Any], fallbackReload: (() -> Void)? = nil) {
+        guard JSONSerialization.isValidJSONObject(payload),
+              let data = try? JSONSerialization.data(withJSONObject: payload),
+              let json = String(data: data, encoding: .utf8) else { return }
+        let safeType = type.replacingOccurrences(of: "'", with: "")
+        let script = type == "header-brand"
+            ? Self.headerBrandApplyScript(json: json)
+            : "window.__bkNativeDesign&&window.__bkNativeDesign('\(safeType)', \(json))"
+        let runFallback = {
+            guard let fallbackReload else { return }
+            Task { @MainActor in fallbackReload() }
+        }
+        guard coordinator != nil else {
+            runFallback()
+            return
+        }
+        coordinator?.evaluateQuickEdit(script) { result, error in
+            guard fallbackReload != nil else { return }
+            if error != nil || (result as? Bool) == false { runFallback() }
+        }
+    }
+
+    /// Paints the header logo in-page even when hosted `design-bridge.js` is too old for `__bkNativeDesign`.
+    /// Returns false when the nav brand node is missing so the caller can reload the preview.
+    private static func headerBrandApplyScript(json: String) -> String {
+        """
+        (function(p){
+          var mode = p.mode === 'logo' || p.mode === 'both' ? p.mode : 'name';
+          var logo = String(p.logoUrl || '');
+          var h = parseInt(p.height, 10);
+          var src = logo;
+          if (logo && p.bust) src = logo + (logo.indexOf('?') >= 0 ? '&' : '?') + 'bk=' + Date.now();
+          var nodes = document.querySelectorAll('[data-bk-nav-brand]');
+          if (!nodes.length) return false;
+          nodes.forEach(function(el){
+            el.setAttribute('data-mode', mode);
+            if (h >= 24 && h <= 96) el.style.setProperty('--bk-logo-h', h + 'px');
+            else el.style.removeProperty('--bk-logo-h');
+            var img = el.querySelector('.bk-nav-logo');
+            if (!logo) {
+              el.removeAttribute('data-has-logo');
+              if (img) img.parentNode.removeChild(img);
+              return;
+            }
+            el.setAttribute('data-has-logo', '1');
+            if (!img) {
+              img = document.createElement('img');
+              img.className = 'bk-nav-logo';
+              img.alt = '';
+              el.insertBefore(img, el.firstChild);
+            }
+            img.src = src;
+          });
+          return true;
+        })(\(json))
+        """
+    }
 
     func navigateEditable(delta: Int) {
         coordinator?.evaluateQuickEdit("window.__bkQuickEditNavigateEditable&&window.__bkQuickEditNavigateEditable(\(delta))")
@@ -89,6 +154,16 @@ final class WebViewQuickEditBridge {
     /// Re-push cached button/surface/text maps in one WebKit turn (avoids eval ordering races).
     func reapplyCachedStyleMaps() {
         coordinator?.pushCachedStyleMapsToWebView()
+        // A reload drops the site's section-tap state; turn it back on while the section tools are showing.
+        if nativeSectionsEnabled { sendDesign("native-sections", ["enabled": true]) }
+    }
+
+    /// Section taps in the preview (Edit on, Background paint off). Kept so a reload can restore it.
+    private(set) var nativeSectionsEnabled = false
+
+    func setNativeSections(_ enabled: Bool) {
+        nativeSectionsEnabled = enabled
+        sendDesign("native-sections", ["enabled": enabled])
     }
 
     /// Sync bridge cache first, then apply cached maps + full palette patch atomically.
@@ -504,8 +579,12 @@ struct WebViewRepresentable: UIViewRepresentable {
 
         /// Viewport + charter mobile layout — persists when Edit toggles off (unlike quick-edit styles).
 
-        func evaluateQuickEdit(_ javascript: String) {
-            webView?.evaluateJavaScript(javascript, completionHandler: nil)
+        func evaluateQuickEdit(_ javascript: String, completion: ((Any?, Error?) -> Void)? = nil) {
+            guard let webView else {
+                completion?(false, nil)
+                return
+            }
+            webView.evaluateJavaScript(javascript, completionHandler: completion)
         }
 
         func schedulePreviewColorPatch(_ payload: [String: String], full: Bool) {
@@ -670,6 +749,12 @@ struct WebViewRepresentable: UIViewRepresentable {
                     targetId: targetId,
                     ctaKey: (ctaKey?.isEmpty == false) ? ctaKey : nil
                 )
+            } else if action == "sectionSelect",
+                      let info = body["info"] as? [String: Any],
+                      let section = PreviewSectionInfo(info) {
+                event = .sectionSelect(section)
+            } else if action == "sectionClear" {
+                event = .sectionClear
             } else {
                 guard let key = body["key"] as? String else { return }
                 let text = body["text"] as? String ?? ""

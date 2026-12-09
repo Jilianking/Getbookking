@@ -6,6 +6,13 @@
 
 import SwiftUI
 import UIKit
+import PhotosUI
+import UniformTypeIdentifiers
+
+/// Builder tools that open a small panel above the Edit toolbar (the preview stays visible and updates live).
+enum PreviewBuilderTool: String {
+    case logo
+}
 
 struct QuickEditInlineFocus: Equatable, Identifiable {
     var id: String { key }
@@ -50,6 +57,8 @@ struct PreviewQuickEditChrome: View {
     /// Classic per-button key from the last CTA paint tap (`data-cta-key`).
     @Binding var selectedChromeCtaKey: String?
     @Binding var isChromeCollapsed: Bool
+    /// Page section tapped in the preview; while set, the bar shows that section's tools.
+    @Binding var selectedSection: PreviewSectionInfo?
     /// `/book` preview — Background well can show the booking canvas fill (`*.bookingPage`).
     var isBookingCanvasPreview: Bool = false
     /// Booking canvas key for the active theme (`blade.bookingPage` / `luxe.bookingPage`).
@@ -69,6 +78,10 @@ struct PreviewQuickEditChrome: View {
     /// When true, preview color taps (bands + CTA chrome) work; text/sheet taps are ignored.
     @State private var isBackgroundPaintArmed = false
     @State private var isSidebarMenuExpanded = false
+    /// Logo (and later Sections / Add / Footer) panel shown above the toolbar.
+    @State private var activeBuilderTool: PreviewBuilderTool?
+    @State private var logoPickerItem: PhotosPickerItem?
+    @State private var showLogoFileImporter = false
     @State private var colorChangeBaseline: (tokens: WebColorPaletteTokens, hero: String, sidebar: String, sidebarText: String, sidebarIcon: String, sidebarClose: String)?
     @State private var fieldColorBaseline: (key: String, hex: String)?
     @State private var textColorSaveTask: Task<Void, Never>?
@@ -160,6 +173,31 @@ struct PreviewQuickEditChrome: View {
         .onChange(of: inlineFocus) { _, focus in
             if focus != nil {
                 isSidebarMenuExpanded = false
+                activeBuilderTool = nil
+            }
+        }
+        .onChange(of: isSidebarMenuExpanded) { _, expanded in
+            if expanded { activeBuilderTool = nil }
+        }
+        .onChange(of: logoPickerItem) { _, item in
+            guard let item else { return }
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self),
+                   await viewModel.uploadLogo(imageData: data) {
+                    await MainActor.run { pushHeaderBrandPreview(bustCache: true) }
+                }
+                logoPickerItem = nil
+            }
+        }
+        .fileImporter(isPresented: $showLogoFileImporter, allowedContentTypes: [.png, .jpeg, .heic, .webP, .image]) { result in
+            guard case let .success(url) = result else { return }
+            Task {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                if let data = try? Data(contentsOf: url),
+                   await viewModel.uploadLogo(imageData: data) {
+                    await MainActor.run { pushHeaderBrandPreview(bustCache: true) }
+                }
             }
         }
         .onChange(of: isChromeCollapsed) { _, collapsed in
@@ -167,9 +205,12 @@ struct PreviewQuickEditChrome: View {
                 draggingFabPosition = nil
                 fabDragStartPosition = nil
                 isSidebarMenuExpanded = false
+                activeBuilderTool = nil
             }
         }
         .onDisappear {
+            bridge.setNativeSections(false)
+            selectedSection = nil
             setBackgroundPaintArmed(false)
             flushSurfaceColorSave()
             flushButtonColorSave()
@@ -183,6 +224,7 @@ struct PreviewQuickEditChrome: View {
             Task { await viewModel.persistAllQuickEditStyleMaps() }
         }
         .onAppear {
+            bridge.setNativeSections(!isBackgroundPaintArmed)
             bridge.syncStyleMapsFromViewModel(
                 buttons: viewModel.webButtonColors,
                 surfaces: viewModel.webSurfaceColors,
@@ -199,10 +241,28 @@ struct PreviewQuickEditChrome: View {
                 Spacer(minLength: 0)
                 chromeCollapseButton
             }
-            if isSidebarMenuExpanded, !isBackgroundPaintArmed, inlineFocus == nil {
-                sidebarChromeChipRow
+            if let section = selectedSection, !isBackgroundPaintArmed, inlineFocus == nil {
+                PreviewSectionToolbar(
+                    viewModel: viewModel,
+                    bridge: bridge,
+                    info: section,
+                    onColor: {
+                        selectedSurfacePaint = PreviewSurfacePaintRequest(
+                            surface: PreviewColorSurface(surfaceId: section.surface) ?? .card,
+                            surfaceKey: section.surfaceKey
+                        )
+                    },
+                    onDone: clearSelectedSection
+                )
+            } else {
+                if isSidebarMenuExpanded, !isBackgroundPaintArmed, inlineFocus == nil {
+                    sidebarChromeChipRow
+                }
+                if activeBuilderTool == .logo, !isBackgroundPaintArmed, inlineFocus == nil {
+                    logoToolPanel
+                }
+                controlPill
             }
-            controlPill
         }
         .padding(.horizontal, 12)
         .padding(.top, 6)
@@ -359,6 +419,165 @@ struct PreviewQuickEditChrome: View {
         .opacity(isBackgroundPaintArmed ? 0.45 : 1)
     }
 
+    // MARK: - Builder tools (panels above the toolbar)
+
+    private func clearSelectedSection() {
+        bridge.sendDesign("native-clear-section", [:])
+        selectedSection = nil
+    }
+
+    private func builderToolButton(_ tool: PreviewBuilderTool, title: String, systemImage: String) -> some View {
+        let isOn = activeBuilderTool == tool
+        return Button {
+            setBackgroundPaintArmed(false)
+            isSidebarMenuExpanded = false
+            withAnimation(.easeInOut(duration: 0.18)) {
+                activeBuilderTool = isOn ? nil : tool
+            }
+        } label: {
+            VStack(spacing: 4) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 16, weight: .semibold))
+                    .frame(width: 40, height: 40)
+                    .background(isOn ? Color.accentColor.opacity(0.15) : Color(.systemGray6))
+                    .clipShape(Circle())
+                    .overlay {
+                        if isOn { Circle().strokeBorder(Color.accentColor, lineWidth: 2) }
+                    }
+                Text(title)
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(isOn ? Color.accentColor : Color.secondary)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isOn ? "Hide \(title.lowercased()) tools" : "\(title) tools")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .opacity(isBackgroundPaintArmed ? 0.45 : 1)
+    }
+
+    private var hasLogo: Bool { !viewModel.logoUrl.isEmpty }
+
+    private func pushHeaderBrandPreview(bustCache: Bool = false) {
+        bridge.sendDesign("header-brand", viewModel.headerBrandPreviewPayload(bustCache: bustCache)) {
+            viewModel.invalidateWebPreview()
+        }
+    }
+
+    /// Header shows name / logo / both, logo size, browser tab icon, change or remove the logo.
+    /// Header changes preview live; everything saves to the same fields as the web editor.
+    private var logoToolPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Header shows")
+                    .font(.subheadline.weight(.medium))
+                Spacer(minLength: 8)
+                if viewModel.isUploadingLogo {
+                    ProgressView().controlSize(.small)
+                } else {
+                    PhotosPicker(selection: $logoPickerItem, matching: .images) {
+                        Text(hasLogo ? "Change logo" : "Add logo")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    // Logos often live in Files (a PNG from a designer), so upload from there too.
+                    Button {
+                        showLogoFileImporter = true
+                    } label: {
+                        Label("Upload file", systemImage: "square.and.arrow.up")
+                            .labelStyle(.iconOnly)
+                            .font(.system(size: 15, weight: .semibold))
+                            .frame(width: 32, height: 32)
+                            .background(Color(.systemGray6))
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Upload logo from Files")
+                    if hasLogo {
+                        Menu {
+                            Button("Remove logo", role: .destructive) {
+                                Task {
+                                    await viewModel.removeLogo()
+                                    await MainActor.run { pushHeaderBrandPreview() }
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                                .font(.system(size: 17))
+                                .foregroundStyle(.secondary)
+                        }
+                        .accessibilityLabel("More logo options")
+                    }
+                }
+            }
+
+            Picker("Header shows", selection: Binding(
+                get: { viewModel.webHeaderBrand },
+                set: { next in
+                    viewModel.webHeaderBrand = next
+                    bridge.sendDesign("header-brand", viewModel.headerBrandPreviewPayload)
+                    viewModel.scheduleLogoToolSave()
+                }
+            )) {
+                Text("Name").tag("name")
+                Text("Logo").tag("logo")
+                Text("Both").tag("both")
+            }
+            .pickerStyle(.segmented)
+            .disabled(!hasLogo)
+
+            if hasLogo, viewModel.webHeaderBrand != "name" {
+                HStack(spacing: 10) {
+                    Text("Size")
+                        .font(.subheadline)
+                    Slider(
+                        value: Binding(
+                            get: { Double(viewModel.webLogoHeightForSlider) },
+                            set: { next in
+                                viewModel.webLogoHeight = Int((next / 2).rounded() * 2)
+                                bridge.sendDesign("header-brand", viewModel.headerBrandPreviewPayload)
+                                viewModel.scheduleLogoToolSave()
+                            }
+                        ),
+                        in: 24...96
+                    )
+                    .accessibilityLabel("Logo size")
+                    Text("\(viewModel.webLogoHeightForSlider)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .frame(width: 26, alignment: .trailing)
+                }
+            }
+
+            HStack(spacing: 10) {
+                Text("Tab icon")
+                    .font(.subheadline)
+                Picker("Browser tab icon", selection: Binding(
+                    get: { hasLogo ? viewModel.webTabIcon : "letter" },
+                    set: { next in
+                        viewModel.webTabIcon = next
+                        viewModel.scheduleLogoToolSave()
+                    }
+                )) {
+                    Text("Logo").tag("logo")
+                    Text("First letter").tag("letter")
+                }
+                .pickerStyle(.segmented)
+                .disabled(!hasLogo)
+            }
+
+            if !hasLogo {
+                Text("Add a logo to show it in your header and browser tab. A PNG with a see-through background looks best.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color(.systemBackground))
+                .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
+        )
+    }
+
     private var collapsedFabButton: some View {
         Button {
             isChromeCollapsed = false
@@ -487,7 +706,10 @@ struct PreviewQuickEditChrome: View {
             return
         }
         isBackgroundPaintArmed = armed
+        // Painting backgrounds uses taps on sections too, so section selection pauses meanwhile.
+        bridge.setNativeSections(!armed)
         if armed {
+            selectedSection = nil
             isSidebarMenuExpanded = false
             if inlineFocus != nil {
                 bridge.commitDirtyEdits()
@@ -500,21 +722,25 @@ struct PreviewQuickEditChrome: View {
 
     private var controlPill: some View {
         HStack(alignment: .center, spacing: 10) {
-            // Hide Background while editing text so font size + undo fit on screen.
-            if isBackgroundPaintArmed || inlineFocus == nil {
-                compactBackgroundPaintWell
-            }
-            compactTextColorWell
-            addTextButton
-            if isBackgroundPaintArmed || inlineFocus == nil {
-                sidebarMenuButton
-            }
-
             if !isBackgroundPaintArmed, let focus = inlineFocus {
+                // Editing text: color + add text, then font size, so undo still fits.
+                compactTextColorWell
+                addTextButton
                 activeFieldEditor(focus: focus)
                     .frame(maxWidth: .infinity)
             } else {
-                Spacer(minLength: 0)
+                // Swipe for the builder tools after the color tools; undo / redo stay pinned on the right.
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .center, spacing: 10) {
+                        compactBackgroundPaintWell
+                        compactTextColorWell
+                        addTextButton
+                        sidebarMenuButton
+                        builderToolButton(.logo, title: "Logo", systemImage: "crown")
+                    }
+                    .padding(.horizontal, 2)
+                }
+                .frame(maxWidth: .infinity)
             }
 
             undoRedoButtons

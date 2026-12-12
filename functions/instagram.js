@@ -678,12 +678,38 @@ const IG_MEDIA_MAX_PER_MESSAGE = 30;
 const IG_MEDIA_MAX_BYTES = 40 * 1024 * 1024;
 /** Before 2026-11-29 the server kept only 5 photos per message, so 5 may mean some were cut. */
 const IG_OLD_MEDIA_LIMIT = 5;
-const IG_MEDIA_REPAIR_VERSION = 1;
+// 2: also repairs newer messages whose copy failed when they arrived (2026-12-11).
+const IG_MEDIA_REPAIR_VERSION = 2;
+/** Tries per file each time we copy (a few seconds apart). */
+const IG_MEDIA_TRIES = 3;
+/** Copy jobs for new Instagram photos/videos (server only; apps never read this). */
+const IG_MEDIA_JOBS = "igMediaJobs";
+/** When a file still hasn't saved, try again (with fresh links from Instagram) after these waits. */
+const IG_MEDIA_RETRY_DELAYS_MS = [5 * 60000, 30 * 60000, 2 * 3600000, 6 * 3600000];
 const IG_SHARE_TYPES = { ig_reel: "reel", reel: "reel", ig_post: "post", share: "post", post: "post" };
 
 function cleanHttps(raw) {
   const url = (raw || "").toString().trim();
   return url.startsWith("https://") ? url.slice(0, 2000) : "";
+}
+
+/**
+ * For some shared reels and posts Instagram sends the post's page (instagram.com/reel/...) instead of
+ * a file. That's a link to open or play in Instagram's player, never something to copy.
+ * Returns the clean page link, or "" for anything else.
+ */
+function instagramPageLink(raw) {
+  const m = /^https:\/\/(?:www\.)?instagram\.com\/(?:[A-Za-z0-9._]+\/)?(reels?|p|tv)\/([A-Za-z0-9_-]{8,60})(?:[/?#]|$)/i.exec(
+    (raw || "").toString().trim()
+  );
+  if (!m) return "";
+  const kind = m[1].toLowerCase() === "reels" ? "reel" : m[1].toLowerCase();
+  return `https://www.instagram.com/${kind}/${m[2]}/`;
+}
+
+/** Reel / Post label for a page link. */
+function shareKindFromPage(page) {
+  return page.includes("/p/") ? "post" : "reel";
 }
 
 function igMediaExtension(contentType) {
@@ -711,9 +737,64 @@ function isOurCopy(url) {
   return /^https:\/\/firebasestorage\.googleapis\.com\//i.test((url || "").toString());
 }
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Downloads one Instagram file and keeps our own copy. Tries up to IG_MEDIA_TRIES times. */
+async function saveOneInstagramMedia(bucket, tenantId, name, item) {
+  const hint = item.hint || "image";
+  let reason = "";
+  for (let attempt = 0; attempt < IG_MEDIA_TRIES; attempt += 1) {
+    // eslint-disable-next-line no-await-in-loop
+    if (attempt) await sleep(attempt * 1500);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      const res = await fetch(item.url, { redirect: "follow", signal: controller.signal });
+      if (!res.ok) {
+        reason = `http ${res.status}`;
+        // An expired or refused link won't work on a second try; busy or broken servers might.
+        if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) break;
+        continue;
+      }
+      const contentType = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+      const main = contentType.split("/")[0];
+      if (!["image", "video", "audio"].includes(main)) {
+        reason = `type ${contentType || "none"}`;
+        break;
+      }
+      // eslint-disable-next-line no-await-in-loop
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (!buf.length) {
+        reason = "empty";
+        continue;
+      }
+      if (buf.length > IG_MEDIA_MAX_BYTES) {
+        return { url: item.url, kind: main, failed: true, permanent: true, reason: "too large" };
+      }
+      const token = crypto.randomUUID();
+      const path = `${name}.${igMediaExtension(contentType)}`;
+      // eslint-disable-next-line no-await-in-loop
+      await bucket.file(path).save(buf, {
+        resumable: false,
+        metadata: { contentType, metadata: { firebaseStorageDownloadTokens: token } },
+      });
+      return {
+        url: `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(path)}?alt=media&token=${token}`,
+        kind: main,
+      };
+    } catch (e) {
+      reason = e && e.name === "AbortError" ? "timeout" : (e && e.message) || "error";
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return { url: item.url, kind: hint, failed: true, reason };
+}
+
 /**
  * Instagram's photo/video links expire, so keep our own copy (same private folder as texted photos).
- * items: [{ url, hint: "image"|"video"|"audio"|"file", keep? }]. Returns [{ url, kind, failed? }] in order.
+ * items: [{ url, hint: "image"|"video"|"audio"|"file", keep? }]. Returns [{ url, kind, failed?, reason? }] in order.
  * A file that can't be copied keeps Instagram's link and is marked failed.
  */
 async function persistInstagramMedia(tenantId, logId, items) {
@@ -723,33 +804,12 @@ async function persistInstagramMedia(tenantId, logId, items) {
   const tag = ((logId || "").slice(-24) || stamp.toString(36)).replace(/[^A-Za-z0-9_-]/g, "_");
   return Promise.all(
     items.map(async (item, i) => {
-      const hint = item.hint || "image";
-      if (item.keep) return { url: item.url, kind: hint };
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 20000);
+      if (item.keep) return { url: item.url, kind: item.hint || "image" };
       try {
-        const res = await fetch(item.url, { redirect: "follow", signal: controller.signal });
-        if (!res.ok) return { url: item.url, kind: hint, failed: true };
-        const contentType = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-        const main = contentType.split("/")[0];
-        if (!["image", "video", "audio"].includes(main)) return { url: item.url, kind: hint, failed: true };
-        const buf = Buffer.from(await res.arrayBuffer());
-        if (!buf.length || buf.length > IG_MEDIA_MAX_BYTES) return { url: item.url, kind: main, failed: !buf.length };
-        const token = crypto.randomUUID();
-        const path = `${IG_MEDIA_PREFIX(tenantId)}ig_${stamp}_${tag}_${i}.${igMediaExtension(contentType)}`;
-        await bucket.file(path).save(buf, {
-          resumable: false,
-          metadata: { contentType, metadata: { firebaseStorageDownloadTokens: token } },
-        });
-        return {
-          url: `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(path)}?alt=media&token=${token}`,
-          kind: main,
-        };
+        return await saveOneInstagramMedia(bucket, tenantId, `${IG_MEDIA_PREFIX(tenantId)}ig_${stamp}_${tag}_${i}`, item);
       } catch (e) {
         console.warn("instagram media save", e && e.message ? e.message : e);
-        return { url: item.url, kind: hint, failed: true };
-      } finally {
-        clearTimeout(timer);
+        return { url: item.url, kind: item.hint || "image", failed: true, reason: "error" };
       }
     })
   );
@@ -785,16 +845,22 @@ function mediaFromWebhookMessage(message) {
     const type = ((item && item.type) || "").toString().toLowerCase();
     const payload = (item && item.payload) || {};
     const url = cleanHttps(payload.url || payload.story_media_url);
-    if (IG_SHARE_TYPES[type]) {
+    const page = instagramPageLink(url);
+    if (IG_SHARE_TYPES[type] || page) {
       if (!share) {
         share = {
-          kind: IG_SHARE_TYPES[type],
+          kind: page ? shareKindFromPage(page) : IG_SHARE_TYPES[type],
           context: "shared",
           title: (payload.title || "").toString().trim().slice(0, 200),
           mediaId: (payload.reel_video_id || payload.ig_post_media_id || "").toString().trim().slice(0, 64),
         };
       }
-      if (url) items.push({ url, hint: IG_SHARE_TYPES[type] === "reel" ? "video" : "image" });
+      if (page) {
+        // Only the post's page, no file: the apps play it in Instagram's player.
+        if (!share.url) share.url = page;
+      } else if (url) {
+        items.push({ url, hint: IG_SHARE_TYPES[type] === "reel" ? "video" : "image" });
+      }
       continue;
     }
     if (type === "story_mention") {
@@ -854,6 +920,12 @@ async function refetchInstagramMessageMedia(token, mid) {
         const image = a.image_data && cleanHttps(a.image_data.url);
         const file = cleanHttps(a.file_url);
         const mime = (a.mime_type || "").toString().toLowerCase();
+        const page = instagramPageLink(video || image || file);
+        if (page) {
+          if (!share) share = { kind: shareKindFromPage(page), context: "shared", title: "" };
+          if (!share.url) share.url = page;
+          continue;
+        }
         if (video) items.push({ url: video, hint: "video" });
         else if (image) items.push({ url: image, hint: "image" });
         else if (file) items.push({ url: file, hint: mime.startsWith("video") ? "video" : mime.startsWith("audio") ? "audio" : "image" });
@@ -881,7 +953,21 @@ async function refetchInstagramMessageMedia(token, mid) {
 
 /** Saves our own copy of an older message's photos/videos (and recovers cut-off photos when Instagram allows). */
 async function repairLogMedia(tenantId, logId, log, token) {
-  const urls = (Array.isArray(log.mediaUrls) ? log.mediaUrls : []).map((u) => (u || "").toString()).filter(Boolean);
+  const savedUrls = (Array.isArray(log.mediaUrls) ? log.mediaUrls : []).map((u) => (u || "").toString());
+  const savedKinds = Array.isArray(log.mediaKinds) ? log.mediaKinds.map((k) => (k || "").toString()) : [];
+  // A reel's page saved in a file's place (older messages): keep it as the link, not as a file.
+  const page = savedUrls.map(instagramPageLink).find(Boolean) || "";
+  const keep = savedUrls.map((u, i) => i).filter((i) => savedUrls[i] && !instagramPageLink(savedUrls[i]));
+  const urls = keep.map((i) => savedUrls[i]);
+  const savedKind = keep.map((i) => savedKinds[i] || "");
+  if (page && !urls.length) {
+    return {
+      mediaUrls: [],
+      mediaKinds: [],
+      igShare: { ...(log.igShare || { kind: shareKindFromPage(page), context: "shared" }), url: page },
+      igMediaRepairedAt: admin.firestore.FieldValue.serverTimestamp(),
+    };
+  }
   const mid = (log.igMid || logId || "").toString();
   let share = null;
   let triedGraph = false;
@@ -903,7 +989,11 @@ async function repairLogMedia(tenantId, logId, log, token) {
     result = await persistInstagramMedia(
       tenantId,
       logId,
-      urls.map((url) => ({ url, hint: mediaKindFromUrl(url), keep: isOurCopy(url) }))
+      urls.map((url, i) => {
+        const known = savedKind[i];
+        const hint = known && known !== "missing" ? known : mediaKindFromUrl(url);
+        return { url, hint, keep: isOurCopy(url) };
+      })
     );
     if (result.some((r) => r.failed) && !triedGraph) {
       const again = await fromGraph();
@@ -916,8 +1006,194 @@ async function repairLogMedia(tenantId, logId, log, token) {
     mediaKinds: result.map((r) => (r.failed ? "missing" : r.kind)),
     igMediaRepairedAt: admin.firestore.FieldValue.serverTimestamp(),
   };
-  if (share && !log.igShare) patch.igShare = share;
+  const link = page || (share && share.url) || "";
+  if (share && !log.igShare) patch.igShare = link ? { ...share, url: link } : share;
+  else if (link && log.igShare && !log.igShare.url) patch.igShare = { ...log.igShare, url: link };
   return patch;
+}
+
+/**
+ * The Instagram page of a shared reel/post, from its media id. Instagram usually answers only for
+ * the shop's own posts; for anyone else's it refuses and "View on Instagram" opens the chat instead.
+ */
+async function fetchSharePermalink(token, mediaId) {
+  const id = (mediaId || "").toString().trim();
+  if (!token || !/^\d{5,40}$/.test(id)) return "";
+  try {
+    const url = new URL(`${GRAPH}/v21.0/${id}`);
+    url.searchParams.set("fields", "permalink");
+    url.searchParams.set("access_token", token);
+    const res = await fetch(url);
+    const json = await readJson(res);
+    const link = res.ok && json ? cleanHttps(json.permalink) : "";
+    return /^https:\/\/(www\.)?instagram\.com\//i.test(link) ? link : "";
+  } catch (_) {
+    return "";
+  }
+}
+
+function igMediaJobRef(tenantId, logId) {
+  return getDb().collection(IG_MEDIA_JOBS).doc(`${tenantId}__${logId}`.slice(0, 1400));
+}
+
+/** A new message's photos/videos: copy them in the background so Instagram gets its "ok" right away. */
+async function queueInstagramMediaCopy(tenantId, logId, igUserId, mid) {
+  await igMediaJobRef(tenantId, logId).set({
+    tenantId,
+    logId,
+    igUserId: (igUserId || "").toString(),
+    mid: (mid || "").toString().slice(0, 1000),
+    tries: 0,
+    claims: 0,
+    // Backup: if the first copy never runs, the 15-minute job picks this up.
+    nextAttemptAt: admin.firestore.Timestamp.fromMillis(Date.now() + 10 * 60000),
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
+}
+
+/**
+ * Copies a message's photos/videos that aren't saved yet. The message itself holds the progress:
+ * a file is done once its link is our copy. Asks Instagram for the message again to count its files
+ * (recovers any the webhook left out) and, on later tries, for fresh links. Writes one log line per try.
+ */
+async function runInstagramMediaJob(jobRef, job) {
+  const tenantId = (job.tenantId || "").toString();
+  const logId = (job.logId || "").toString();
+  if (!tenantId || !logId) {
+    await jobRef.delete();
+    return;
+  }
+  const logRef = tenantCol(tenantId, "smsLog").doc(logId);
+  const snap = await logRef.get();
+  const log = snap.exists ? snap.data() || {} : null;
+  if (!log || log.igUnsent === true) {
+    await jobRef.delete();
+    return;
+  }
+  const tries = (Number(job.tries) || 0) + 1;
+  const final = tries > IG_MEDIA_RETRY_DELAYS_MS.length;
+  let urls = (Array.isArray(log.mediaUrls) ? log.mediaUrls : []).map((u) => (u || "").toString());
+  let kinds = (Array.isArray(log.mediaKinds) ? log.mediaKinds : []).map((k) => (k || "").toString());
+  const webhookCount = urls.length;
+
+  let instagramCount = "?";
+  let recovered = 0;
+  let shareLink = "";
+  const located = job.igUserId ? await findInstagramAccount(job.igUserId) : null;
+  const token = ((located && located.account && located.account.igToken) || "").toString().trim();
+  const mid = (job.mid || log.igMid || "").toString();
+  if (token && mid) {
+    const fresh = await refetchInstagramMessageMedia(token, mid);
+    if (fresh) {
+      instagramCount = String(fresh.items.length);
+      // A shared reel/post: keep its Instagram link so "View on Instagram" opens it.
+      if (log.igShare && !log.igShare.url && fresh.share && fresh.share.url) shareLink = fresh.share.url;
+      const sameShape = fresh.items.length === urls.length;
+      if (!log.igShare && !fresh.share && fresh.items.length > urls.length) {
+        // The webhook left some out: keep what's saved, take Instagram's list for the rest.
+        recovered = fresh.items.length - urls.length;
+        const nextUrls = [];
+        const nextKinds = [];
+        fresh.items.forEach((item, i) => {
+          const done = i < urls.length && isOurCopy(urls[i]);
+          nextUrls.push(done ? urls[i] : item.url);
+          nextKinds.push(done ? kinds[i] || item.hint : item.hint);
+        });
+        urls = nextUrls;
+        kinds = nextKinds;
+      } else if (sameShape && tries > 1) {
+        // Earlier links may have expired by now.
+        urls = urls.map((u, i) => (isOurCopy(u) || kinds[i] === "missing" ? u : fresh.items[i].url));
+      }
+    }
+  }
+
+  if (token && !shareLink && log.igShare && !log.igShare.url && log.igShare.mediaId && tries === 1) {
+    shareLink = await fetchSharePermalink(token, log.igShare.mediaId);
+  }
+
+  const todo = [];
+  urls.forEach((u, i) => {
+    if (u && !isOurCopy(u) && kinds[i] !== "missing") todo.push(i);
+  });
+  const results = await persistInstagramMedia(
+    tenantId,
+    logId,
+    todo.map((i) => ({ url: urls[i], hint: kinds[i] || "image" }))
+  );
+  const failed = [];
+  const reasons = [];
+  results.forEach((r, n) => {
+    const i = todo[n];
+    urls[i] = r.url;
+    if (r.failed) {
+      failed.push(i);
+      if (r.reason) reasons.push(r.reason);
+      kinds[i] = final || r.permanent ? "missing" : r.kind;
+    } else {
+      kinds[i] = r.kind;
+    }
+  });
+  const stillFailing = failed.filter((i) => kinds[i] !== "missing");
+
+  // The client may have unsent while we were copying.
+  const latest = await logRef.get();
+  if (!latest.exists || (latest.data() || {}).igUnsent === true) {
+    await deleteInstagramMediaCopies(tenantId, urls);
+    await jobRef.delete();
+    return;
+  }
+  const del = admin.firestore.FieldValue.delete();
+  await logRef.set(
+    {
+      mediaUrls: urls,
+      mediaKinds: kinds,
+      igMediaPending: del,
+      igMediaFailed: stillFailing.length ? stillFailing.length : del,
+      ...(shareLink ? { igShare: { ...log.igShare, url: shareLink } } : {}),
+    },
+    { merge: true }
+  );
+
+  const saved = urls.filter((u) => isOurCopy(u)).length;
+  const line =
+    `[IG media] tenant=${tenantId} log=${logId.slice(-16)} try=${tries} webhook=${webhookCount} ` +
+    `instagram=${instagramCount} recovered=${recovered} saved=${saved}/${urls.length} failed=${failed.length} ` +
+    `kinds=${kinds.join(",")}${reasons.length ? ` reasons=${[...new Set(reasons)].join("|")}` : ""}`;
+  if (failed.length && failed.length === stillFailing.length) console.warn(line);
+  else if (failed.length) console.error(`[ALERT] Instagram photos not saved. ${line}`);
+  else console.log(line);
+
+  if (stillFailing.length && !final) {
+    await jobRef.set(
+      {
+        tries,
+        nextAttemptAt: admin.firestore.Timestamp.fromMillis(Date.now() + IG_MEDIA_RETRY_DELAYS_MS[tries - 1]),
+      },
+      { merge: true }
+    );
+  } else {
+    await jobRef.delete();
+  }
+}
+
+/** Marks a job as being worked on (so the 15-minute job doesn't start it again), then runs it. */
+async function claimAndRunInstagramMediaJob(ref, job) {
+  const claims = (Number(job.claims) || 0) + 1;
+  if (claims > IG_MEDIA_RETRY_DELAYS_MS.length + 4) {
+    console.error(`[ALERT] Instagram photo copy keeps crashing; gave up. tenant=${job.tenantId} log=${job.logId}`);
+    await ref.delete();
+    return;
+  }
+  await ref.set(
+    { claims, nextAttemptAt: admin.firestore.Timestamp.fromMillis(Date.now() + 20 * 60000) },
+    { merge: true }
+  );
+  try {
+    await runInstagramMediaJob(ref, { ...job, claims });
+  } catch (e) {
+    console.error(`[IG media] copy failed tenant=${job.tenantId} log=${job.logId}`, e);
+  }
 }
 
 async function handleMessagingEvent(located, igUserId, token, event) {
@@ -987,14 +1263,22 @@ async function handleMessagingEvent(located, igUserId, token, event) {
   let created = false;
   const existing = logId ? await logRef.get() : null;
   if (!existing || !existing.exists) {
-    // Copy photos/videos only for new messages (Meta can deliver the same event twice).
+    // Save the message now with Instagram's links; a background job copies the files (with retries),
+    // so Instagram gets its "ok" quickly. Only for new messages (Meta can deliver the same event twice).
     if (mediaItems.length) {
-      const saved = await persistInstagramMedia(located.tenantId, logId, mediaItems);
-      logPayload.mediaUrls = saved.map((r) => r.url);
-      logPayload.mediaKinds = saved.map((r) => r.kind);
+      logPayload.mediaUrls = mediaItems.map((m) => m.url);
+      logPayload.mediaKinds = mediaItems.map((m) => m.hint);
+      logPayload.igMediaPending = true;
     }
     await logRef.set(logPayload);
     created = true;
+    if (mediaItems.length) {
+      try {
+        await queueInstagramMediaCopy(located.tenantId, logRef.id, igUserId, message.mid);
+      } catch (e) {
+        console.error(`[ALERT] Instagram photos not queued for saving. tenant=${located.tenantId} log=${logRef.id}`, e);
+      }
+    }
   }
 
   const threadPatch = {
@@ -1004,6 +1288,8 @@ async function handleMessagingEvent(located, igUserId, token, event) {
     lastDirection: direction,
     lastMessageBody: preview.slice(0, 500),
     lastMessageAt: admin.firestore.Timestamp.fromMillis(at),
+    // A reply from the Instagram app counts as reading the conversation.
+    [isEcho ? "lastOutboundAt" : "lastInboundAt"]: admin.firestore.Timestamp.fromMillis(at),
     assignedMemberUid: located.assignedMemberUid || "",
     smsLineScope: located.smsLineScope,
     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -1368,6 +1654,7 @@ const sendClientInstagramMessage = functions
         lastDirection: "outbound",
         lastMessageBody: preview,
         lastMessageAt: now,
+        lastOutboundAt: now,
         clientName,
         updatedAt: now,
       },
@@ -1404,8 +1691,17 @@ const repairInstagramThreadMedia = functions
       let pending = 0;
       for (const doc of logs.docs) {
         const log = doc.data() || {};
-        if ((log.channel || "") !== "instagram" || log.igUnsent === true || Array.isArray(log.mediaKinds)) continue;
+        if ((log.channel || "") !== "instagram" || log.igUnsent === true || log.igMediaPending === true) continue;
+        // The background job is still retrying this one; leave it to finish.
+        if (log.igMediaFailed) continue;
         if (!Array.isArray(log.mediaUrls) || !log.mediaUrls.length) continue;
+        if (Array.isArray(log.mediaKinds)) {
+          // Already sorted out unless a file is still Instagram's link (its copy failed when it arrived),
+          // or a reel's page is sitting where a file should be.
+          const kinds = log.mediaKinds;
+          const unsaved = log.mediaUrls.some((u, i) => instagramPageLink(u) || (!isOurCopy(u) && kinds[i] !== "missing"));
+          if (!unsaved) continue;
+        }
         if (Date.now() - started > 240000) {
           pending += 1;
           continue;
@@ -1508,7 +1804,38 @@ const refreshInstagramTokens = functions
     return null;
   });
 
+/** Copies a new Instagram message's photos/videos right after the webhook saves it. */
+const copyInstagramMedia = functions
+  .region(REGION)
+  .runWith({ secrets: runtimeSecrets, timeoutSeconds: 300, memory: "512MB" })
+  .firestore.document(`${IG_MEDIA_JOBS}/{jobId}`)
+  .onCreate(async (snap) => {
+    await claimAndRunInstagramMediaJob(snap.ref, snap.data() || {});
+  });
+
+/** Every 15 minutes: tries again for Instagram photos/videos that haven't saved yet. */
+const retryInstagramMedia = functions
+  .region(REGION)
+  .runWith({ secrets: runtimeSecrets, timeoutSeconds: 300, memory: "512MB" })
+  .pubsub.schedule("every 15 minutes")
+  .onRun(async () => {
+    const due = await getDb()
+      .collection(IG_MEDIA_JOBS)
+      .where("nextAttemptAt", "<=", admin.firestore.Timestamp.now())
+      .limit(25)
+      .get();
+    const started = Date.now();
+    for (const doc of due.docs) {
+      if (Date.now() - started > 200000) break;
+      // eslint-disable-next-line no-await-in-loop
+      await claimAndRunInstagramMediaJob(doc.ref, doc.data() || {});
+    }
+    return null;
+  });
+
 module.exports = {
+  copyInstagramMedia,
+  retryInstagramMedia,
   markInstagramThreadSeen,
   hideInstagramInboxItem,
   repairInstagramThreadMedia,

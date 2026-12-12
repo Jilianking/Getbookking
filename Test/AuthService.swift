@@ -126,6 +126,8 @@ class AuthViewModel: ObservableObject {
     @Published private(set) var currentUserUid: String?
     @Published var currentUserEmail: String?
     @Published var currentUserDisplayName: String?
+    /// True for the moment between tapping "Log out" and being signed out.
+    @Published private(set) var isSigningOut = false
     @Published var isDemoMode = false
     @Published private(set) var demoPersona: DemoPersona?
     /// Cached tenant logo (Web Page Design). Prefetched on sign-in; updated via notification after uploads.
@@ -182,6 +184,7 @@ class AuthViewModel: ObservableObject {
                         await self.refreshTeamAccess()
                     }
                 } else if !self.isDemoMode {
+                    PushNotificationManager.shared.turnOffIfSignedOut()
                     self.needsToFinishSignup = false
                     self.isCheckingSignupState = false
                     if self.currentUserUid != nil {
@@ -312,29 +315,36 @@ class AuthViewModel: ObservableObject {
         }
     }
     
-    func signOut() throws {
-        let uid = Auth.auth().currentUser?.uid
-        Task {
-            await PushNotificationManager.shared.clearTokenForSignOut(providerUid: uid)
+    /// Takes this phone off the notification list, then ends the sign-in. Offline, it waits
+    /// about 3 seconds and signs out anyway.
+    func signOut() async throws {
+        guard !isSigningOut else { return }
+        isSigningOut = true
+        defer { isSigningOut = false }
+        await PushNotificationManager.shared.prepareForSignOut()
+        defer { PushNotificationManager.shared.signOutEnded() }
+        do {
+            try Auth.auth().signOut()
+        } catch {
+            // Still signed in: put the phone back on the list.
+            PushNotificationManager.shared.signOutEnded()
+            PushNotificationManager.shared.syncTokenAfterSignIn()
+            throw error
         }
-        try Auth.auth().signOut()
     }
-    
+
     /// Call from UI (e.g. Settings); ignores errors.
     func logout() {
         isDemoMode = false
         demoPersona = nil
-        let uid = Auth.auth().currentUser?.uid
-        Task {
-            await PushNotificationManager.shared.clearTokenForSignOut(providerUid: uid)
-        }
-        try? Auth.auth().signOut()
+        Task { try? await signOut() }
     }
 
     /// Demo mode: full app experience without Firebase sign-in (read-only seeded snapshot).
-    func demoLogin(persona: DemoPersona) {
+    /// Opening it ends a real sign-in, notifications included.
+    func demoLogin(persona: DemoPersona) async {
         if Auth.auth().currentUser != nil {
-            try? Auth.auth().signOut()
+            try? await signOut()
         }
         isDemoMode = true
         demoPersona = persona
@@ -362,8 +372,8 @@ class AuthViewModel: ObservableObject {
     }
 
     /// Legacy entry point — prefer `demoLogin(persona:)`.
-    func demoLogin() {
-        demoLogin(persona: .salon)
+    func demoLogin() async {
+        await demoLogin(persona: .salon)
     }
 
     /// true: the server says this login has no business yet. false: it has one.

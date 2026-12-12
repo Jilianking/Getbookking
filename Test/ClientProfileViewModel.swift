@@ -17,7 +17,7 @@ enum ClientProfileTab: String, CaseIterable, Identifiable {
         switch self {
         case .overview: return "Overview"
         case .history: return "History"
-        case .photos: return "Photos"
+        case .photos: return "Media"
         case .payments: return "Payments"
         case .notes: return "Notes"
         }

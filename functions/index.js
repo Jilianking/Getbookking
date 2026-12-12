@@ -69,6 +69,7 @@ const {
   normalizeIndustry,
 } = require("./signupPayloads");
 const sms = require("./sms");
+const deviceTokens = require("./deviceTokens");
 const instagram = require("./instagram");
 const teamPaymentSplit = require("./teamPaymentSplit");
 const {
@@ -9323,26 +9324,6 @@ exports.updateTapToPayDisplayName = functions
   });
 
 /**
- * Collect FCM device tokens for the given user uids.
- */
-async function collectDeviceTokensForUids(uids) {
-  const tokens = [];
-  const uniqueUids = [...new Set((uids || []).filter(Boolean))];
-  for (const uid of uniqueUids) {
-    const tokSnap = await db
-      .collection("users")
-      .doc(uid)
-      .collection("deviceTokens")
-      .get();
-    tokSnap.forEach((t) => {
-      const token = t.data().token;
-      if (token && typeof token === "string") tokens.push(token);
-    });
-  }
-  return [...new Set(tokens)];
-}
-
-/**
  * Recipients for booking alerts: owner when Owner booking alerts toggle is on;
  * assigned member always; managers when the same flag is on.
  */
@@ -9384,32 +9365,8 @@ async function resolveBookingAlertRecipientUids(tenantId, bookingData, managerFl
   return [...recipientSet];
 }
 
-async function sendBookingAlertPush({ tokens, title, body, data }) {
-  if (!tokens || !tokens.length) return;
-  const chunkSize = 500;
-  for (let i = 0; i < tokens.length; i += chunkSize) {
-    const chunk = tokens.slice(i, i + chunkSize);
-    try {
-      await admin.messaging().sendEachForMulticast({
-        tokens: chunk,
-        notification: { title, body },
-        data: data || {},
-        apns: {
-          headers: {
-            "apns-priority": "10",
-          },
-          payload: {
-            aps: {
-              alert: { title, body },
-              sound: "default",
-            },
-          },
-        },
-      });
-    } catch (e) {
-      console.error("sendBookingAlertPush FCM error", e);
-    }
-  }
+async function sendBookingAlertPush({ devices, title, body, data }) {
+  await deviceTokens.sendToDevices(devices, { title, body, data }, "sendBookingAlertPush");
 }
 
 /** Push copy: "Booking request" + service, or "Booking request for {artist}" + service. */
@@ -9470,9 +9427,9 @@ exports.onTenantBookingRequestCreated = functions
     if (staffMade) {
       recipientUids = createdByUid ? recipientUids.filter((uid) => uid !== createdByUid) : [];
     }
-    const tokens = await collectDeviceTokensForUids(recipientUids);
+    const devices = await deviceTokens.collectDevices(recipientUids);
     await sendBookingAlertPush({
-      tokens,
+      devices,
       title,
       body,
       data: {
@@ -9491,11 +9448,11 @@ exports.onTenantBookingRequestCreated = functions
 /** Push to the shop when a client replies R to a reminder. */
 async function notifyRescheduleRequest(tenantId, booking, requestId, when) {
   const recipientUids = await resolveBookingAlertRecipientUids(tenantId, booking, "onNewBooking");
-  const tokens = await collectDeviceTokensForUids(recipientUids);
+  const devices = await deviceTokens.collectDevices(recipientUids);
   const name = String(booking.customerName || "A client").trim() || "A client";
   const svc = String(booking.serviceName || "appointment").trim() || "appointment";
   await sendBookingAlertPush({
-    tokens,
+    devices,
     title: "Wants to reschedule",
     body: `${name} asked to reschedule their ${svc} on ${when}.`,
     data: { type: "booking_request", tenantId: String(tenantId), requestId: String(requestId) },
@@ -9536,9 +9493,9 @@ exports.onTenantBookingRequestUpdated = functions.firestore
       after,
       "onCancellation"
     );
-    const tokens = await collectDeviceTokensForUids(recipientUids);
+    const devices = await deviceTokens.collectDevices(recipientUids);
     await sendBookingAlertPush({
-      tokens,
+      devices,
       title,
       body,
       data: {
@@ -9847,6 +9804,8 @@ exports.completeProviderSignupWithoutCheckout = functions.https.onCall(async (da
       "This account already has a business. Log in to the app or sign up with a new email."
     );
   }
+
+  await deviceTokens.keepDevicesAfterSignup(uid);
 
   const normalized = normalizeSignupWizardPayload(data);
   const pendingRef = db.collection("pendingProviderSignups").doc(uid);
@@ -17755,8 +17714,8 @@ async function notifyOwnerAboutAccount({ tenantId, tenant, title, body, emailSub
   const ownerUid = (tenant.ownerUid || "").toString().trim();
   if (!ownerUid) return;
   try {
-    const tokens = await collectDeviceTokensForUids([ownerUid]);
-    await sendBookingAlertPush({ tokens, title, body, data: { type: "account_notice", kind: "domain" } });
+    const devices = await deviceTokens.collectDevices([ownerUid]);
+    await sendBookingAlertPush({ devices, title, body, data: { type: "account_notice", kind: "domain" } });
   } catch (e) {
     console.warn("notifyOwnerAboutAccount push", tenantId, e.message || e);
   }
@@ -17802,4 +17761,6 @@ exports.sendClientInstagramMessage = instagram.sendClientInstagramMessage;
 exports.markInstagramThreadSeen = instagram.markInstagramThreadSeen;
 exports.hideInstagramInboxItem = instagram.hideInstagramInboxItem;
 exports.repairInstagramThreadMedia = instagram.repairInstagramThreadMedia;
+exports.copyInstagramMedia = instagram.copyInstagramMedia;
+exports.retryInstagramMedia = instagram.retryInstagramMedia;
 exports.refreshInstagramTokens = instagram.refreshInstagramTokens;

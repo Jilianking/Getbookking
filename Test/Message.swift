@@ -18,6 +18,12 @@ struct SmsThreadSummary: Identifiable, Equatable {
     var igClientSeenAt: Date? = nil
     /// "Delete from Get Bookking" on the whole conversation; a newer message brings it back.
     var hiddenAt: Date? = nil
+    /// Firestore document id (the key for read / unread, shared with the web app).
+    var docId: String = ""
+    /// When the client last wrote. Only the client's messages make a conversation unread.
+    var lastInboundAt: Date? = nil
+    /// When the shop last replied (from the app, the web, or the Instagram app); counts as read.
+    var lastOutboundAt: Date? = nil
 
     var isHiddenFromInbox: Bool {
         guard let hiddenAt else { return false }
@@ -104,7 +110,11 @@ struct SmsThreadSummary: Identifiable, Equatable {
             igScopedUserId: igScopedUserId?.isEmpty == false ? igScopedUserId : nil,
             igWindowExpiresAt: (data["igWindowExpiresAt"] as? Timestamp)?.dateValue(),
             igClientSeenAt: (data["igClientSeenAt"] as? Timestamp)?.dateValue(),
-            hiddenAt: (data["hiddenAt"] as? Timestamp)?.dateValue()
+            hiddenAt: (data["hiddenAt"] as? Timestamp)?.dateValue(),
+            docId: document.documentID,
+            lastInboundAt: (data["lastInboundAt"] as? Timestamp)?.dateValue()
+                ?? ((data["lastDirection"] as? String) == "inbound" ? lastMessageAt : nil),
+            lastOutboundAt: (data["lastOutboundAt"] as? Timestamp)?.dateValue()
         )
     }
 }

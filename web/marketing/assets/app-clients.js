@@ -280,8 +280,23 @@
         snap.docs.forEach(function (doc) {
           var m = doc.data() || {};
           if (m.hiddenAt || m.igUnsent) return;
-          var urls = Array.isArray(m.mediaUrls) ? m.mediaUrls : [];
-          var kinds = Array.isArray(m.mediaKinds) ? m.mediaKinds : [];
+          var files = ShopReel.sort(
+            Array.isArray(m.mediaUrls) ? m.mediaUrls.map(String) : [],
+            Array.isArray(m.mediaKinds) ? m.mediaKinds : [],
+            m.igShare && typeof m.igShare === "object" ? m.igShare : null
+          );
+          var urls = files.urls;
+          var kinds = files.kinds;
+          // A shared reel/post we only have a link for: plays in Instagram's player.
+          var post = ShopReel.playable(urls, kinds, files.share);
+          if (post) {
+            out.push({
+              id: doc.id + "_post", url: post, kind: "post", source: source,
+              at: toDateVal(m.createdAt) || new Date(), fromClient: String(m.direction || "").toLowerCase() !== "outbound",
+              threadId: threadId, bookingId: "",
+            });
+            return;
+          }
           urls.forEach(function (u, i) {
             u = String(u || "").trim();
             if (!/^https:\/\//i.test(u)) return;
@@ -363,8 +378,8 @@
 
   function mediaHtml(c) {
     var m = state.media;
-    var head = '<h3 class="app-req-h">Photos</h3>';
-    if (m.forId !== c.id || (m.loading && !m.items.length)) return head + '<p class="app-hint">Loading photos…</p>';
+    var head = '<h3 class="app-req-h">Media</h3>';
+    if (m.forId !== c.id || (m.loading && !m.items.length)) return head + '<p class="app-hint">Loading…</p>';
     if (!m.items.length) return head + '<p class="app-hint">Photos and videos from texts, Instagram, and booking requests show up here.</p>';
     var sources = ["text", "instagram", "booking"].filter(function (s) { return m.items.some(function (x) { return x.source === s; }); });
     var chips = sources.length > 1
@@ -384,9 +399,11 @@
         ? '<video src="' + esc(x.url) + '#t=0.1" preload="metadata" muted playsinline></video><span class="app-client-media-play" aria-hidden="true">▶</span>'
         : x.kind === "file"
           ? '<span class="app-client-media-file">PDF</span>'
+          : x.kind === "post"
+          ? '<span class="app-client-media-post" aria-hidden="true">' + (ShopReel.isPost(x.url) ? "Post" : "\u25b6") + "</span>"
           : '<img src="' + esc(x.url) + '" alt="" loading="lazy">';
       g.html += '<button type="button" class="app-client-media-tile" data-media-index="' + i + '" aria-label="' +
-        esc((x.kind === "video" ? "Video" : x.kind === "file" ? "File" : "Photo") + " from " + SOURCE_LABEL[x.source] + ", " + x.at.toLocaleDateString("en-US", { month: "short", day: "numeric" })) + '">' +
+        esc((x.kind === "video" ? "Video" : x.kind === "file" ? "File" : x.kind === "post" ? (ShopReel.isPost(x.url) ? "Post" : "Reel") : "Photo") + " from " + SOURCE_LABEL[x.source] + ", " + x.at.toLocaleDateString("en-US", { month: "short", day: "numeric" })) + '">' +
         inner + '<span class="app-client-media-src">' + esc(SOURCE_FILTER[x.source].charAt(0)) + "</span></button>";
     });
     return head + chips + groups.map(function (g) {
@@ -462,8 +479,11 @@
   }
 
   function openViewer(index) {
-    viewer.list = visibleMedia();
-    viewer.index = Math.max(0, Math.min(index, viewer.list.length - 1));
+    var list = visibleMedia();
+    var picked = list[index];
+    if (picked && picked.kind === "post") return ShopReel.open(picked.url);
+    viewer.list = list.filter(function (x) { return x.kind !== "post"; });
+    viewer.index = Math.max(0, viewer.list.indexOf(picked));
     viewerEl().classList.remove("hidden");
     paintViewer();
   }

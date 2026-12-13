@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "get-bookking",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Bookings, clients, payments, and client texts for appointment businesses, with owner-approved actions.",
   "author": {
     "name": "Software By King LLC",
@@ -23,7 +23,7 @@
       "interface": {
         "displayName": "Get Bookking",
         "shortDescription": "Your bookings, clients & texts",
-        "longDescription": "Get Bookking helps appointment businesses run bookings, payments, and client texts in one place, from salons and tattoo studios to barbers, nail techs, personal trainers, and fishing charters.\n\nConnect your Get Bookking shop and ask about your business:\n- \"What's on my schedule tomorrow?\"\n- \"Any new booking requests?\"\n- \"How much did I take in payments this week?\"\n- \"Pull up my notes on Jordan.\"\n- \"Any unread texts I need to answer?\"\n\nWith actions turned on, ChatGPT can also confirm a booking request, text a client, or send a client a deposit or payment link. Every action shows you a preview first and only happens after you say yes. It can't cancel, refund, or charge a saved card.\n\nYou sign in on getbookking.com, and ChatGPT never sees your password. Choose read-only or actions when you connect, and turn the connection off anytime in Get Bookking under Settings → AI assistant.\n\nRequires a Get Bookking account (shop owner).",
+        "longDescription": "Get Bookking helps appointment businesses run bookings, payments, and client texts in one place, from salons and tattoo studios to barbers, nail techs, personal trainers, and fishing charters.\n\nConnect your Get Bookking shop and ask about your business:\n- \"What's on my schedule tomorrow?\"\n- \"Any new booking requests?\"\n- \"How much did I take in payments this week?\"\n- \"Pull up my notes on Jordan.\"\n- \"Any unread texts I need to answer?\"\n\nWith actions turned on, ChatGPT can also confirm a booking request, text a client, or send a client a deposit or payment link. Every action shows you a preview first and only happens after you say yes. It can't cancel, refund, or charge a saved card.\n\nYou sign in on getbookking.com, and ChatGPT never sees your password. Choose read-only or actions when you connect, and disconnect anytime in ChatGPT.\n\nRequires a Get Bookking account (shop owner).",
         "developerName": "Software By King LLC",
         "category": "Productivity",
         "capabilities": [

@@ -34,7 +34,7 @@ ChatGPT: platform.openai.com/plugins → Upload new or existing plugin.
 
   With actions turned on, Claude can also confirm a booking request, text a client, or send a client a deposit or payment link. Every action shows you a preview first and only happens after you say yes. It can't cancel, refund, or charge a saved card.
 
-  You sign in on getbookking.com, and Claude never sees your password. Choose read-only or actions when you connect, and turn the connection off anytime in Get Bookking under Settings → AI assistant.
+  You sign in on getbookking.com, and Claude never sees your password. Choose read-only or actions when you connect, and disconnect anytime in Claude.
 
   Requires a Get Bookking account (shop owner).
 

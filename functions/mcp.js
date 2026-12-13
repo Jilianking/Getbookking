@@ -552,7 +552,7 @@ async function runAction(ctx, name, run, deps) {
 
 async function handleAction(ctx, name, args, deps, auth) {
   if (auth.actions === false) {
-    return { ...textResult("Actions are turned off for this connection. The owner can turn them on in Get Bookking (Settings → Connect an AI assistant)."), isError: true };
+    return { ...textResult("Actions are turned off for this connection. To turn them on, the owner can disconnect Get Bookking in this app, connect it again, and choose \"Can take actions\"."), isError: true };
   }
   const pendingCol = ctx.tenantRef.collection("mcpPending");
   const code = String(args.confirm_code || "").trim().toUpperCase();

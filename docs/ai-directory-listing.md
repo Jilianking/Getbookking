@@ -8,7 +8,7 @@ ChatGPT: platform.openai.com/plugins → Upload new or existing plugin.
 - **Server URL:** https://getbookking.com/mcp
 - **Sign-in:** OAuth 2.0 (sign in with Get Bookking). Supports Claude's published identity (CIMD) and automatic registration (DCR). PKCE S256.
 - **Website:** https://getbookking.com
-- **Documentation:** https://getbookking.com/ai-assistant
+- **Documentation:** https://getbookking.com/ai
 - **Privacy policy:** https://getbookking.com/privacy
 - **Terms of service:** https://getbookking.com/terms
 - **Support:** https://getbookking.com/contact (email: jilianking@getbookking.com)

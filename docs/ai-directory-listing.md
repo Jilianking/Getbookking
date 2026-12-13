@@ -23,7 +23,7 @@ ChatGPT: platform.openai.com/plugins → Upload new or existing plugin.
 - **Categories:** Productivity; Business; Scheduling
 - **Description (2,000 max):**
 
-  Get Bookking is booking, payments, and client texting for appointment businesses: salons, tattoo studios, barbers, nail techs, personal trainers, and fishing charters.
+  Get Bookking is booking, payments, and client texting for businesses: salons, tattoo studios, barbers, nail techs, personal trainers, and fishing charters.
 
   Connect your Get Bookking shop and ask about your business in plain English:
   - "What's on my schedule tomorrow?"

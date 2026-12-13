@@ -500,10 +500,11 @@ struct SettingsView: View {
                 } else {
                     Button { showingLogoutAlert = true } label: {
                         HStack {
-                            AppSettingsRow(icon: "rectangle.portrait.and.arrow.right", iconColor: .red, title: "Log out")
+                            AppSettingsRow(icon: "rectangle.portrait.and.arrow.right", iconColor: .red, title: authViewModel.isSigningOut ? "Logging out…" : "Log out")
                         }
                     }
                     .buttonStyle(.plain)
+                    .disabled(authViewModel.isSigningOut)
                 }
             }
             .appCard()

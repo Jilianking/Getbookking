@@ -552,17 +552,21 @@ struct CreateAccountView: View {
     }
 
     private func closeSignup() {
-        if Auth.auth().currentUser != nil {
+        guard Auth.auth().currentUser != nil else {
+            authViewModel.isCreatingAccount = false
+            dismiss()
+            return
+        }
+        isWorking = true
+        Task {
+            defer { isWorking = false }
             do {
-                try authViewModel.signOut()
+                try await authViewModel.signOut()
+                dismiss()
             } catch {
                 errorMessage = error.localizedDescription
-                return
             }
-        } else {
-            authViewModel.isCreatingAccount = false
         }
-        dismiss()
     }
 
     private func usePurchase(_ record: BookkingPurchaseRecord) {

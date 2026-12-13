@@ -337,6 +337,8 @@ struct MessageShareLoader: View {
                 guard kind != "missing", let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)) else { continue }
                 if let file = await download(url, kind: kind) { out.append(file) }
             }
+            // A shared reel/post we only have a link for: share the link.
+            if message.mediaUrls.isEmpty, let page = InstagramPage.link(message.igShare?.url) { out.append(page) }
         }
         items = out.isEmpty ? [""] : out
     }

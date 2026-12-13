@@ -392,8 +392,12 @@ async function toolRecentMessages(ctx, args) {
   snap.forEach((doc) => {
     const d = doc.data() || {};
     const at = toDate(d.lastMessageAt);
-    const readAt = Number(readMap[doc.id] || 0);
-    const unread = !!at && readAt !== -1 && at.getTime() > Math.max(readAt, readSince);
+    // Same rule as the app: only the client's messages make it unread; a reply counts as read.
+    const inAt = toDate(d.lastInboundAt) || (d.lastDirection === "inbound" ? at : null);
+    const outAt = toDate(d.lastOutboundAt);
+    const readAt = Number(readMap[doc.id.replace(/[.\/[\]*~]/g, "_")] || 0);
+    const seen = Math.max(readAt, readSince, outAt ? outAt.getTime() : 0);
+    const unread = readAt === -1 || (!!inAt && inAt.getTime() > seen);
     rows.push({
       client: String(d.clientName || d.counterpartPhone || doc.id),
       lastMessage: String(d.lastMessageBody || "").slice(0, 200),

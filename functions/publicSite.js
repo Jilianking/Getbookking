@@ -84,6 +84,12 @@ const PUBLIC_SITE_KEYS = [
   "webBlocks",
   "webHeaderBrand",
   "webTabIcon",
+  // Set in the website editor (and by the AI assistant); the live site only reads this public copy.
+  "seoTitle",
+  "seoDescription",
+  "siteAnnouncementEnabled",
+  "siteAnnouncementText",
+  "accentTextColor",
   "webLogoHeight",
   "webSectionPhotos",
   "webFooter",

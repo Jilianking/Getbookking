@@ -783,6 +783,7 @@ var FIT_TARGETS = [
 ];
 var fitQueued = false;
 var fitBound = false;
+var fitWatcher = null;
 
 function scheduleFitHeadlines() {
   if (!fitBound) {
@@ -792,8 +793,20 @@ function scheduleFitHeadlines() {
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(scheduleFitHeadlines, 120);
     });
-    // Web fonts change the width of every word once they load.
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(scheduleFitHeadlines);
+    // Web fonts change the width of every word once they load. A font can start loading after the first
+    // fit (document.fonts.ready has already resolved by then), so also listen for each later one, and for
+    // the page's stylesheets and images finishing.
+    if (document.fonts) {
+      if (document.fonts.ready) document.fonts.ready.then(scheduleFitHeadlines);
+      if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', scheduleFitHeadlines);
+    }
+    window.addEventListener('load', scheduleFitHeadlines);
+    // Template stylesheets are added by script and can arrive after that. ("load" doesn't bubble, hence capture.)
+    document.addEventListener('load', function(e) {
+      if (e.target && e.target.tagName === 'LINK') scheduleFitHeadlines();
+    }, true);
+    // Anything else that changes a headline's box (a late template stylesheet, a size set by the app's editor).
+    if (window.ResizeObserver) fitWatcher = new ResizeObserver(function() { scheduleFitHeadlines(); });
   }
   if (fitQueued) return;
   fitQueued = true;
@@ -817,6 +830,10 @@ function fitHeadlines() {
 
 function fitTarget(selector, minPx) {
   [].forEach.call(document.querySelectorAll(selector), function(h) {
+    if (fitWatcher && !h.bkFitWatched) {
+      h.bkFitWatched = true;
+      fitWatcher.observe(h);
+    }
     var nodes = [h].concat([].slice.call(h.querySelectorAll('*')));
     // Undo an earlier fit first, so a wider screen gets the full size back.
     nodes.forEach(function(n) {

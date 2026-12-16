@@ -9869,7 +9869,7 @@ function classicHomePage(tenant, services, opts) {
 
   var shopPreviewSection = (function(){
     if (!tenantShowShopPage(tenant) || !tenant._products || !tenant._products.length) return '';
-    var cards = luxeTenantProductCardsHtml(tenant);
+    var cards = luxeTenantProductCardsHtml(tenant, { limit: HOME_SHOP_LIMIT });
     if (!cards) return '';
     var base = tenantBaseUrl(tenant);
     return '<section class="classic-shop-preview-home" id="shop" data-bk-color-surface="card"' +
@@ -9878,7 +9878,7 @@ function classicHomePage(tenant, services, opts) {
         '<p class="classic-section-eyebrow">' + wcSpan(tenant, 'wc.classic.shopEyebrow', 'Retail') + '</p>' +
         '<h2 style="font-family:var(--font-display);font-size:1.6rem;font-weight:600;margin:0 0 8px">' + wcSpan(tenant, 'wc.classic.shopHeading', 'Shop') + '</h2>' +
         '<p style="color:#888;max-width:420px;margin:0 auto 12px;text-align:center;line-height:1.45">' + wcSpan(tenant, 'wc.classic.shopLead', 'Studio retail, curated for clients—see everything on the full shop.') + '</p>' +
-        '<div class="luxe-shop-grid" style="max-width:960px;margin:0 auto">' + cards + '</div>' +
+        '<div class="luxe-shop-grid bk-home-shop" style="max-width:960px;margin:0 auto">' + cards + '</div>' +
         '<p style="text-align:center;margin-top:28px"><a href="' + base + '/shop" class="classic-btn-ghost" data-cta-key="wc.classic.shopViewAll">' + wcSpan(tenant, 'wc.classic.shopViewAll', 'View full shop →') + '</a></p>' +
       '</div>') +
       '</section>';
@@ -10284,12 +10284,16 @@ function luxeContactSectionHtml(tenant) {
   '</section>' + legal;
 }
 
+/** How many products a home page shows; the rest are on the shop page ("View full shop"). */
+var HOME_SHOP_LIMIT = 4;
+
 function luxeTenantProductCardsHtml(tenant, opts) {
   if (!tenant._products || !tenant._products.length) return '';
   opts = opts || {};
   var keyPrefix = (opts.surfaceKeyPrefix && String(opts.surfaceKeyPrefix).trim()) || '';
   var productCards = '';
-  for (var pi = 0; pi < tenant._products.length; pi++) {
+  var count = opts.limit ? Math.min(opts.limit, tenant._products.length) : tenant._products.length;
+  for (var pi = 0; pi < count; pi++) {
     var prod = tenant._products[pi];
     var prodImg = prod.imageUrl ? '<img src="' + esc(prod.imageUrl) + '" alt="" loading="lazy">' : '<div class="luxe-product-placeholder" aria-hidden="true"></div>';
     var priceHtml = '';
@@ -10443,7 +10447,7 @@ function luxeHomePage(tenant, services) {
 
   var shopPreviewSection = (function(){
     if (!tenantShowShopPage(tenant) || !tenant._products || !tenant._products.length) return '';
-    var cards = luxeTenantProductCardsHtml(tenant, { surfaceKeyPrefix: 'luxe.homeProduct.' });
+    var cards = luxeTenantProductCardsHtml(tenant, { surfaceKeyPrefix: 'luxe.homeProduct.', limit: HOME_SHOP_LIMIT });
     if (!cards) return '';
     var base = tenantBaseUrl(tenant);
     return '<section class="luxe-shop-preview-home" id="shop" data-bk-color-surface="card"' +
@@ -10452,7 +10456,7 @@ function luxeHomePage(tenant, services) {
         '<p class="luxe-section-label">' + wcSpan(tenant, 'wc.luxe.shopEyebrow', 'Retail') + '</p>' +
         '<h2 class="luxe-section-heading">' + wcSpan(tenant, 'wc.luxe.shopHeading', 'Shop') + '</h2>' +
         '<p style="color:#888;max-width:420px;margin:0 auto;text-align:center;line-height:1.45">' + wcSpan(tenant, 'wc.luxe.shopLead', 'Studio retail, curated for clients—see everything on the full shop.') + '</p>' +
-        '<div class="luxe-shop-grid" style="max-width:960px;margin:0 auto">' + cards + '</div>' +
+        '<div class="luxe-shop-grid bk-home-shop" style="max-width:960px;margin:0 auto">' + cards + '</div>' +
         '<p style="text-align:center;margin-top:28px"><a href="' + base + '/shop" class="luxe-shop-view-all" data-cta-key="wc.luxe.shopViewAll">' + wcSpan(tenant, 'wc.luxe.shopViewAll', 'View full shop →') + '</a></p>' +
       '</div>') +
       '</section>';
@@ -10795,7 +10799,7 @@ function bladeHomePage(tenant, services) {
     '</div>' + servicesBody + '</div></section>';
   var shopPreviewSection = (function(){
     if (!tenantShowShopPage(tenant) || !tenant._products || !tenant._products.length) return '';
-    var cards = luxeTenantProductCardsHtml(tenant, { surfaceKeyPrefix: 'blade.homeProduct.' });
+    var cards = luxeTenantProductCardsHtml(tenant, { surfaceKeyPrefix: 'blade.homeProduct.', limit: HOME_SHOP_LIMIT });
     if (!cards) return '';
     var base = tenantBaseUrl(tenant);
     return '<section class="blade-shop-preview" id="shop" data-bk-color-surface="card"' + bladeBkSurfaceKeyAttr(tenant, 'blade.shop') + ' data-bk-band-tappable>' +
@@ -10803,7 +10807,7 @@ function bladeHomePage(tenant, services) {
         '<p class="luxe-section-label">' + wcSpan(tenant, 'wc.blade.shopEyebrow', 'Retail') + '</p>' +
         '<h2 class="luxe-section-heading">' + wcSpan(tenant, 'wc.blade.shopHeading', 'Shop') + '</h2>' +
         '<p style="color:#888;max-width:420px;margin:8px auto 0;text-align:center">' + wcSpan(tenant, 'wc.blade.shopLead', 'Studio retail, curated for clients—see everything on the full shop.') + '</p>' +
-        '<div class="luxe-shop-grid" style="max-width:960px;margin:0 auto">' + cards + '</div>' +
+        '<div class="luxe-shop-grid bk-home-shop" style="max-width:960px;margin:0 auto">' + cards + '</div>' +
         '<p style="text-align:center;margin-top:28px"><a href="' + base + '/shop" class="blade-btn-ghost" data-cta-key="wc.blade.shopViewAll">' + wcSpan(tenant, 'wc.blade.shopViewAll', 'View full shop →') + '</a></p>' +
       '</div>') +
       '</section>';
@@ -11256,14 +11260,14 @@ function stonecutHomePage(tenant, services) {
   var heroCta = heroCtaInner ? ('<div class="stonecut-hero-cta">' + heroCtaInner + '</div>') : '';
   var shopPreviewSection = (function(){
     if (!tenantShowShopPage(tenant) || !tenant._products || !tenant._products.length) return '';
-    var cards = luxeTenantProductCardsHtml(tenant, { surfaceKeyPrefix: 'stonecut.homeProduct.' });
+    var cards = luxeTenantProductCardsHtml(tenant, { surfaceKeyPrefix: 'stonecut.homeProduct.', limit: HOME_SHOP_LIMIT });
     if (!cards) return '';
     return '<section class="stonecut-section stonecut-shop-preview" id="shop" data-bk-color-surface="card"' +
       stonecutBkSurfaceKeyAttr(tenant, 'stonecut.shop') + ' data-bk-band-tappable>' +
       bkColorBandInnerWrap('<div class="stonecut-eyebrow bk-fade-up">' + wcSpan(tenant, 'wc.stonecut.shopEyebrow', 'Retail') + '</div>' +
       '<h2 class="stonecut-heading bk-fade-up">' + wcSpan(tenant, 'wc.stonecut.shopHeading', 'Shop') + '</h2>' +
       '<p class="stonecut-shop-lead bk-fade-up">' + wcSpan(tenant, 'wc.stonecut.shopLead', 'Studio retail, curated for clients—see everything on the full shop.') + '</p>' +
-      '<div class="stonecut-shop-grid bk-fade-up">' + cards + '</div>' +
+      '<div class="stonecut-shop-grid bk-home-shop bk-fade-up">' + cards + '</div>' +
       '<a href="' + base + '/shop" class="stonecut-btn stonecut-btn-primary" data-cta-key="wc.stonecut.shopFull" style="margin-top:28px;display:inline-block">' + wcSpan(tenant, 'wc.stonecut.shopFull', 'Full shop') + '</a>') +
       '</section>';
   })();
@@ -11711,7 +11715,7 @@ function bindStudio12Page() {
 
 function studio12HomeShopSectionHtml(tenant) {
   if (!tenantShouldBindShopCart(tenant)) return '';
-  var cards = luxeTenantProductCardsHtml(tenant, { surfaceKeyPrefix: 'studio12.homeProduct.' });
+  var cards = luxeTenantProductCardsHtml(tenant, { surfaceKeyPrefix: 'studio12.homeProduct.', limit: HOME_SHOP_LIMIT });
   if (!cards) return '';
   var base = tenantBaseUrl(tenant);
   return '<section class="s12-services s12-shop-home" id="shop" data-bk-color-surface="card"' +
@@ -11720,7 +11724,7 @@ function studio12HomeShopSectionHtml(tenant) {
     '<div class="s12-section-label">' + wcSpan(tenant, 'wc.s12.shopSectionLabel', 'Retail') + '</div>' +
     '<h2 class="s12-section-title">' + wcSpan(tenant, 'wc.s12.shopTitleLead', 'Shop') + '<em>' + wcSpan(tenant, 'wc.s12.shopTitleEm', '') + '</em></h2>' +
     '<p style="text-align:center;color:#888;max-width:420px;margin:0 auto;line-height:1.45">' + wcSpan(tenant, 'wc.s12.shopLead', 'Studio retail, curated for clients—see everything on the full shop.') + '</p>' +
-    '<div class="luxe-shop-grid" style="max-width:960px;margin:0 auto">' + cards + '</div>' +
+    '<div class="luxe-shop-grid bk-home-shop" style="max-width:960px;margin:0 auto">' + cards + '</div>' +
     '<p style="text-align:center;margin-top:28px"><a class="s12-btn-outline" href="' + base + '/shop" data-cta-key="wc.s12.shopViewAll">' + wcSpan(tenant, 'wc.s12.shopViewAll', 'View full shop') + '</a></p>') +
     '</section>';
 }

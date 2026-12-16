@@ -322,7 +322,7 @@ function classicHomePage(tenant, services, opts) {
 
   var shopPreviewSection = (function(){
     if (!tenantShowShopPage(tenant) || !tenant._products || !tenant._products.length) return '';
-    var cards = luxeTenantProductCardsHtml(tenant);
+    var cards = luxeTenantProductCardsHtml(tenant, { limit: HOME_SHOP_LIMIT });
     if (!cards) return '';
     var base = tenantBaseUrl(tenant);
     return '<section class="classic-shop-preview-home" id="shop" data-bk-color-surface="card"' +
@@ -331,7 +331,7 @@ function classicHomePage(tenant, services, opts) {
         '<p class="classic-section-eyebrow">' + wcSpan(tenant, 'wc.classic.shopEyebrow', 'Retail') + '</p>' +
         '<h2 style="font-family:var(--font-display);font-size:1.6rem;font-weight:600;margin:0 0 8px">' + wcSpan(tenant, 'wc.classic.shopHeading', 'Shop') + '</h2>' +
         '<p style="color:#888;max-width:420px;margin:0 auto 12px;text-align:center;line-height:1.45">' + wcSpan(tenant, 'wc.classic.shopLead', 'Studio retail, curated for clients—see everything on the full shop.') + '</p>' +
-        '<div class="luxe-shop-grid" style="max-width:960px;margin:0 auto">' + cards + '</div>' +
+        '<div class="luxe-shop-grid bk-home-shop" style="max-width:960px;margin:0 auto">' + cards + '</div>' +
         '<p style="text-align:center;margin-top:28px"><a href="' + base + '/shop" class="classic-btn-ghost" data-cta-key="wc.classic.shopViewAll">' + wcSpan(tenant, 'wc.classic.shopViewAll', 'View full shop →') + '</a></p>' +
       '</div>') +
       '</section>';

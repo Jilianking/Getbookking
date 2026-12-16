@@ -192,6 +192,10 @@ test("get_website_design lists the template's text spots and choices", async () 
   assert.ok(!spots.some((s) => s.startsWith("wc.luxe.")), "other templates' spots are left out");
   assert.equal(body.text.find((s) => s.spot === "wc.stonecut.navBook").now, "Book it");
   assert.equal(body.text.find((s) => s.spot === "wc.stonecut.heroBook").now, "Book a session");
+  const headline = body.text.find((s) => s.spot === "wc.stonecut.heroTitle");
+  assert.ok(headline, "the headline has its own spot");
+  assert.match(headline.label, /^Headline/);
+  assert.match(body.text.find((s) => s.spot === "wc.site.displayName").label, /business's name/);
   assert.ok(body.colors.paletteChoices.length > 10);
   assert.ok(body.colors.accentChoices.length > 0);
 });
@@ -232,6 +236,16 @@ test("text changes reject unknown spots, other templates' spots, and text that's
   }
   const long = await call("update_website_text", { changes: [{ spot: "wc.stonecut.navBook", text: "x".repeat(301) }] });
   assert.match(long.body, /at most 300/);
+});
+
+test("a long website name works but the preview warns it gets shortened on phones", async () => {
+  const db = setup();
+  const name = "The Wellington Street Barber and Grooming Company";
+  const first = await call("update_website_text", { changes: [{ spot: "wc.site.displayName", text: name }] });
+  assert.match(first.body.preview, /shortened with … in the header on phones/);
+  const short = await call("update_website_text", { changes: [{ spot: "wc.site.displayName", text: "Stone Cut" }] });
+  assert.doesNotMatch(short.body.preview, /shortened/);
+  assert.equal(tenant(db).webCopyOverrides["wc.site.displayName"], undefined);
 });
 
 test("use_default removes the custom wording", async () => {

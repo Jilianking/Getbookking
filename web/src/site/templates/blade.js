@@ -367,7 +367,7 @@ function bladeHomePage(tenant, services) {
     bkColorBandHitButtonHtml() +
     '<div class="blade-hero-left" data-bk-hero-band-tappable>' +
     '<div class="blade-hero-eyebrow">' + heroEyebrowSpan + '</div>' +
-    '<h1 class="blade-hero-title"><em>' + siteTextSpan('bladeHeroTagline', emLine) + '</em>' + siteNameSpan(tenant, 'Studio', 'displayName.blade.hero') + '</h1>' +
+    '<h1 class="blade-hero-title"><em>' + siteTextSpan('bladeHeroTagline', emLine) + '</em>' + heroTitleSpan(tenant, 'wc.blade.heroTitle', 'Studio', 'displayName.blade.hero') + '</h1>' +
     '<p class="blade-hero-desc">' + siteTextSpan('bladeHeroDescription', heroDesc) + '</p>' +
     '<div class="blade-hero-cta">' +
     heroPrimary +

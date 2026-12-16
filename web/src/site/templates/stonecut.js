@@ -274,7 +274,7 @@ function stonecutHomePage(tenant, services) {
     stonecutBkSurfaceKeyAttr(tenant, 'stonecut.hero') + '>' +
     bkHeroBandHitButtonHtml() +
     '<div class="stonecut-hero-left bk-fade-up" data-bk-hero-band-tappable>' +
-    '<h1 class="stonecut-title">' + stonecutIndustryEmHtml(tenant, '') + siteNameSpan(tenant, 'Studio', 'displayName.stonecut.hero') + '</h1>' +
+    '<h1 class="stonecut-title">' + stonecutIndustryEmHtml(tenant, '') + heroTitleSpan(tenant, 'wc.stonecut.heroTitle', 'Studio', 'displayName.stonecut.hero') + '</h1>' +
     taglineHtml +
     cityTagHtml +
     heroCta +

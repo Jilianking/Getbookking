@@ -19,6 +19,7 @@ const CATALOG = require("./websiteCatalog.json");
 const VERSIONS = "siteVersions";
 const KEEP_VERSIONS = 30;
 const MAX_TEXT_CHANGES = 40;
+const NAME_SOFT_LIMIT = 35;
 
 const READ_TOOLS = new Set(["get_website_design", "list_website_versions"]);
 const ACTION_TOOLS = new Set(["update_website_text", "update_website_style", "restore_website_version"]);
@@ -193,7 +194,7 @@ const EXTRA_FIELDS = {
 };
 
 const FRIENDLY = {
-  "wc.site.displayName": "Website name",
+  "wc.site.displayName": "Website name: the business's name in the header, footer, and browser tab (not for slogans)",
   tagline: "Tagline",
   aboutText: "About",
   contactPhone: "Phone",
@@ -203,8 +204,19 @@ const FRIENDLY = {
   serviceArea: "City or service area",
 };
 
+function isHeadline(spot) {
+  return /^wc\.[a-z0-9]+\.heroTitle$/.test(spot);
+}
+
 function spotLabel(spot) {
+  if (isHeadline(spot)) return "Headline: the big words at the top of the homepage (shows the website name until it's changed)";
   return FRIENDLY[spot] || EXTRA_FIELDS[spot] || CATALOG.fieldLabels[spot] || spot;
+}
+
+/** The name the site shows: the website name if one was set, else the shop's own name. */
+function siteName(t) {
+  const m = t.webCopyOverrides || {};
+  return String(m["wc.site.displayName"] || t.displayName || t.businessName || "").trim();
 }
 
 function fieldFamily(field) {
@@ -248,7 +260,10 @@ function cleanText(v) {
 function currentText(t, spot) {
   if (spot.startsWith("wc.")) {
     const m = t.webCopyOverrides || {};
-    if (Object.prototype.hasOwnProperty.call(m, spot)) return String(m[spot] == null ? "" : m[spot]);
+    if (Object.prototype.hasOwnProperty.call(m, spot) && (!isHeadline(spot) || String(m[spot] || "").trim())) {
+      return String(m[spot] == null ? "" : m[spot]);
+    }
+    if (isHeadline(spot)) return siteName(t);
     const d = CATALOG.textSpots[spot] && CATALOG.textSpots[spot].default;
     return d == null ? null : d;
   }
@@ -312,6 +327,7 @@ async function getWebsiteDesign(ctx) {
     announcement: { on: !!t.siteAnnouncementEnabled, text: String(t.siteAnnouncementText || "") },
     notes: [
       "Change text with update_website_text, using the spot ids above. use_default puts a spot back to the template's own wording.",
+      "The website name (wc.site.displayName) is the business's name. For a slogan or a new headline, use the headline spot (wc.<template>.heroTitle) or the tagline instead, and only change the name if the owner asks to rename the business.",
       "Change the template, palette, accent, or single colors with update_website_style. A new template starts on its own colors.",
       "Every change shows the owner a preview first and can be undone with restore_website_version.",
       "Photos, section order, and layouts can't be changed from here yet; the owner can do that in the Get Bookking app.",
@@ -386,7 +402,10 @@ function planText(t, args) {
     if (spot.startsWith("wc.")) copySet[spot] = text;
     else set[spot] = text;
     if (spot === "siteAnnouncementText") set.siteAnnouncementEnabled = !!text;
-    lines.push(label + ": \"" + short(before == null ? "(from the shop's info)" : before) + "\" → " + (text ? "\"" + short(text) + "\"" : "(blank)"));
+    lines.push(label + ": \"" + short(before == null ? "(from the shop's info)" : before) + "\" → " + (text ? "\"" + short(text) + "\"" : "(blank)") +
+      (spot === "wc.site.displayName" && text.length > NAME_SOFT_LIMIT
+        ? " (note: names over " + NAME_SOFT_LIMIT + " characters get shortened with … in the header on phones)"
+        : ""));
   }
   return {
     run: { kind: "website", summary: "Text: " + lines.length + " change" + (lines.length === 1 ? "" : "s"), set, copySet, copyRemove },
@@ -577,7 +596,9 @@ const TOOLS = [
     description:
       "Change words on the shop's website: headlines, the tagline, about text, section titles, button words, contact details, " +
       "the announcement bar, and the Google title and description. Use spot ids from get_website_design. Plain text only. " +
-      "Write in the owner's voice and keep it specific to their business; avoid stock marketing phrases." + APPROVAL,
+      "Write in the owner's voice and keep it specific to their business; avoid stock marketing phrases. " +
+      "wc.site.displayName is the business's name (header, footer, browser tab); put slogans in the headline spot or the tagline, " +
+      "and change the name only when the owner asks to rename the business." + APPROVAL,
     inputSchema: {
       type: "object",
       properties: {

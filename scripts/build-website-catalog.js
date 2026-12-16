@@ -50,13 +50,16 @@ function literal(source, name) {
   throw new Error("Could not read " + name);
 }
 
-/** Text spots: wcSpan(tenant, 'wc.luxe.heroTitle', 'Default') and the other helpers that read webCopyOverrides. */
+/**
+ * Text spots: wcSpan(tenant, 'wc.luxe.heroCta', 'Default') and the other helpers that read webCopyOverrides.
+ * heroTitleSpan's default is the website name, so headlines have no wording of their own here.
+ */
 function textSpots() {
   const files = [];
   for (const dir of [SITE_SRC, path.join(SITE_SRC, "templates")]) {
     for (const f of fs.readdirSync(dir).sort()) if (f.endsWith(".js")) files.push(path.join(dir, f));
   }
-  const re = /\b(?:wcSpan|wcSpanMultiline|webCopyOverrideText|wcLabelBlock|webCopyHasExplicit)\(\s*tenant\s*,\s*'(wc\.[A-Za-z0-9_.]+)'\s*(?:,\s*('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"))?/g;
+  const re = /\b(?:wcSpan|wcSpanMultiline|webCopyOverrideText|wcLabelBlock|webCopyHasExplicit|heroTitleSpan)\(\s*tenant\s*,\s*'(wc\.[A-Za-z0-9_.]+)'\s*(?:,\s*('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"))?/g;
   const spots = {};
   for (const file of files) {
     const source = fs.readFileSync(file, "utf8");

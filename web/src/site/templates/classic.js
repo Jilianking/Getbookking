@@ -187,7 +187,7 @@ function classicHomePage(tenant, services, opts) {
   if (tenantShowGalleryPage(tenant)) heroActions += '<a href="' + galleryUrl + '" class="classic-btn-ghost" data-cta-key="wc.classic.heroGallery">' + wcSpan(tenant, 'wc.classic.heroGallery', 'View work') + '</a>';
   var heroTitleRow =
     '<div class="classic-hero-title-row">' +
-    '<h1 class="classic-hero-name">' + siteNameSpan(tenant, opts.defaultName, 'displayName.classic.hero') + '</h1>' +
+    '<h1 class="classic-hero-name">' + heroTitleSpan(tenant, 'wc.classic.heroTitle', opts.defaultName, 'displayName.classic.hero') + '</h1>' +
     '<div class="classic-hero-nav-actions">' +
     '<button type="button" class="tattoo-nav-menu classic-hero-nav-menu" aria-label="Menu">' + hamburgerMenuSvg() + '</button>' +
     '</div></div>';

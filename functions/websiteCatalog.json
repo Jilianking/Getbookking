@@ -160,6 +160,10 @@
  "fieldLabels": {
   "displayName": "Website name",
   "wc.site.displayName": "Website name",
+  "wc.classic.heroTitle": "Headline",
+  "wc.luxe.heroTitle": "Headline",
+  "wc.blade.heroTitle": "Headline",
+  "wc.stonecut.heroTitle": "Headline",
   "tagline": "Tagline",
   "aboutText": "About",
   "contactPhone": "Phone",
@@ -8036,6 +8040,9 @@
   "wc.blade.heroBook": {
    "default": "Book appointment"
   },
+  "wc.blade.heroTitle": {
+   "default": "Studio"
+  },
   "wc.blade.heroViewServices": {
    "default": "View services"
   },
@@ -8330,6 +8337,9 @@
   "wc.classic.heroTagline": {
    "default": "Book with confidence"
   },
+  "wc.classic.heroTitle": {
+   "default": null
+  },
   "wc.classic.navBook": {
    "default": "Book"
   },
@@ -8410,6 +8420,9 @@
   },
   "wc.luxe.heroCta": {
    "default": "Book Appointment"
+  },
+  "wc.luxe.heroTitle": {
+   "default": "Welcome"
   },
   "wc.luxe.navBook": {
    "default": "Booking"
@@ -8581,6 +8594,9 @@
   },
   "wc.stonecut.heroTagline": {
    "default": null
+  },
+  "wc.stonecut.heroTitle": {
+   "default": "Studio"
   },
   "wc.stonecut.navBook": {
    "default": "Book"

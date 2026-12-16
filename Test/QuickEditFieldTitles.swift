@@ -152,6 +152,7 @@ enum QuickEditFieldTitles {
             if key == "wc.charter.captainName" { return "Captain name (website only)" }
             if key == "wc.charter.quote" { return "Quote" }
             if key == "wc.charter.quoteBy" { return "Quote attribution" }
+            if key.hasSuffix(".heroTitle") { return "Headline" }
             if key.hasPrefix("wc.") {
                 let tail = String(key.dropFirst(3)).replacingOccurrences(of: ".", with: " → ")
                 return "Site text: \(tail)"

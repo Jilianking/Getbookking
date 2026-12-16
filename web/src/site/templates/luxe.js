@@ -265,7 +265,7 @@ function luxeHomePage(tenant, services) {
     '<button type="button" class="bk-hero-image-hit luxe-hero-image-hit" data-edit-key="heroImage" aria-label="Change hero image"></button>' +
     '<div class="luxe-hero-inner">' +
       '<div class="luxe-hero-text bk-fade-up">' +
-        '<h1>' + siteNameSpan(tenant, 'Welcome', 'displayName.luxe.hero') + '</h1>' +
+        '<h1>' + heroTitleSpan(tenant, 'wc.luxe.heroTitle', 'Welcome', 'displayName.luxe.hero') + '</h1>' +
         '<p>' + siteTextSpan('luxeHeroTagline', luxeHeroLine) + '</p>' +
         luxeHeroCta +
       '</div>' +

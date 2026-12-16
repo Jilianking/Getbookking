@@ -3206,3 +3206,36 @@
     grid-column: 1 / -1;
   }
 }
+
+/* A headline whose words are still too wide at the smallest size (see fitHeadlines) breaks them. */
+.bk-fit-break { overflow-wrap: anywhere; hyphens: auto; }
+/* Hero text columns stay as wide as their space, so a long headline word can't widen them. */
+.classic-hero-left, .luxe-hero-inner, .luxe-hero-text, .blade-hero-left, .stonecut-hero-left { min-width: 0; }
+/* Safety net: nothing on a shop page can make the phone scroll sideways. */
+#root { overflow-x: clip; }
+
+/* ── Phones: long text never runs off the screen ──
+ * Header names that don't fit shorten with "…" (Classic and Blade have menu buttons beside them);
+ * everything else wraps, and a word that is still too wide for its space breaks. */
+.tattoo-nav .tattoo-brand,
+.blade-page .blade-topnav .blade-nav-logo {
+  min-width: 0;
+  max-width: 100%;
+  flex-shrink: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 480px) {
+  .classic-home .tattoo-nav .tattoo-brand { font-size: 15px; }
+  .blade-page .blade-topnav .blade-nav-logo { font-size: 19px; letter-spacing: 0.1em; }
+}
+@media (max-width: 768px) {
+  #root :is(h1, h2, h3, h4, p, li, label, a, button, [data-edit-key]) { overflow-wrap: anywhere; }
+  .classic-stats { flex-wrap: wrap; }
+  .classic-stat { min-width: 0; }
+  /* Big headlines shrink to fit first (fitHeadlines); only then, as a last resort, a word breaks (.bk-fit-break). */
+  #root :is(.classic-hero-name, .luxe-hero-text h1, .blade-hero-title, .stonecut-title),
+  #root :is(.classic-hero-name, .luxe-hero-text h1, .blade-hero-title, .stonecut-title) * { overflow-wrap: normal; }
+  #root .bk-fit-break, #root .bk-fit-break * { overflow-wrap: anywhere; }
+}

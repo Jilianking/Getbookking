@@ -3239,3 +3239,36 @@
   #root :is(.classic-hero-name, .luxe-hero-text h1, .blade-hero-title, .stonecut-title) * { overflow-wrap: normal; }
   #root .bk-fit-break, #root .bk-fit-break * { overflow-wrap: anywhere; }
 }
+
+/* ── Home page shop section ── */
+/* Name and price use the section's text color, so they stay readable on dark and light color schemes. */
+#root .bk-home-shop .luxe-product-card h3,
+#root .bk-home-shop .luxe-product-price { color: inherit; }
+/* Classic's section had no side margins. */
+.classic-shop-preview-home { padding-left: 20px; padding-right: 20px; }
+@media (max-width: 768px) {
+  .classic-shop-preview-home h2 + p { font-size: 15px; }
+  html:not([data-bk-layout-shop="list"]) #root .bk-home-shop > .luxe-product-card,
+  html:not([data-bk-layout-shop="list"]) #root .bk-home-shop > .luxe-product-card :is(h3, p, div) { text-align: center; justify-content: center; }
+  /* An odd one out (one or three products) sits centered on its own row. */
+  html:not([data-bk-layout-shop="list"]) .bk-home-shop > :last-child:nth-child(odd) { grid-column: 1 / -1; justify-self: center; width: calc(50% - 12px); }
+  html:not([data-bk-layout-shop="list"]) .bk-home-shop > :last-child:only-child { width: 66%; }
+}
+/* Computer and tablet, default layout: fewer than four products sit centered at the same card size.
+ * A layout or alignment chosen in the editor is left alone. */
+@media (min-width: 769px) {
+  html:not([data-bk-layout-shop]):not([data-bk-layout-shop-align]) #root .bk-home-shop {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 24px;
+  }
+  html:not([data-bk-layout-shop]):not([data-bk-layout-shop-align]) #root .bk-home-shop > * {
+    flex: 0 0 calc((100% - 72px) / 4);
+    text-align: center;
+  }
+  html:not([data-bk-layout-shop]):not([data-bk-layout-shop-align]) #root .bk-home-shop > * :is(h3, p, div) {
+    text-align: center;
+    justify-content: center;
+  }
+}

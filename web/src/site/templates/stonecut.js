@@ -242,14 +242,14 @@ function stonecutHomePage(tenant, services) {
   var heroCta = heroCtaInner ? ('<div class="stonecut-hero-cta">' + heroCtaInner + '</div>') : '';
   var shopPreviewSection = (function(){
     if (!tenantShowShopPage(tenant) || !tenant._products || !tenant._products.length) return '';
-    var cards = luxeTenantProductCardsHtml(tenant, { surfaceKeyPrefix: 'stonecut.homeProduct.' });
+    var cards = luxeTenantProductCardsHtml(tenant, { surfaceKeyPrefix: 'stonecut.homeProduct.', limit: HOME_SHOP_LIMIT });
     if (!cards) return '';
     return '<section class="stonecut-section stonecut-shop-preview" id="shop" data-bk-color-surface="card"' +
       stonecutBkSurfaceKeyAttr(tenant, 'stonecut.shop') + ' data-bk-band-tappable>' +
       bkColorBandInnerWrap('<div class="stonecut-eyebrow bk-fade-up">' + wcSpan(tenant, 'wc.stonecut.shopEyebrow', 'Retail') + '</div>' +
       '<h2 class="stonecut-heading bk-fade-up">' + wcSpan(tenant, 'wc.stonecut.shopHeading', 'Shop') + '</h2>' +
       '<p class="stonecut-shop-lead bk-fade-up">' + wcSpan(tenant, 'wc.stonecut.shopLead', 'Studio retail, curated for clients—see everything on the full shop.') + '</p>' +
-      '<div class="stonecut-shop-grid bk-fade-up">' + cards + '</div>' +
+      '<div class="stonecut-shop-grid bk-home-shop bk-fade-up">' + cards + '</div>' +
       '<a href="' + base + '/shop" class="stonecut-btn stonecut-btn-primary" data-cta-key="wc.stonecut.shopFull" style="margin-top:28px;display:inline-block">' + wcSpan(tenant, 'wc.stonecut.shopFull', 'Full shop') + '</a>') +
       '</section>';
   })();
@@ -274,7 +274,7 @@ function stonecutHomePage(tenant, services) {
     stonecutBkSurfaceKeyAttr(tenant, 'stonecut.hero') + '>' +
     bkHeroBandHitButtonHtml() +
     '<div class="stonecut-hero-left bk-fade-up" data-bk-hero-band-tappable>' +
-    '<h1 class="stonecut-title">' + stonecutIndustryEmHtml(tenant, '') + siteNameSpan(tenant, 'Studio', 'displayName.stonecut.hero') + '</h1>' +
+    '<h1 class="stonecut-title">' + stonecutIndustryEmHtml(tenant, '') + heroTitleSpan(tenant, 'wc.stonecut.heroTitle', 'Studio', 'displayName.stonecut.hero') + '</h1>' +
     taglineHtml +
     cityTagHtml +
     heroCta +

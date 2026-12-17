@@ -284,37 +284,14 @@ body > nav > .nav-links {
   pointer-events: auto;
 }
 
+/* No visible X: tapping outside the menu closes it. The button stays for screen readers. */
 .nav-drawer-head {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  padding: 12px 12px 0;
-  flex-shrink: 0;
-}
-
-.nav-drawer-title {
-  display: none;
-}
-
-.nav-drawer-close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 28px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.nav-drawer-close:hover {
-  background: var(--brand-offwhite);
-  color: var(--text-primary);
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* Reset header nav styles that leak onto the drawer nav element */
@@ -576,5 +553,180 @@ body.nav-open {
   body > nav .nav-auth-signup,
   body > nav .nav-account-wrap {
     display: none !important;
+  }
+}
+
+/* Top bar menus: open under Features and Templates on hover (built in nav.js) */
+body > nav .nav-links > li.nav-has-menu {
+  position: relative;
+  align-self: stretch;
+  height: 79px;
+}
+
+body > nav .nav-links > li.nav-has-menu > a {
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+}
+
+body > nav .nav-links > li.nav-has-menu.is-open > a {
+  color: var(--text-primary, #1a1410);
+}
+
+.nav-drawer-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.nav-panel {
+  position: absolute;
+  top: 70px;
+  left: 50%;
+  box-sizing: border-box;
+  max-height: calc(100vh - 86px);
+  overflow-y: auto;
+  padding: 10px;
+  background: #fff;
+  border: 1px solid var(--border, #e8e0d4);
+  border-radius: 16px;
+  box-shadow: 0 18px 44px rgba(44, 32, 24, 0.14);
+  text-align: left;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, -6px);
+  transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s;
+}
+
+.nav-has-menu.is-open .nav-panel {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+}
+
+.nav-panel--features {
+  width: 372px;
+}
+
+.nav-panel--templates {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  width: 558px;
+}
+
+body > nav .nav-links .nav-template {
+  display: block;
+  padding: 8px;
+  border-radius: 12px;
+}
+
+.nav-template img {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 8 / 5;
+  margin-bottom: 8px;
+  object-fit: cover;
+  background: var(--brand-cream, #f5edd8);
+  border: 1px solid var(--border, #e8e0d4);
+  border-radius: 8px;
+}
+
+body > nav .nav-links .nav-feature {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 12px;
+  border-radius: 10px;
+}
+
+body > nav .nav-links .nav-feature:hover,
+body > nav .nav-links .nav-feature:focus-visible,
+body > nav .nav-links .nav-template:hover,
+body > nav .nav-links .nav-template:focus-visible {
+  background: #faf5e9;
+}
+
+.nav-feature-icon {
+  flex: 0 0 40px;
+  display: grid;
+  place-items: center;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--brand-cream, #f5edd8);
+  color: var(--brand-warm, #8b6f47);
+}
+
+.nav-feature-icon svg {
+  width: 21px;
+  height: 21px;
+}
+
+.nav-feature-title,
+.nav-feature-line {
+  display: block;
+  line-height: 1.35;
+}
+
+.nav-feature-title {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text-primary, #1a1410);
+}
+
+.nav-feature-line {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text-secondary, #6b5e4a);
+}
+
+/* The same list inside the phone side menu */
+.nav-drawer-nav {
+  flex: 0 1 auto;
+}
+
+.nav-drawer-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 16px 24px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 16px;
+  color: var(--text-primary, #1a1410);
+  text-align: left;
+  cursor: pointer;
+}
+
+.nav-drawer-toggle svg {
+  width: 13px;
+  height: 13px;
+  transition: transform 0.18s ease;
+}
+
+.nav-drawer-sub {
+  padding: 0 0 10px;
+  background: var(--brand-offwhite, #fdfaf6);
+}
+
+.nav-drawer-sub[hidden] {
+  display: none;
+}
+
+.nav-drawer-links a.nav-drawer-sublink {
+  padding: 11px 24px 11px 36px;
+  font-size: 15px;
+}
+
+.nav-drawer-links a.nav-drawer-sublink[aria-current="page"] {
+  font-weight: 500;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-panel,
+  .nav-drawer-toggle svg {
+    transition: none;
   }
 }

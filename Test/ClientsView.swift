@@ -262,7 +262,6 @@ struct ClientRow: View {
     var body: some View {
         HStack(spacing: 12) {
             AppAvatarView(
-                tenantLogoURL: nil,
                 accountPhotoURL: nil,
                 displayNameFallback: client.displayName,
                 size: 44

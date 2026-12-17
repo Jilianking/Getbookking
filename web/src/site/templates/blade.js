@@ -223,7 +223,7 @@ function bladeHomePage(tenant, services) {
     '</div>' + servicesBody + '</div></section>';
   var shopPreviewSection = (function(){
     if (!tenantShowShopPage(tenant) || !tenant._products || !tenant._products.length) return '';
-    var cards = luxeTenantProductCardsHtml(tenant, { surfaceKeyPrefix: 'blade.homeProduct.' });
+    var cards = luxeTenantProductCardsHtml(tenant, { surfaceKeyPrefix: 'blade.homeProduct.', limit: HOME_SHOP_LIMIT });
     if (!cards) return '';
     var base = tenantBaseUrl(tenant);
     return '<section class="blade-shop-preview" id="shop" data-bk-color-surface="card"' + bladeBkSurfaceKeyAttr(tenant, 'blade.shop') + ' data-bk-band-tappable>' +
@@ -231,7 +231,7 @@ function bladeHomePage(tenant, services) {
         '<p class="luxe-section-label">' + wcSpan(tenant, 'wc.blade.shopEyebrow', 'Retail') + '</p>' +
         '<h2 class="luxe-section-heading">' + wcSpan(tenant, 'wc.blade.shopHeading', 'Shop') + '</h2>' +
         '<p style="color:#888;max-width:420px;margin:8px auto 0;text-align:center">' + wcSpan(tenant, 'wc.blade.shopLead', 'Studio retail, curated for clients—see everything on the full shop.') + '</p>' +
-        '<div class="luxe-shop-grid" style="max-width:960px;margin:0 auto">' + cards + '</div>' +
+        '<div class="luxe-shop-grid bk-home-shop" style="max-width:960px;margin:0 auto">' + cards + '</div>' +
         '<p style="text-align:center;margin-top:28px"><a href="' + base + '/shop" class="blade-btn-ghost" data-cta-key="wc.blade.shopViewAll">' + wcSpan(tenant, 'wc.blade.shopViewAll', 'View full shop →') + '</a></p>' +
       '</div>') +
       '</section>';
@@ -367,7 +367,7 @@ function bladeHomePage(tenant, services) {
     bkColorBandHitButtonHtml() +
     '<div class="blade-hero-left" data-bk-hero-band-tappable>' +
     '<div class="blade-hero-eyebrow">' + heroEyebrowSpan + '</div>' +
-    '<h1 class="blade-hero-title"><em>' + siteTextSpan('bladeHeroTagline', emLine) + '</em>' + siteNameSpan(tenant, 'Studio', 'displayName.blade.hero') + '</h1>' +
+    '<h1 class="blade-hero-title"><em>' + siteTextSpan('bladeHeroTagline', emLine) + '</em>' + heroTitleSpan(tenant, 'wc.blade.heroTitle', 'Studio', 'displayName.blade.hero') + '</h1>' +
     '<p class="blade-hero-desc">' + siteTextSpan('bladeHeroDescription', heroDesc) + '</p>' +
     '<div class="blade-hero-cta">' +
     heroPrimary +

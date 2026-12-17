@@ -271,6 +271,11 @@ class FirebaseService: ObservableObject {
         let status = (data["status"] as? String ?? "").lowercased()
         let systemKind = (data["systemKind"] as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
+        let media = InstagramPage.sort(
+            urls: mediaUrls,
+            kinds: (data["mediaKinds"] as? [Any] ?? []).map { ($0 as? String) ?? "image" },
+            share: InstagramShare.from(data["igShare"])
+        )
         return Message(
             id: doc.documentID,
             clientId: counterpartyPhone,
@@ -293,12 +298,12 @@ class FirebaseService: ObservableObject {
             paymentKind: paymentKind,
             amountCents: (amountCents ?? 0) > 0 ? amountCents : nil,
             paymentUrl: (paymentUrl?.isEmpty == false) ? paymentUrl : nil,
-            mediaUrls: mediaUrls,
+            mediaUrls: media.urls,
             deliveryFailed: direction == "outbound" && (status == "failed" || status == "undelivered"),
             systemKind: (systemKind?.isEmpty == false) ? systemKind : nil,
             igUnsent: data["igUnsent"] as? Bool ?? false,
-            igShare: InstagramShare.from(data["igShare"]),
-            mediaKinds: (data["mediaKinds"] as? [Any] ?? []).map { ($0 as? String) ?? "image" },
+            igShare: media.share,
+            mediaKinds: media.kinds,
             hiddenFromInbox: data["hiddenAt"] != nil
         )
     }

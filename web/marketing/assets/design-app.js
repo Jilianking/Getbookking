@@ -32,6 +32,10 @@
   var FIELD_LABELS = {
     displayName: 'Website name',
     'wc.site.displayName': 'Website name',
+    'wc.classic.heroTitle': 'Headline',
+    'wc.luxe.heroTitle': 'Headline',
+    'wc.blade.heroTitle': 'Headline',
+    'wc.stonecut.heroTitle': 'Headline',
     tagline: 'Tagline',
     aboutText: 'About',
     contactPhone: 'Phone',
@@ -2583,9 +2587,19 @@
       $('inspectorFieldLabel').textContent =
         FIELD_LABELS[canon] || FIELD_LABELS[key] || key.replace(/^wc\./, '').replace(/\./g, ' · ') || 'Text';
       $('inspectorFieldInput').value = selection.value || '';
-      $('inspectorFieldHint').textContent = 'Type in the preview or here. Save when ready (⌘S).';
+      $('inspectorFieldHint').textContent = fieldHint(canon, selection.value || '');
     }
     syncEditBar();
+  }
+
+  /** Long website names get shortened in the header on phones, so say so while typing. */
+  var NAME_SOFT_LIMIT = 35;
+  function fieldHint(canon, value) {
+    var base = 'Type in the preview or here. Save when ready (⌘S).';
+    if (canon === 'wc.site.displayName' && String(value).length > NAME_SOFT_LIMIT) {
+      return 'Long names are shortened with … in the header on phones. Around ' + NAME_SOFT_LIMIT + ' characters or fewer fits best. ' + base;
+    }
+    return base;
   }
 
   function canonicalTextKey(key) {
@@ -4622,6 +4636,7 @@
       var key = state.selected.key;
       var value = $('inspectorFieldInput').value;
       state.selected.value = value;
+      $('inspectorFieldHint').textContent = fieldHint(canonicalTextKey(key), value);
       postToFrame('text-patch', { key: canonicalTextKey(key), value: value });
       if (key.indexOf('displayName') === 0) {
         postToFrame('text-patch', { key: key, value: value });

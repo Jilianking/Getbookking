@@ -1196,9 +1196,16 @@
       if (text.indexOf('\n') !== -1) el.innerText = text;
       else el.textContent = text;
     });
-    // Placement aliases for site display name
+    // A headline that got its own wording stops following the website name.
+    if (/^wc\.[a-z0-9]+\.heroTitle$/.test(key)) {
+      [].forEach.call(nodes, function (el) {
+        if (text.trim()) el.removeAttribute('data-bk-follows-name');
+        else el.setAttribute('data-bk-follows-name', '1');
+      });
+    }
+    // Placement aliases for site display name, and headlines that still show the name
     if (key === 'wc.site.displayName' || key === 'displayName') {
-      [].forEach.call(document.querySelectorAll('[data-edit-key^="displayName"]'), function (el) {
+      [].forEach.call(document.querySelectorAll('[data-edit-key^="displayName"], [data-bk-follows-name]'), function (el) {
         if (el === editingEl) return;
         el.textContent = text;
       });

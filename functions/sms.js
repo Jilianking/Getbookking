@@ -5,6 +5,7 @@
 const admin = require("firebase-admin");
 const functions = require("firebase-functions");
 const { defineSecret, defineString } = require("firebase-functions/params");
+const deviceTokens = require("./deviceTokens");
 
 const twilioAccountSid = defineSecret("TWILIO_ACCOUNT_SID");
 const twilioAuthToken = defineSecret("TWILIO_AUTH_TOKEN");
@@ -374,7 +375,20 @@ function isStudioSmsThread(threadData) {
   return true;
 }
 
-async function upsertSmsThread(tenantId, threadId, patch) {
+/**
+ * When the client last wrote (lastInboundAt) and when a person at the shop last replied (lastOutboundAt).
+ * The unread dot only counts the client's messages, and a reply counts as read. Automatic texts
+ * (reminders, booking updates, opt-in texts) are not replies: they must not clear the dot.
+ */
+function directionStamps(patch, sentByPerson) {
+  const dir = ((patch && patch.lastDirection) || "").toString();
+  const at = patch && patch.lastMessageAt;
+  if (!at) return {};
+  if (dir === "inbound") return { lastInboundAt: at };
+  return dir === "outbound" && sentByPerson ? { lastOutboundAt: at } : {};
+}
+
+async function upsertSmsThread(tenantId, threadId, patch, { sentByPerson = false } = {}) {
   if (!tenantId || !threadId) return;
   await getDb()
     .collection("tenants")
@@ -386,6 +400,7 @@ async function upsertSmsThread(tenantId, threadId, patch) {
         threadId,
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         ...patch,
+        ...directionStamps(patch, sentByPerson),
       },
       { merge: true }
     );
@@ -1332,7 +1347,7 @@ async function sendOutboundClientSms({
     lastMessageStatus: (msg.status || "").toString(),
     assignedMemberUid: route.memberUid || null,
     smsLineScope: route.lineType === "member" ? "member" : "tenant",
-  });
+  }, { sentByPerson: !isConsentPrompt });
 
   return { msg, threadId, from: route.from, lineType: route.lineType };
 }
@@ -1789,57 +1804,20 @@ async function notifyInboundClientSms(tenantId, opts) {
   recipientUids = [...new Set(recipientUids.filter(Boolean))];
   if (!recipientUids.length) return;
 
-  const tokens = [];
-  for (const uid of recipientUids) {
-    // eslint-disable-next-line no-await-in-loop
-    const tokSnap = await getDb()
-      .collection("users")
-      .doc(uid)
-      .collection("deviceTokens")
-      .get();
-    tokSnap.forEach((t) => {
-      const token = (t.data() || {}).token;
-      if (token && typeof token === "string") tokens.push(token);
-    });
-  }
-  const unique = [...new Set(tokens)];
-  if (!unique.length) return;
-
-  const chunkSize = 500;
-  for (let i = 0; i < unique.length; i += chunkSize) {
-    const chunk = unique.slice(i, i + chunkSize);
-    try {
-      // eslint-disable-next-line no-await-in-loop
-      await admin.messaging().sendEachForMulticast({
-        tokens: chunk,
-        notification: {
-          title: alertTitle,
-          body: alertBody,
-        },
-        data: {
-          type: pushType,
-          tenantId: String(tenantId),
-          threadId: String(threadId),
-        },
-        apns: {
-          headers: {
-            "apns-priority": "10",
-          },
-          payload: {
-            aps: {
-              alert: {
-                title: alertTitle,
-                body: alertBody,
-              },
-              sound: "default",
-            },
-          },
-        },
-      });
-    } catch (e) {
-      console.error("notifyInboundClientSms FCM error", e);
-    }
-  }
+  const devices = await deviceTokens.collectDevices(recipientUids);
+  await deviceTokens.sendToDevices(
+    devices,
+    {
+      title: alertTitle,
+      body: alertBody,
+      data: {
+        type: pushType,
+        tenantId: String(tenantId),
+        threadId: String(threadId),
+      },
+    },
+    "notifyInboundClientSms"
+  );
 }
 
 function looksLikePhoneLabel(raw) {

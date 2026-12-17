@@ -82,6 +82,7 @@ struct PreviewQuickEditChrome: View {
     @State private var activeBuilderTool: PreviewBuilderTool?
     @State private var logoPickerItem: PhotosPickerItem?
     @State private var showLogoFileImporter = false
+    @State private var showLogoPhotoPicker = false
     @State private var colorChangeBaseline: (tokens: WebColorPaletteTokens, hero: String, sidebar: String, sidebarText: String, sidebarIcon: String, sidebarClose: String)?
     @State private var fieldColorBaseline: (key: String, hex: String)?
     @State private var textColorSaveTask: Task<Void, Never>?
@@ -179,6 +180,7 @@ struct PreviewQuickEditChrome: View {
         .onChange(of: isSidebarMenuExpanded) { _, expanded in
             if expanded { activeBuilderTool = nil }
         }
+        .photosPicker(isPresented: $showLogoPhotoPicker, selection: $logoPickerItem, matching: .images)
         .onChange(of: logoPickerItem) { _, item in
             guard let item else { return }
             Task {
@@ -463,6 +465,48 @@ struct PreviewQuickEditChrome: View {
         }
     }
 
+    /// Where the logo comes from, plus Remove. "Add logo" until there is one, then three dots.
+    /// (Logos often live in Files, e.g. a PNG from a designer, so both sources are offered.)
+    private var logoSourceMenu: some View {
+        Menu {
+            Button {
+                showLogoPhotoPicker = true
+            } label: {
+                Label("Choose from Photos", systemImage: "photo")
+            }
+            Button {
+                showLogoFileImporter = true
+            } label: {
+                Label("Choose from Files", systemImage: "folder")
+            }
+            if hasLogo {
+                Button(role: .destructive) {
+                    Task {
+                        await viewModel.removeLogo()
+                        await MainActor.run { pushHeaderBrandPreview() }
+                    }
+                } label: {
+                    Label("Remove Logo", systemImage: "trash")
+                }
+            }
+        } label: {
+            if hasLogo {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .frame(width: 32, height: 32)
+                    .background(Color(.systemGray6))
+                    .clipShape(Circle())
+            } else {
+                Text("Add logo")
+                    .font(.subheadline.weight(.semibold))
+            }
+        }
+        // Keep Remove last even when the menu opens upward (iOS would otherwise flip it to the top).
+        .menuOrder(.fixed)
+        .accessibilityLabel(hasLogo ? "Logo options" : "Add logo")
+    }
+
     /// Header shows name / logo / both, logo size, browser tab icon, change or remove the logo.
     /// Header changes preview live; everything saves to the same fields as the web editor.
     private var logoToolPanel: some View {
@@ -474,38 +518,7 @@ struct PreviewQuickEditChrome: View {
                 if viewModel.isUploadingLogo {
                     ProgressView().controlSize(.small)
                 } else {
-                    PhotosPicker(selection: $logoPickerItem, matching: .images) {
-                        Text(hasLogo ? "Change logo" : "Add logo")
-                            .font(.subheadline.weight(.semibold))
-                    }
-                    // Logos often live in Files (a PNG from a designer), so upload from there too.
-                    Button {
-                        showLogoFileImporter = true
-                    } label: {
-                        Label("Upload file", systemImage: "square.and.arrow.up")
-                            .labelStyle(.iconOnly)
-                            .font(.system(size: 15, weight: .semibold))
-                            .frame(width: 32, height: 32)
-                            .background(Color(.systemGray6))
-                            .clipShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Upload logo from Files")
-                    if hasLogo {
-                        Menu {
-                            Button("Remove logo", role: .destructive) {
-                                Task {
-                                    await viewModel.removeLogo()
-                                    await MainActor.run { pushHeaderBrandPreview() }
-                                }
-                            }
-                        } label: {
-                            Image(systemName: "ellipsis.circle")
-                                .font(.system(size: 17))
-                                .foregroundStyle(.secondary)
-                        }
-                        .accessibilityLabel("More logo options")
-                    }
+                    logoSourceMenu
                 }
             }
 

@@ -148,9 +148,13 @@
       threadId: tid,
       ig: ig,
       name: ig ? (handle ? "@" + handle : name || "Instagram") : name || prettyPhone(phone),
+      handle: handle,
       phone: phone,
       last: String(d.lastMessageBody || ""),
       at: toDate(d.lastMessageAt),
+      // Only the client's messages make a conversation unread; a reply from anywhere counts as read.
+      inAt: toDate(d.lastInboundAt) || (d.lastDirection === "inbound" ? toDate(d.lastMessageAt) : null),
+      outAt: toDate(d.lastOutboundAt),
       assignedMemberUid: String(d.assignedMemberUid || ""),
       smsLineScope: d.smsLineScope || "",
       igWindowExpiresAt: toDate(d.igWindowExpiresAt),
@@ -174,7 +178,12 @@
     var d = doc.data() || {};
     var out = String(d.direction || "").toLowerCase() === "outbound";
     var status = String(d.status || "").toLowerCase();
-    var share = d.igShare && typeof d.igShare === "object" ? d.igShare : null;
+    var files = ShopReel.sort(
+      Array.isArray(d.mediaUrls) ? d.mediaUrls.filter(Boolean).map(String) : [],
+      Array.isArray(d.mediaKinds) ? d.mediaKinds.map(String) : [],
+      d.igShare && typeof d.igShare === "object" ? d.igShare : null
+    );
+    var share = files.share;
     return {
       id: doc.id,
       unsent: d.igUnsent === true,
@@ -185,11 +194,11 @@
         url: String(share.url || ""),
         title: String(share.title || ""),
       } : null,
-      kinds: Array.isArray(d.mediaKinds) ? d.mediaKinds.map(String) : [],
+      kinds: files.kinds,
       body: String(d.body || ""),
       out: out,
       at: toDate(d.createdAt),
-      media: Array.isArray(d.mediaUrls) ? d.mediaUrls.filter(Boolean) : [],
+      media: files.urls,
       failed: out && (status === "failed" || status === "undelivered"),
       system: String(d.systemKind || ""),
       payUrl: String(d.paymentUrl || ""),
@@ -211,9 +220,9 @@
   function isUnread(t) {
     var v = state.readMap[readKey(t)];
     if (v === -1) return true;
-    if (!t.at) return false;
-    var seen = Math.max(typeof v === "number" ? v : 0, state.readSince || 0);
-    return seen > 0 && t.at.getTime() > seen;
+    if (!t.inAt) return false;
+    var seen = Math.max(typeof v === "number" ? v : 0, state.readSince || 0, t.outAt ? t.outAt.getTime() : 0);
+    return seen > 0 && t.inAt.getTime() > seen;
   }
 
   function saveRead(t, value) {
@@ -228,7 +237,20 @@
   }
 
   function markRead(t) {
-    if (t && isUnread(t)) saveRead(t, Date.now());
+    // A computer clock running behind must not leave the dot on.
+    if (t && isUnread(t)) saveRead(t, Math.max(Date.now(), t.inAt ? t.inAt.getTime() : 0));
+  }
+
+  /** The open conversation: clear its dot and, on Instagram, let the client see "Seen". */
+  function readOpenThread() {
+    var t = state.openId && !document.hidden ? byId(state.openId) : null;
+    if (!t) return;
+    markRead(t);
+    var at = t.ig && t.inAt ? t.inAt.getTime() : 0;
+    state.igSeenSent = state.igSeenSent || {};
+    if (!at || (state.igSeenSent[t.id] || 0) >= at) return;
+    state.igSeenSent[t.id] = at;
+    firebase.app().functions(REGION).httpsCallable("markInstagramThreadSeen")({ threadId: threadIdFor(t.threadId) }).catch(function () {});
   }
 
   function paintBadge() {
@@ -321,7 +343,8 @@
     var lastDay = "";
     var tidNow = threadIdFor(t.threadId || t.phone);
     var saved = state.messages.filter(function (m) { return !m.hidden; });
-    var shown = saved.concat(state.pending.filter(function (p) { return p.threadKey === tidNow; }));
+    state.igChatLink = t.ig ? igChatLink(t) : "";
+    var shown = (t.ig && !state.selecting ? joinPhotos(saved) : saved).concat(state.pending.filter(function (p) { return p.threadKey === tidNow; }));
     // "Seen 2:14 PM" under the shop's latest message, once the client has read it.
     var seenId = "";
     if (t.ig && t.igClientSeenAt) {
@@ -379,6 +402,38 @@
 
   /* ── Instagram media: photos, videos and reels (play here), story replies and mentions ── */
 
+  /** "Open in Instagram" for a photo that won't load: this client's chat in Instagram. */
+  function igChatLink(t) {
+    var h = String((t && t.handle) || "").replace(/^@/, "").trim();
+    return h ? "https://ig.me/m/" + encodeURIComponent(h) : "https://www.instagram.com/direct/inbox/";
+  }
+
+  function kindsOf(m) {
+    return m.media.map(function (u, i) { return m.kinds[i] || guessMediaKind(u); });
+  }
+
+  /** Photos sent back to back (Instagram sends each as its own message) show as one swipeable bubble. */
+  function joinPhotos(list) {
+    function plain(m) {
+      return !m.unsent && !m.share && !m.payUrl && !m.system && !m.sending && m.media.length &&
+        !String(m.body || "").trim() && kindsOf(m).indexOf("audio") === -1;
+    }
+    var out = [];
+    list.forEach(function (m) {
+      var last = out[out.length - 1];
+      if (last && plain(last) && plain(m) && last.out === m.out && last.at && m.at &&
+          Math.abs(m.at - last.at) <= 60000) {
+        var joined = Object.assign({}, m);
+        joined.media = last.media.concat(m.media);
+        joined.kinds = kindsOf(last).concat(kindsOf(m));
+        out[out.length - 1] = joined;
+      } else {
+        out.push(m);
+      }
+    });
+    return out;
+  }
+
   function guessMediaKind(u) {
     var path = String(u || "").split("?")[0].toLowerCase();
     if (/\.(mp4|mov|m4v|3gp|3g2|webm)$/.test(path)) return "video";
@@ -394,11 +449,15 @@
   function instagramMediaHtml(m) {
     var tag = shareTag(m.share);
     var missingText = tag ? tag + " no longer available" : "";
-    var link = m.share && /^https:\/\//.test(m.share.url) ? m.share.url : "";
+    var link = m.share && /^https:\/\//.test(m.share.url) ? m.share.url : state.igChatLink || "";
     var missing = function (label) {
       return '<div class="app-msg-igmissing"><span>' + esc(label) + "</span>" +
         (link ? '<a href="' + esc(link) + '" target="_blank" rel="noopener">Open in Instagram \u2197</a>' : "") + "</div>";
     };
+    var isReel = !!(m.share && m.share.kind === "reel");
+    // Only Instagram's page for it, no file: a tile that plays it in Instagram's player.
+    var post = ShopReel.playable(m.media, m.kinds, m.share);
+    var visualCount = m.media.filter(function (u, i) { return (m.kinds[i] || guessMediaKind(u)) !== "audio"; }).length;
     var tiles = m.media.map(function (u, i) {
       var kind = m.kinds[i] || guessMediaKind(u);
       var tagHtml = i === 0 && tag ? '<span class="app-msg-igtag">' + esc(tag) + "</span>" : "";
@@ -409,12 +468,39 @@
       if (kind === "audio") {
         return '<div class="app-msg-igaudio"><span class="app-msg-igtag">Voice message</span><audio src="' + esc(u) + '" controls preload="metadata"></audio></div>';
       }
-      return '<div class="app-msg-igtile">' + tagHtml + '<a href="' + esc(u) + '" target="_blank" rel="noopener"><img src="' + esc(u) + '" alt="' + esc(tag || "Photo") + '" loading="lazy" data-ig-img></a></div>';
-    }).join("");
+      return '<div class="app-msg-igtile is-photo"' + (isReel ? ' data-reel="1"' : "") + ' data-link="' + esc(link) + '">' + tagHtml +
+        '<a href="' + esc(u) + '" target="_blank" rel="noopener"><img src="' + esc(u) + '" alt="' + esc(tag || "Photo") + '" loading="lazy" data-ig-img></a></div>';
+    });
+    // Several photos/videos: one bubble you swipe through, "1/5" in the corner.
+    if (visualCount > 1) {
+      var visual = [];
+      var rest = [];
+      tiles.forEach(function (html, i) {
+        ((m.kinds[i] || guessMediaKind(m.media[i])) === "audio" ? rest : visual).push(html);
+      });
+      var dots = visual.length <= 10
+        ? '<div class="app-msg-igdots" aria-hidden="true">' + visual.map(function (x, i) { return "<span" + (i === 0 ? ' class="is-on"' : "") + "></span>"; }).join("") + "</div>"
+        : "";
+      tiles = ['<div class="app-msg-igcarousel" data-count="' + visual.length + '">' +
+        '<div class="app-msg-igtrack" tabindex="0" aria-label="' + visual.length + ' photos and videos. Scroll sideways to see more.">' +
+        visual.map(function (html) { return '<div class="app-msg-igpage">' + html + "</div>"; }).join("") + "</div>" +
+        '<span class="app-msg-igcount">1/' + visual.length + "</span>" +
+        '<button type="button" class="app-msg-igarrow is-prev" data-ig-step="-1" aria-label="Previous photo">\u2039</button>' +
+        '<button type="button" class="app-msg-igarrow is-next" data-ig-step="1" aria-label="Next photo">\u203a</button>' +
+        dots + "</div>"].concat(rest);
+    }
+    tiles = post ? ShopReel.tileHtml(post, esc(tag)) : tiles.join("");
     if (!tiles && m.share) tiles = missing(missingText);
     var caption = "";
     if (m.share && m.share.kind === "story") caption = m.share.context === "mention" ? "Mentioned you in their story" : "Replied to your story";
-    else if (m.share && m.share.title) caption = m.share.title;
+    else if (m.share && String(m.share.title || "").trim() && (post || m.media.length)) {
+      // Shared reel/post: the caption sits in a box under the media; clicking it opens Instagram.
+      var box = '<p class="app-msg-igcaptext">' + esc(m.share.title.trim()) + "</p>" +
+        (link ? '<span class="app-msg-igview">View on Instagram<span aria-hidden="true">\u2197</span></span>' : "");
+      tiles = '<div class="app-msg-igcard">' + tiles +
+        (link ? '<a class="app-msg-igcapbox" href="' + esc(link) + '" target="_blank" rel="noopener">' + box + "</a>" : '<div class="app-msg-igcapbox">' + box + "</div>") +
+        "</div>";
+    } else if (m.share && m.share.title) caption = m.share.title;
     return '<div class="app-msg-igmedia' + (m.out ? " is-out" : "") + '">' + tiles + (caption ? '<p class="app-msg-igcap">' + esc(caption) + "</p>" : "") + "</div>";
   }
 
@@ -462,7 +548,7 @@
     state.unsubMessages = col("smsLog").where("threadId", "==", tid).orderBy("createdAt", "asc")
       .onSnapshot(function (snap) {
         state.messages = snap.docs.map(mapMessage);
-        if (!document.hidden) markRead(byId(state.openId));
+        readOpenThread();
         // Drop "sending" bubbles once the real text has arrived.
         state.pending = state.pending.filter(function (p) {
           return p.threadKey === tid && !state.messages.some(function (m) { return m.out && m.body === p.body && m.at && m.at >= p.since; });
@@ -473,11 +559,10 @@
         state.messages = [];
         paintConversation();
       });
-    markRead(t);
+    readOpenThread();
     if (t && t.ig) {
       state.consent = null;
       paintConsent();
-      firebase.app().functions(REGION).httpsCallable("markInstagramThreadSeen")({ threadId: tid }).catch(function () {});
       // Saves our own copies of older photos and videos (Instagram's links expire). Once per conversation.
       firebase.app().functions(REGION).httpsCallable("repairInstagramThreadMedia")({ threadId: tid }).catch(function () {});
     } else {
@@ -1396,6 +1481,9 @@
     list.forEach(function (m) {
       if (m.unsent) return;
       m.media.forEach(function (u, i) { if ((m.kinds[i] || "") !== "missing") urls.push(u); });
+      // A shared reel/post we only have a link for: share the link.
+      var post = ShopReel.playable(m.media, m.kinds, m.share);
+      if (post) text = [text, post].filter(Boolean).join("\n\n");
     });
     var all = [text].concat(urls).filter(Boolean).join("\n");
     var copy = function () {
@@ -1642,13 +1730,39 @@
       });
     });
     $("msgSend").addEventListener("click", send);
-    // Older messages saved a reel's video as a photo link: if it won't load as a photo, try it as a video.
+    // A photo that won't load: try once more, then show "Photo didn't load" with Open in Instagram and
+    // Try again. Only a shared reel may be a video saved as a photo, so only a reel tries playing it.
     $("msgConversation").addEventListener("error", function (ev) {
       var img = ev.target;
       if (!img || !img.hasAttribute || !img.hasAttribute("data-ig-img")) return;
       var tile = img.closest(".app-msg-igtile");
       if (!tile || tile.getAttribute("data-tried")) return;
+      var src = img.getAttribute("src");
+      if (!img.getAttribute("data-retried")) {
+        img.setAttribute("data-retried", "1");
+        setTimeout(function () { img.removeAttribute("src"); img.setAttribute("src", src); }, 1500);
+        return;
+      }
       tile.setAttribute("data-tried", "1");
+      if (!tile.hasAttribute("data-reel")) {
+        tile.classList.add("is-failed");
+        var link = tile.getAttribute("data-link") || "";
+        var box = document.createElement("div");
+        box.className = "app-msg-igfailed";
+        box.innerHTML = "<span>Photo didn\u2019t load</span>" +
+          (link ? '<a href="' + esc(link) + '" target="_blank" rel="noopener">Open in Instagram \u2197</a>' : "") +
+          '<button type="button" data-ig-retry>Try again</button>';
+        box.querySelector("[data-ig-retry]").addEventListener("click", function () {
+          box.remove();
+          tile.classList.remove("is-failed");
+          tile.removeAttribute("data-tried");
+          img.removeAttribute("data-retried");
+          img.removeAttribute("src");
+          img.setAttribute("src", src);
+        });
+        tile.appendChild(box);
+        return;
+      }
       tile.classList.add("is-video");
       var video = document.createElement("video");
       video.controls = true;
@@ -1663,6 +1777,26 @@
       video.src = img.getAttribute("src");
       img.parentNode.replaceWith(video);
     }, true);
+    // Photo carousel: arrows step one photo; the counter and dots follow scrolling.
+    $("msgConversation").addEventListener("scroll", function (ev) {
+      var track = ev.target;
+      if (!track || !track.classList || !track.classList.contains("app-msg-igtrack")) return;
+      var box = track.parentNode;
+      var n = Number(box.getAttribute("data-count")) || 1;
+      var i = Math.max(0, Math.min(n - 1, Math.round(track.scrollLeft / (track.clientWidth || 1))));
+      box.querySelector(".app-msg-igcount").textContent = (i + 1) + "/" + n;
+      [].forEach.call(box.querySelectorAll(".app-msg-igdots span"), function (dot, k) { dot.classList.toggle("is-on", k === i); });
+    }, true);
+    $("msgConversation").addEventListener("click", function (ev) {
+      var step = ev.target.closest && ev.target.closest("[data-ig-step]");
+      if (step) {
+        var track = step.parentNode.querySelector(".app-msg-igtrack");
+        if (track) track.scrollBy({ left: Number(step.getAttribute("data-ig-step")) * track.clientWidth, behavior: "smooth" });
+        return;
+      }
+      var post = !state.selecting && ev.target.closest && ev.target.closest("[data-ig-post]");
+      if (post) ShopReel.open(post.getAttribute("data-ig-post"));
+    });
     $("msgConversation").addEventListener("click", function (ev) {
       var row = state.selecting && ev.target.closest("[data-sel-id]");
       if (row) {
@@ -1876,8 +2010,11 @@
     state.session = session;
     watchReads(session);
     if (state.unsubThreads) return;
+    // Messages that arrived while this tab was in the background count as read once it's looked at.
+    document.addEventListener("visibilitychange", readOpenThread);
     state.unsubThreads = col("smsThreads").orderBy("lastMessageAt", "desc").limit(300).onSnapshot(function (snap) {
       state.threads = snap.docs.map(mapThread);
+      readOpenThread();
       paintThreads();
       if (state.openId) paintConversation();
     }, function () {

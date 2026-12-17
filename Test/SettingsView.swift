@@ -113,7 +113,6 @@ struct SettingsView: View {
             if authViewModel.isDemoMode {
                 HStack(spacing: 14) {
                     AppAvatarView(
-                        tenantLogoURL: nil,
                         accountPhotoURL: nil,
                         displayNameFallback: authViewModel.currentUserDisplayName,
                         size: 56
@@ -142,7 +141,6 @@ struct SettingsView: View {
                 } label: {
                     HStack(spacing: 14) {
                         AppAvatarView(
-                            tenantLogoURL: authViewModel.tenantLogoUrl,
                             accountPhotoURL: authViewModel.accountPhotoUrl,
                             displayNameFallback: profileDisplayName,
                             size: 56
@@ -500,10 +498,11 @@ struct SettingsView: View {
                 } else {
                     Button { showingLogoutAlert = true } label: {
                         HStack {
-                            AppSettingsRow(icon: "rectangle.portrait.and.arrow.right", iconColor: .red, title: "Log out")
+                            AppSettingsRow(icon: "rectangle.portrait.and.arrow.right", iconColor: .red, title: authViewModel.isSigningOut ? "Logging out…" : "Log out")
                         }
                     }
                     .buttonStyle(.plain)
+                    .disabled(authViewModel.isSigningOut)
                 }
             }
             .appCard()

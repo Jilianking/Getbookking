@@ -320,7 +320,7 @@ function themeAssetsReady(t) {
   } else if (/charter/i.test(String(themeId || ''))) {
     css = loadThemeStylesheet('/css/charter-theme.css?v=20260825e', 'bk-theme-css-charter');
   } else {
-    css = loadThemeStylesheet('/css/classic-theme.css?v=20260812m', 'bk-theme-css-classic');
+    css = loadThemeStylesheet('/css/classic-theme.css?v=20261215a', 'bk-theme-css-classic');
   }
   return Promise.all([fonts, css]);
 }
@@ -886,6 +886,19 @@ function siteNameSpan(tenant, fallback, styleKey) {
   var key = (styleKey && String(styleKey).trim()) ? String(styleKey).trim() : 'displayName';
   return '<span data-edit-key="' + esc(key) + '" data-bk-text-field="displayName">' +
     esc(tenantSiteDisplayName(tenant, fallback)) + '</span>';
+}
+
+/**
+ * The big homepage headline (Classic, Luxe, Blade, Stonecut). It has its own wording, saved in
+ * webCopyOverrides[key], so changing it doesn't rename the site. Until it's set it shows the website
+ * name and follows it (data-bk-follows-name). A size or color saved before the headline had its own
+ * wording (legacyStyleKey, e.g. displayName.classic.hero) still applies.
+ */
+function heroTitleSpan(tenant, key, fallback, legacyStyleKey) {
+  var own = webCopyHasExplicit(tenant, key) ? webCopyOverrideText(tenant, key, '') : '';
+  var text = own || tenantSiteDisplayName(tenant, fallback);
+  return '<span data-edit-key="' + esc(key) + '"' + (own ? '' : ' data-bk-follows-name="1"') +
+    (legacyStyleKey ? ' data-bk-style-fallback="' + esc(legacyStyleKey) + '"' : '') + '>' + esc(text) + '</span>';
 }
 
 /**
@@ -3345,6 +3358,7 @@ function coerceStyleMap(raw) {
 /** Restores per-blue-box color / size from tenant `webTextColors` + `webTextFontSizes`.
  * Palette-only patches omit those maps — use native session overrides when set (including `{}`). */
 function applyWebTextStyles(tenant) {
+  scheduleFitHeadlines();
   var tenantObj = tenant || {};
   var hasColorMap = Object.prototype.hasOwnProperty.call(tenantObj, 'webTextColors');
   var hasSizeMap = Object.prototype.hasOwnProperty.call(tenantObj, 'webTextFontSizes');
@@ -3388,22 +3402,122 @@ function applyWebTextStyles(tenant) {
     if (isSheetOnlyEditKey(k)) return;
     // Each place the shop name shows (header, hero, footer) has its own size and color.
     // Older sites saved one style under "displayName"; it still applies until that spot is changed.
-    var legacyName = k === 'displayName.classic.nav' || k === 'displayName.classic.hero' ||
-      k === 'displayName.classic.footer' || k === 'displayName.footer';
-    var col = colors[k] || (legacyName ? colors.displayName : '');
+    // Homepage headlines got their own wording later; a style saved under the old spot still applies.
+    var fb = el.getAttribute('data-bk-style-fallback') || '';
+    var spot = fb || k;
+    var legacyName = spot === 'displayName.classic.nav' || spot === 'displayName.classic.hero' ||
+      spot === 'displayName.classic.footer' || spot === 'displayName.footer';
+    var col = colors[k] || (fb ? colors[fb] : '') || (legacyName ? colors.displayName : '');
     if (col && col.charAt(0) === '#') {
       try { el.style.setProperty('color', col, 'important'); }
       catch (e) { el.style.color = col; }
     } else if (hasColorMap) {
       el.style.removeProperty('color');
     }
-    var sz = parseInt(sizes[k] != null ? sizes[k] : (legacyName ? sizes.displayName : ''), 10);
+    var sz = parseInt(sizes[k] != null ? sizes[k] : (fb && sizes[fb] != null ? sizes[fb] : (legacyName ? sizes.displayName : '')), 10);
     if (sz >= 10 && sz <= 96) {
       try { el.style.setProperty('font-size', sz + 'px', 'important'); }
       catch (e2) { el.style.fontSize = sz + 'px'; }
     } else if (hasSizeMap) {
       el.style.removeProperty('font-size');
     }
+  });
+}
+
+/* ── Big headlines fit their space ──
+ * A headline keeps its size (the template's, or the one chosen in the editor) unless it doesn't fit,
+ * which happens with long words on phones. Then the headline and everything in it shrink together,
+ * to no smaller than the target's minimum; if a word is still too wide at that size, it breaks onto the next
+ * line (a header name shows "…" instead). */
+// [what to fit, smallest size in px]. Header names (Classic, Blade) can go smaller than headlines before they get "…".
+var FIT_TARGETS = [
+  ['.classic-hero-name, .luxe-hero-text h1, .blade-hero-title, .stonecut-title', 18],
+  ['.tattoo-nav .tattoo-brand, .blade-topnav .blade-nav-logo', 14]
+];
+var fitQueued = false;
+var fitBound = false;
+var fitWatcher = null;
+
+function scheduleFitHeadlines() {
+  if (!fitBound) {
+    fitBound = true;
+    var resizeTimer = 0;
+    window.addEventListener('resize', function() {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(scheduleFitHeadlines, 120);
+    });
+    // Web fonts change the width of every word once they load. A font can start loading after the first
+    // fit (document.fonts.ready has already resolved by then), so also listen for each later one, and for
+    // the page's stylesheets and images finishing.
+    if (document.fonts) {
+      if (document.fonts.ready) document.fonts.ready.then(scheduleFitHeadlines);
+      if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', scheduleFitHeadlines);
+    }
+    window.addEventListener('load', scheduleFitHeadlines);
+    // Template stylesheets are added by script and can arrive after that. ("load" doesn't bubble, hence capture.)
+    document.addEventListener('load', function(e) {
+      if (e.target && e.target.tagName === 'LINK') scheduleFitHeadlines();
+    }, true);
+    // Anything else that changes a headline's box (a late template stylesheet, a size set by the app's editor).
+    if (window.ResizeObserver) fitWatcher = new ResizeObserver(function() { scheduleFitHeadlines(); });
+  }
+  if (fitQueued) return;
+  fitQueued = true;
+  requestAnimationFrame(function() {
+    fitQueued = false;
+    fitHeadlines();
+  });
+}
+
+/** Fits when nothing spills out of the headline and it ends inside the screen (same margin as its left side). */
+function fitsWidth(el) {
+  if (el.scrollWidth > el.clientWidth + 1) return false;
+  var box = el.getBoundingClientRect();
+  var screen = document.documentElement.clientWidth || window.innerWidth;
+  return box.right <= screen - Math.max(0, Math.min(box.left, 24)) + 1;
+}
+
+function fitHeadlines() {
+  FIT_TARGETS.forEach(function(t) { fitTarget(t[0], t[1]); });
+}
+
+function fitTarget(selector, minPx) {
+  [].forEach.call(document.querySelectorAll(selector), function(h) {
+    if (fitWatcher && !h.bkFitWatched) {
+      h.bkFitWatched = true;
+      fitWatcher.observe(h);
+    }
+    var nodes = [h].concat([].slice.call(h.querySelectorAll('*')));
+    // Undo an earlier fit first, so a wider screen gets the full size back.
+    nodes.forEach(function(n) {
+      if (!n.hasAttribute('data-bk-fit-orig')) return;
+      var orig = n.getAttribute('data-bk-fit-orig').split('|');
+      if (orig[0]) n.style.setProperty('font-size', orig[0], orig[1] || '');
+      else n.style.removeProperty('font-size');
+      n.removeAttribute('data-bk-fit-orig');
+    });
+    h.classList.remove('bk-fit-break');
+    if (!h.clientWidth || fitsWidth(h)) return;
+    var sizes = nodes.map(function(n) { return parseFloat(getComputedStyle(n).fontSize) || 0; });
+    // The smallest size is for the headline's own words.
+    var main = h.querySelector('[data-edit-key$="heroTitle"]') || h.querySelector('[data-edit-key]') || h;
+    var mainSize = parseFloat(getComputedStyle(main).fontSize) || 0;
+    if (!mainSize || mainSize <= minPx) {
+      h.classList.add('bk-fit-break');
+      return;
+    }
+    nodes.forEach(function(n) {
+      n.setAttribute('data-bk-fit-orig', n.style.getPropertyValue('font-size') + '|' + n.style.getPropertyPriority('font-size'));
+    });
+    var floor = minPx / mainSize;
+    var scale = 1;
+    while (!fitsWidth(h) && scale > floor + 0.001) {
+      scale = Math.max(scale - 0.05, floor);
+      nodes.forEach(function(n, i) {
+        if (sizes[i]) n.style.setProperty('font-size', (sizes[i] * scale).toFixed(1) + 'px', 'important');
+      });
+    }
+    if (!fitsWidth(h)) h.classList.add('bk-fit-break');
   });
 }
 
@@ -9620,7 +9734,7 @@ function classicHomePage(tenant, services, opts) {
   if (tenantShowGalleryPage(tenant)) heroActions += '<a href="' + galleryUrl + '" class="classic-btn-ghost" data-cta-key="wc.classic.heroGallery">' + wcSpan(tenant, 'wc.classic.heroGallery', 'View work') + '</a>';
   var heroTitleRow =
     '<div class="classic-hero-title-row">' +
-    '<h1 class="classic-hero-name">' + siteNameSpan(tenant, opts.defaultName, 'displayName.classic.hero') + '</h1>' +
+    '<h1 class="classic-hero-name">' + heroTitleSpan(tenant, 'wc.classic.heroTitle', opts.defaultName, 'displayName.classic.hero') + '</h1>' +
     '<div class="classic-hero-nav-actions">' +
     '<button type="button" class="tattoo-nav-menu classic-hero-nav-menu" aria-label="Menu">' + hamburgerMenuSvg() + '</button>' +
     '</div></div>';
@@ -9755,7 +9869,7 @@ function classicHomePage(tenant, services, opts) {
 
   var shopPreviewSection = (function(){
     if (!tenantShowShopPage(tenant) || !tenant._products || !tenant._products.length) return '';
-    var cards = luxeTenantProductCardsHtml(tenant);
+    var cards = luxeTenantProductCardsHtml(tenant, { limit: HOME_SHOP_LIMIT });
     if (!cards) return '';
     var base = tenantBaseUrl(tenant);
     return '<section class="classic-shop-preview-home" id="shop" data-bk-color-surface="card"' +
@@ -9764,7 +9878,7 @@ function classicHomePage(tenant, services, opts) {
         '<p class="classic-section-eyebrow">' + wcSpan(tenant, 'wc.classic.shopEyebrow', 'Retail') + '</p>' +
         '<h2 style="font-family:var(--font-display);font-size:1.6rem;font-weight:600;margin:0 0 8px">' + wcSpan(tenant, 'wc.classic.shopHeading', 'Shop') + '</h2>' +
         '<p style="color:#888;max-width:420px;margin:0 auto 12px;text-align:center;line-height:1.45">' + wcSpan(tenant, 'wc.classic.shopLead', 'Studio retail, curated for clients—see everything on the full shop.') + '</p>' +
-        '<div class="luxe-shop-grid" style="max-width:960px;margin:0 auto">' + cards + '</div>' +
+        '<div class="luxe-shop-grid bk-home-shop" style="max-width:960px;margin:0 auto">' + cards + '</div>' +
         '<p style="text-align:center;margin-top:28px"><a href="' + base + '/shop" class="classic-btn-ghost" data-cta-key="wc.classic.shopViewAll">' + wcSpan(tenant, 'wc.classic.shopViewAll', 'View full shop →') + '</a></p>' +
       '</div>') +
       '</section>';
@@ -10170,12 +10284,16 @@ function luxeContactSectionHtml(tenant) {
   '</section>' + legal;
 }
 
+/** How many products a home page shows; the rest are on the shop page ("View full shop"). */
+var HOME_SHOP_LIMIT = 4;
+
 function luxeTenantProductCardsHtml(tenant, opts) {
   if (!tenant._products || !tenant._products.length) return '';
   opts = opts || {};
   var keyPrefix = (opts.surfaceKeyPrefix && String(opts.surfaceKeyPrefix).trim()) || '';
   var productCards = '';
-  for (var pi = 0; pi < tenant._products.length; pi++) {
+  var count = opts.limit ? Math.min(opts.limit, tenant._products.length) : tenant._products.length;
+  for (var pi = 0; pi < count; pi++) {
     var prod = tenant._products[pi];
     var prodImg = prod.imageUrl ? '<img src="' + esc(prod.imageUrl) + '" alt="" loading="lazy">' : '<div class="luxe-product-placeholder" aria-hidden="true"></div>';
     var priceHtml = '';
@@ -10289,7 +10407,7 @@ function luxeHomePage(tenant, services) {
     '<button type="button" class="bk-hero-image-hit luxe-hero-image-hit" data-edit-key="heroImage" aria-label="Change hero image"></button>' +
     '<div class="luxe-hero-inner">' +
       '<div class="luxe-hero-text bk-fade-up">' +
-        '<h1>' + siteNameSpan(tenant, 'Welcome', 'displayName.luxe.hero') + '</h1>' +
+        '<h1>' + heroTitleSpan(tenant, 'wc.luxe.heroTitle', 'Welcome', 'displayName.luxe.hero') + '</h1>' +
         '<p>' + siteTextSpan('luxeHeroTagline', luxeHeroLine) + '</p>' +
         luxeHeroCta +
       '</div>' +
@@ -10329,7 +10447,7 @@ function luxeHomePage(tenant, services) {
 
   var shopPreviewSection = (function(){
     if (!tenantShowShopPage(tenant) || !tenant._products || !tenant._products.length) return '';
-    var cards = luxeTenantProductCardsHtml(tenant, { surfaceKeyPrefix: 'luxe.homeProduct.' });
+    var cards = luxeTenantProductCardsHtml(tenant, { surfaceKeyPrefix: 'luxe.homeProduct.', limit: HOME_SHOP_LIMIT });
     if (!cards) return '';
     var base = tenantBaseUrl(tenant);
     return '<section class="luxe-shop-preview-home" id="shop" data-bk-color-surface="card"' +
@@ -10338,7 +10456,7 @@ function luxeHomePage(tenant, services) {
         '<p class="luxe-section-label">' + wcSpan(tenant, 'wc.luxe.shopEyebrow', 'Retail') + '</p>' +
         '<h2 class="luxe-section-heading">' + wcSpan(tenant, 'wc.luxe.shopHeading', 'Shop') + '</h2>' +
         '<p style="color:#888;max-width:420px;margin:0 auto;text-align:center;line-height:1.45">' + wcSpan(tenant, 'wc.luxe.shopLead', 'Studio retail, curated for clients—see everything on the full shop.') + '</p>' +
-        '<div class="luxe-shop-grid" style="max-width:960px;margin:0 auto">' + cards + '</div>' +
+        '<div class="luxe-shop-grid bk-home-shop" style="max-width:960px;margin:0 auto">' + cards + '</div>' +
         '<p style="text-align:center;margin-top:28px"><a href="' + base + '/shop" class="luxe-shop-view-all" data-cta-key="wc.luxe.shopViewAll">' + wcSpan(tenant, 'wc.luxe.shopViewAll', 'View full shop →') + '</a></p>' +
       '</div>') +
       '</section>';
@@ -10681,7 +10799,7 @@ function bladeHomePage(tenant, services) {
     '</div>' + servicesBody + '</div></section>';
   var shopPreviewSection = (function(){
     if (!tenantShowShopPage(tenant) || !tenant._products || !tenant._products.length) return '';
-    var cards = luxeTenantProductCardsHtml(tenant, { surfaceKeyPrefix: 'blade.homeProduct.' });
+    var cards = luxeTenantProductCardsHtml(tenant, { surfaceKeyPrefix: 'blade.homeProduct.', limit: HOME_SHOP_LIMIT });
     if (!cards) return '';
     var base = tenantBaseUrl(tenant);
     return '<section class="blade-shop-preview" id="shop" data-bk-color-surface="card"' + bladeBkSurfaceKeyAttr(tenant, 'blade.shop') + ' data-bk-band-tappable>' +
@@ -10689,7 +10807,7 @@ function bladeHomePage(tenant, services) {
         '<p class="luxe-section-label">' + wcSpan(tenant, 'wc.blade.shopEyebrow', 'Retail') + '</p>' +
         '<h2 class="luxe-section-heading">' + wcSpan(tenant, 'wc.blade.shopHeading', 'Shop') + '</h2>' +
         '<p style="color:#888;max-width:420px;margin:8px auto 0;text-align:center">' + wcSpan(tenant, 'wc.blade.shopLead', 'Studio retail, curated for clients—see everything on the full shop.') + '</p>' +
-        '<div class="luxe-shop-grid" style="max-width:960px;margin:0 auto">' + cards + '</div>' +
+        '<div class="luxe-shop-grid bk-home-shop" style="max-width:960px;margin:0 auto">' + cards + '</div>' +
         '<p style="text-align:center;margin-top:28px"><a href="' + base + '/shop" class="blade-btn-ghost" data-cta-key="wc.blade.shopViewAll">' + wcSpan(tenant, 'wc.blade.shopViewAll', 'View full shop →') + '</a></p>' +
       '</div>') +
       '</section>';
@@ -10825,7 +10943,7 @@ function bladeHomePage(tenant, services) {
     bkColorBandHitButtonHtml() +
     '<div class="blade-hero-left" data-bk-hero-band-tappable>' +
     '<div class="blade-hero-eyebrow">' + heroEyebrowSpan + '</div>' +
-    '<h1 class="blade-hero-title"><em>' + siteTextSpan('bladeHeroTagline', emLine) + '</em>' + siteNameSpan(tenant, 'Studio', 'displayName.blade.hero') + '</h1>' +
+    '<h1 class="blade-hero-title"><em>' + siteTextSpan('bladeHeroTagline', emLine) + '</em>' + heroTitleSpan(tenant, 'wc.blade.heroTitle', 'Studio', 'displayName.blade.hero') + '</h1>' +
     '<p class="blade-hero-desc">' + siteTextSpan('bladeHeroDescription', heroDesc) + '</p>' +
     '<div class="blade-hero-cta">' +
     heroPrimary +
@@ -11142,14 +11260,14 @@ function stonecutHomePage(tenant, services) {
   var heroCta = heroCtaInner ? ('<div class="stonecut-hero-cta">' + heroCtaInner + '</div>') : '';
   var shopPreviewSection = (function(){
     if (!tenantShowShopPage(tenant) || !tenant._products || !tenant._products.length) return '';
-    var cards = luxeTenantProductCardsHtml(tenant, { surfaceKeyPrefix: 'stonecut.homeProduct.' });
+    var cards = luxeTenantProductCardsHtml(tenant, { surfaceKeyPrefix: 'stonecut.homeProduct.', limit: HOME_SHOP_LIMIT });
     if (!cards) return '';
     return '<section class="stonecut-section stonecut-shop-preview" id="shop" data-bk-color-surface="card"' +
       stonecutBkSurfaceKeyAttr(tenant, 'stonecut.shop') + ' data-bk-band-tappable>' +
       bkColorBandInnerWrap('<div class="stonecut-eyebrow bk-fade-up">' + wcSpan(tenant, 'wc.stonecut.shopEyebrow', 'Retail') + '</div>' +
       '<h2 class="stonecut-heading bk-fade-up">' + wcSpan(tenant, 'wc.stonecut.shopHeading', 'Shop') + '</h2>' +
       '<p class="stonecut-shop-lead bk-fade-up">' + wcSpan(tenant, 'wc.stonecut.shopLead', 'Studio retail, curated for clients—see everything on the full shop.') + '</p>' +
-      '<div class="stonecut-shop-grid bk-fade-up">' + cards + '</div>' +
+      '<div class="stonecut-shop-grid bk-home-shop bk-fade-up">' + cards + '</div>' +
       '<a href="' + base + '/shop" class="stonecut-btn stonecut-btn-primary" data-cta-key="wc.stonecut.shopFull" style="margin-top:28px;display:inline-block">' + wcSpan(tenant, 'wc.stonecut.shopFull', 'Full shop') + '</a>') +
       '</section>';
   })();
@@ -11174,7 +11292,7 @@ function stonecutHomePage(tenant, services) {
     stonecutBkSurfaceKeyAttr(tenant, 'stonecut.hero') + '>' +
     bkHeroBandHitButtonHtml() +
     '<div class="stonecut-hero-left bk-fade-up" data-bk-hero-band-tappable>' +
-    '<h1 class="stonecut-title">' + stonecutIndustryEmHtml(tenant, '') + siteNameSpan(tenant, 'Studio', 'displayName.stonecut.hero') + '</h1>' +
+    '<h1 class="stonecut-title">' + stonecutIndustryEmHtml(tenant, '') + heroTitleSpan(tenant, 'wc.stonecut.heroTitle', 'Studio', 'displayName.stonecut.hero') + '</h1>' +
     taglineHtml +
     cityTagHtml +
     heroCta +
@@ -11597,7 +11715,7 @@ function bindStudio12Page() {
 
 function studio12HomeShopSectionHtml(tenant) {
   if (!tenantShouldBindShopCart(tenant)) return '';
-  var cards = luxeTenantProductCardsHtml(tenant, { surfaceKeyPrefix: 'studio12.homeProduct.' });
+  var cards = luxeTenantProductCardsHtml(tenant, { surfaceKeyPrefix: 'studio12.homeProduct.', limit: HOME_SHOP_LIMIT });
   if (!cards) return '';
   var base = tenantBaseUrl(tenant);
   return '<section class="s12-services s12-shop-home" id="shop" data-bk-color-surface="card"' +
@@ -11606,7 +11724,7 @@ function studio12HomeShopSectionHtml(tenant) {
     '<div class="s12-section-label">' + wcSpan(tenant, 'wc.s12.shopSectionLabel', 'Retail') + '</div>' +
     '<h2 class="s12-section-title">' + wcSpan(tenant, 'wc.s12.shopTitleLead', 'Shop') + '<em>' + wcSpan(tenant, 'wc.s12.shopTitleEm', '') + '</em></h2>' +
     '<p style="text-align:center;color:#888;max-width:420px;margin:0 auto;line-height:1.45">' + wcSpan(tenant, 'wc.s12.shopLead', 'Studio retail, curated for clients—see everything on the full shop.') + '</p>' +
-    '<div class="luxe-shop-grid" style="max-width:960px;margin:0 auto">' + cards + '</div>' +
+    '<div class="luxe-shop-grid bk-home-shop" style="max-width:960px;margin:0 auto">' + cards + '</div>' +
     '<p style="text-align:center;margin-top:28px"><a class="s12-btn-outline" href="' + base + '/shop" data-cta-key="wc.s12.shopViewAll">' + wcSpan(tenant, 'wc.s12.shopViewAll', 'View full shop') + '</a></p>') +
     '</section>';
 }

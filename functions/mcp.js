@@ -20,10 +20,13 @@ const { defineString } = require("firebase-functions/params");
 const admin = require("firebase-admin");
 const crypto = require("crypto");
 const oauth = require("./mcpOAuth");
+const website = require("./mcpWebsite");
 
 const mcpAllowedEmails = defineString("MCP_ALLOWED_EMAILS", { default: "" });
 // Every shop owner can connect. Set to "false" in functions/.env to go back to early access only.
 const mcpOpenToAll = defineString("MCP_OPEN_TO_ALL", { default: "true" });
+// Website editing tools (mcpWebsite.js): "off", "all", or comma-separated tenant ids or owner emails to try it on.
+const mcpWebsiteEdit = defineString("MCP_WEBSITE_EDIT", { default: "off" });
 
 const SERVER_INFO = { name: "get-bookking", version: "1.0.0" };
 const SUPPORTED_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -267,7 +270,28 @@ const TOOLS = [
   },
 ];
 
-const ACTION_TOOLS = new Set(["confirm_booking_request", "send_payment_link", "text_client"]);
+const ACTION_TOOLS = new Set(["confirm_booking_request", "send_payment_link", "text_client", ...website.ACTION_TOOLS]);
+const WEBSITE_TOOLS = new Set([...website.READ_TOOLS, ...website.ACTION_TOOLS]);
+
+/** Whether this connection gets the website tools. Looks up the owner's email only when the setting lists emails. */
+async function websiteEditOn(auth) {
+  const setting = mcpWebsiteEdit.value();
+  if (website.enabledFor(setting, auth.tenantId)) return true;
+  if (!website.listsEmails(setting) || !auth.uid) return false;
+  if (auth.websiteEmail === undefined) {
+    const user = (await db().collection("users").doc(auth.uid).get()).data() || {};
+    let email = String(user.email || "");
+    if (!email) {
+      try {
+        email = String((await admin.auth().getUser(auth.uid)).email || "");
+      } catch (e) {
+        email = "";
+      }
+    }
+    auth.websiteEmail = email;
+  }
+  return website.enabledFor(setting, auth.tenantId, auth.websiteEmail);
+}
 const ACTIONS_PER_DAY = 30;
 const CONFIRM_MINUTES = 10;
 
@@ -392,8 +416,12 @@ async function toolRecentMessages(ctx, args) {
   snap.forEach((doc) => {
     const d = doc.data() || {};
     const at = toDate(d.lastMessageAt);
-    const readAt = Number(readMap[doc.id] || 0);
-    const unread = !!at && readAt !== -1 && at.getTime() > Math.max(readAt, readSince);
+    // Same rule as the app: only the client's messages make it unread; a reply counts as read.
+    const inAt = toDate(d.lastInboundAt) || (d.lastDirection === "inbound" ? at : null);
+    const outAt = toDate(d.lastOutboundAt);
+    const readAt = Number(readMap[doc.id.replace(/[.\/[\]*~]/g, "_")] || 0);
+    const seen = Math.max(readAt, readSince, outAt ? outAt.getTime() : 0);
+    const unread = readAt === -1 || (!!inAt && inAt.getTime() > seen);
     rows.push({
       client: String(d.clientName || d.counterpartPhone || doc.id),
       lastMessage: String(d.lastMessageBody || "").slice(0, 200),
@@ -464,6 +492,7 @@ async function resolveClient(ctx, query) {
 
 /** Build the plan for an action, or return { error }. */
 async function planAction(ctx, name, args) {
+  if (website.ACTION_TOOLS.has(name)) return website.plan(ctx, name, args);
   if (name === "confirm_booking_request") {
     const id = String(args.request_id || "").trim();
     if (!id) return { error: "request_id is required." };
@@ -505,6 +534,7 @@ async function planAction(ctx, name, args) {
 
 /** Run a confirmed action through the same functions the app uses. */
 async function runAction(ctx, name, run, deps) {
+  if (website.ACTION_TOOLS.has(name)) return website.run(ctx, run);
   const callAs = (fnName, data) => {
     const fn = deps.exportsObj && deps.exportsObj[fnName];
     if (!fn || typeof fn.run !== "function") throw new Error(fnName + " unavailable");
@@ -548,7 +578,7 @@ async function runAction(ctx, name, run, deps) {
 
 async function handleAction(ctx, name, args, deps, auth) {
   if (auth.actions === false) {
-    return { ...textResult("Actions are turned off for this connection. The owner can turn them on in Get Bookking (Settings → Connect an AI assistant)."), isError: true };
+    return { ...textResult("Actions are turned off for this connection. To turn them on, the owner can disconnect Get Bookking in this app, connect it again, and choose \"Can take actions\"."), isError: true };
   }
   const pendingCol = ctx.tenantRef.collection("mcpPending");
   const code = String(args.confirm_code || "").trim().toUpperCase();
@@ -616,6 +646,7 @@ const HANDLERS = {
   payments_summary: toolPayments,
   recent_messages: toolRecentMessages,
   get_website_info: toolWebsite,
+  ...website.HANDLERS,
 };
 
 /* ── Auth and limits ── */
@@ -666,6 +697,7 @@ async function handleRpc(msg, auth, deps) {
   if (id === undefined || id === null) return null;
   switch (msg.method) {
     case "initialize": {
+      const websiteOn = await websiteEditOn(auth);
       const asked = msg.params && msg.params.protocolVersion;
       return reply({
         protocolVersion: SUPPORTED_VERSIONS.includes(asked) ? asked : SUPPORTED_VERSIONS[0],
@@ -675,18 +707,23 @@ async function handleRpc(msg, auth, deps) {
           "Get Bookking: this shop's schedule, booking requests, clients, payments, messages, and website. " +
           "Actions (confirm_booking_request, send_payment_link, text_client) always need the owner's yes: the first call returns a preview and confirm_code; " +
           "show the preview, wait for a clear yes, then call again with the code. Never approve on the owner's behalf. " +
-          "Times are in the shop's time zone. Share client contact details only when the owner asks.",
+          "Times are in the shop's time zone. Share client contact details only when the owner asks." +
+          (websiteOn
+            ? " Website: read get_website_design before changing anything. Website changes (update_website_text, update_website_style, " +
+              "restore_website_version) follow the same preview-and-approve steps, and every change can be undone."
+            : ""),
       });
     }
     case "ping":
       return reply({});
     case "tools/list":
-      return reply({ tools: TOOLS });
+      return reply({ tools: (await websiteEditOn(auth)) ? TOOLS.concat(website.TOOLS) : TOOLS });
     case "tools/call": {
       const name = msg.params && msg.params.name;
       const isAction = ACTION_TOOLS.has(name);
       const handler = isAction ? null : HANDLERS[name];
       if (!handler && !isAction) return fail(-32602, `Unknown tool: ${name}`);
+      if (WEBSITE_TOOLS.has(name) && !(await websiteEditOn(auth))) return fail(-32602, `Unknown tool: ${name}`);
       const args = (msg.params && msg.params.arguments) || {};
       const tenantRef = db().collection("tenants").doc(auth.tenantId);
       const tenantSnap = await tenantRef.get();
@@ -695,7 +732,7 @@ async function handleRpc(msg, auth, deps) {
       if (String(tenant.ownerUid || "") !== String(auth.uid)) {
         return reply({ ...textResult("Only the shop owner can use the AI assistant right now."), isError: true });
       }
-      const ctx = { uid: auth.uid, tenantId: auth.tenantId, tenantRef, tenant };
+      const ctx = { uid: auth.uid, tenantId: auth.tenantId, tenantRef, tenant, db: db() };
       let result;
       try {
         result = isAction ? await handleAction(ctx, name, args, deps, auth) : await handler(ctx, args, deps);
@@ -845,4 +882,4 @@ function registerMcpFunctions(exportsObj, depsIn) {
   });
 }
 
-module.exports = { registerMcpFunctions, TOOLS, hashKey, _test: { requestedLabel, appointmentStart, HANDLERS, handleRpc, planAction, handleAction, setDb: (d) => { dbOverride = d; } } };
+module.exports = { registerMcpFunctions, TOOLS, hashKey, _test: { requestedLabel, appointmentStart, HANDLERS, handleRpc, planAction, handleAction, runAction, setDb: (d) => { dbOverride = d; } } };

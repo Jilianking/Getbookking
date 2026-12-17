@@ -609,7 +609,6 @@ struct BookingRequestListRow: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top, spacing: 12) {
                     AppAvatarView(
-                        tenantLogoURL: nil,
                         accountPhotoURL: nil,
                         displayNameFallback: request.customerName,
                         size: 44
@@ -1057,7 +1056,6 @@ struct BookingRequestDetailView: View {
     private var detailHeaderCard: some View {
         VStack(spacing: 12) {
             AppAvatarView(
-                tenantLogoURL: nil,
                 accountPhotoURL: nil,
                 displayNameFallback: request.customerName ?? "?",
                 size: 64
@@ -1500,7 +1498,6 @@ struct RequestListRow: View {
     var body: some View {
         HStack(spacing: 12) {
             AppAvatarView(
-                tenantLogoURL: nil,
                 accountPhotoURL: nil,
                 displayNameFallback: request.customerName,
                 size: 44

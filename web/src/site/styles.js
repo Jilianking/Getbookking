@@ -705,6 +705,7 @@ function coerceStyleMap(raw) {
 /** Restores per-blue-box color / size from tenant `webTextColors` + `webTextFontSizes`.
  * Palette-only patches omit those maps — use native session overrides when set (including `{}`). */
 function applyWebTextStyles(tenant) {
+  scheduleFitHeadlines();
   var tenantObj = tenant || {};
   var hasColorMap = Object.prototype.hasOwnProperty.call(tenantObj, 'webTextColors');
   var hasSizeMap = Object.prototype.hasOwnProperty.call(tenantObj, 'webTextFontSizes');
@@ -748,22 +749,122 @@ function applyWebTextStyles(tenant) {
     if (isSheetOnlyEditKey(k)) return;
     // Each place the shop name shows (header, hero, footer) has its own size and color.
     // Older sites saved one style under "displayName"; it still applies until that spot is changed.
-    var legacyName = k === 'displayName.classic.nav' || k === 'displayName.classic.hero' ||
-      k === 'displayName.classic.footer' || k === 'displayName.footer';
-    var col = colors[k] || (legacyName ? colors.displayName : '');
+    // Homepage headlines got their own wording later; a style saved under the old spot still applies.
+    var fb = el.getAttribute('data-bk-style-fallback') || '';
+    var spot = fb || k;
+    var legacyName = spot === 'displayName.classic.nav' || spot === 'displayName.classic.hero' ||
+      spot === 'displayName.classic.footer' || spot === 'displayName.footer';
+    var col = colors[k] || (fb ? colors[fb] : '') || (legacyName ? colors.displayName : '');
     if (col && col.charAt(0) === '#') {
       try { el.style.setProperty('color', col, 'important'); }
       catch (e) { el.style.color = col; }
     } else if (hasColorMap) {
       el.style.removeProperty('color');
     }
-    var sz = parseInt(sizes[k] != null ? sizes[k] : (legacyName ? sizes.displayName : ''), 10);
+    var sz = parseInt(sizes[k] != null ? sizes[k] : (fb && sizes[fb] != null ? sizes[fb] : (legacyName ? sizes.displayName : '')), 10);
     if (sz >= 10 && sz <= 96) {
       try { el.style.setProperty('font-size', sz + 'px', 'important'); }
       catch (e2) { el.style.fontSize = sz + 'px'; }
     } else if (hasSizeMap) {
       el.style.removeProperty('font-size');
     }
+  });
+}
+
+/* ── Big headlines fit their space ──
+ * A headline keeps its size (the template's, or the one chosen in the editor) unless it doesn't fit,
+ * which happens with long words on phones. Then the headline and everything in it shrink together,
+ * to no smaller than the target's minimum; if a word is still too wide at that size, it breaks onto the next
+ * line (a header name shows "…" instead). */
+// [what to fit, smallest size in px]. Header names (Classic, Blade) can go smaller than headlines before they get "…".
+var FIT_TARGETS = [
+  ['.classic-hero-name, .luxe-hero-text h1, .blade-hero-title, .stonecut-title', 18],
+  ['.tattoo-nav .tattoo-brand, .blade-topnav .blade-nav-logo', 14]
+];
+var fitQueued = false;
+var fitBound = false;
+var fitWatcher = null;
+
+function scheduleFitHeadlines() {
+  if (!fitBound) {
+    fitBound = true;
+    var resizeTimer = 0;
+    window.addEventListener('resize', function() {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(scheduleFitHeadlines, 120);
+    });
+    // Web fonts change the width of every word once they load. A font can start loading after the first
+    // fit (document.fonts.ready has already resolved by then), so also listen for each later one, and for
+    // the page's stylesheets and images finishing.
+    if (document.fonts) {
+      if (document.fonts.ready) document.fonts.ready.then(scheduleFitHeadlines);
+      if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', scheduleFitHeadlines);
+    }
+    window.addEventListener('load', scheduleFitHeadlines);
+    // Template stylesheets are added by script and can arrive after that. ("load" doesn't bubble, hence capture.)
+    document.addEventListener('load', function(e) {
+      if (e.target && e.target.tagName === 'LINK') scheduleFitHeadlines();
+    }, true);
+    // Anything else that changes a headline's box (a late template stylesheet, a size set by the app's editor).
+    if (window.ResizeObserver) fitWatcher = new ResizeObserver(function() { scheduleFitHeadlines(); });
+  }
+  if (fitQueued) return;
+  fitQueued = true;
+  requestAnimationFrame(function() {
+    fitQueued = false;
+    fitHeadlines();
+  });
+}
+
+/** Fits when nothing spills out of the headline and it ends inside the screen (same margin as its left side). */
+function fitsWidth(el) {
+  if (el.scrollWidth > el.clientWidth + 1) return false;
+  var box = el.getBoundingClientRect();
+  var screen = document.documentElement.clientWidth || window.innerWidth;
+  return box.right <= screen - Math.max(0, Math.min(box.left, 24)) + 1;
+}
+
+function fitHeadlines() {
+  FIT_TARGETS.forEach(function(t) { fitTarget(t[0], t[1]); });
+}
+
+function fitTarget(selector, minPx) {
+  [].forEach.call(document.querySelectorAll(selector), function(h) {
+    if (fitWatcher && !h.bkFitWatched) {
+      h.bkFitWatched = true;
+      fitWatcher.observe(h);
+    }
+    var nodes = [h].concat([].slice.call(h.querySelectorAll('*')));
+    // Undo an earlier fit first, so a wider screen gets the full size back.
+    nodes.forEach(function(n) {
+      if (!n.hasAttribute('data-bk-fit-orig')) return;
+      var orig = n.getAttribute('data-bk-fit-orig').split('|');
+      if (orig[0]) n.style.setProperty('font-size', orig[0], orig[1] || '');
+      else n.style.removeProperty('font-size');
+      n.removeAttribute('data-bk-fit-orig');
+    });
+    h.classList.remove('bk-fit-break');
+    if (!h.clientWidth || fitsWidth(h)) return;
+    var sizes = nodes.map(function(n) { return parseFloat(getComputedStyle(n).fontSize) || 0; });
+    // The smallest size is for the headline's own words.
+    var main = h.querySelector('[data-edit-key$="heroTitle"]') || h.querySelector('[data-edit-key]') || h;
+    var mainSize = parseFloat(getComputedStyle(main).fontSize) || 0;
+    if (!mainSize || mainSize <= minPx) {
+      h.classList.add('bk-fit-break');
+      return;
+    }
+    nodes.forEach(function(n) {
+      n.setAttribute('data-bk-fit-orig', n.style.getPropertyValue('font-size') + '|' + n.style.getPropertyPriority('font-size'));
+    });
+    var floor = minPx / mainSize;
+    var scale = 1;
+    while (!fitsWidth(h) && scale > floor + 0.001) {
+      scale = Math.max(scale - 0.05, floor);
+      nodes.forEach(function(n, i) {
+        if (sizes[i]) n.style.setProperty('font-size', (sizes[i] * scale).toFixed(1) + 'px', 'important');
+      });
+    }
+    if (!fitsWidth(h)) h.classList.add('bk-fit-break');
   });
 }
 

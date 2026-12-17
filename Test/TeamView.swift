@@ -286,7 +286,6 @@ struct TeamMemberDirectoryRow: View {
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             AppAvatarView(
-                tenantLogoURL: nil,
                 accountPhotoURL: member.profilePhotoUrl.isEmpty ? nil : member.profilePhotoUrl,
                 displayNameFallback: member.displayName,
                 size: 44
@@ -344,7 +343,6 @@ private struct TeamMemberContactSheet: View {
                 Section {
                     HStack(spacing: 14) {
                         AppAvatarView(
-                            tenantLogoURL: nil,
                             accountPhotoURL: member.profilePhotoUrl.isEmpty ? nil : member.profilePhotoUrl,
                             displayNameFallback: member.displayName,
                             size: 56

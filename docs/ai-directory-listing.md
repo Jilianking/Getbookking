@@ -8,7 +8,7 @@ ChatGPT: platform.openai.com/plugins → Upload new or existing plugin.
 - **Server URL:** https://getbookking.com/mcp
 - **Sign-in:** OAuth 2.0 (sign in with Get Bookking). Supports Claude's published identity (CIMD) and automatic registration (DCR). PKCE S256.
 - **Website:** https://getbookking.com
-- **Documentation:** https://getbookking.com/ai-assistant
+- **Documentation:** https://getbookking.com/ai
 - **Privacy policy:** https://getbookking.com/privacy
 - **Terms of service:** https://getbookking.com/terms
 - **Support:** https://getbookking.com/contact (email: jilianking@getbookking.com)
@@ -23,7 +23,7 @@ ChatGPT: platform.openai.com/plugins → Upload new or existing plugin.
 - **Categories:** Productivity; Business; Scheduling
 - **Description (2,000 max):**
 
-  Get Bookking is booking, payments, and client texting for appointment businesses: salons, tattoo studios, barbers, nail techs, personal trainers, and fishing charters.
+  Get Bookking is booking, payments, and client texting for businesses: salons, tattoo studios, barbers, nail techs, personal trainers, and fishing charters.
 
   Connect your Get Bookking shop and ask about your business in plain English:
   - "What's on my schedule tomorrow?"
@@ -34,7 +34,7 @@ ChatGPT: platform.openai.com/plugins → Upload new or existing plugin.
 
   With actions turned on, Claude can also confirm a booking request, text a client, or send a client a deposit or payment link. Every action shows you a preview first and only happens after you say yes. It can't cancel, refund, or charge a saved card.
 
-  You sign in on getbookking.com, and Claude never sees your password. Choose read-only or actions when you connect, and turn the connection off anytime in Get Bookking under Settings → AI assistant.
+  You sign in on getbookking.com, and Claude never sees your password. Choose read-only or actions when you connect, and disconnect anytime in Claude.
 
   Requires a Get Bookking account (shop owner).
 

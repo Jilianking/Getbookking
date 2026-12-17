@@ -186,7 +186,7 @@ function themeAssetsReady(t) {
   } else if (/charter/i.test(String(themeId || ''))) {
     css = loadThemeStylesheet('/css/charter-theme.css?v=20260825e', 'bk-theme-css-charter');
   } else {
-    css = loadThemeStylesheet('/css/classic-theme.css?v=20260812m', 'bk-theme-css-classic');
+    css = loadThemeStylesheet('/css/classic-theme.css?v=20261215a', 'bk-theme-css-classic');
   }
   return Promise.all([fonts, css]);
 }
@@ -752,6 +752,19 @@ function siteNameSpan(tenant, fallback, styleKey) {
   var key = (styleKey && String(styleKey).trim()) ? String(styleKey).trim() : 'displayName';
   return '<span data-edit-key="' + esc(key) + '" data-bk-text-field="displayName">' +
     esc(tenantSiteDisplayName(tenant, fallback)) + '</span>';
+}
+
+/**
+ * The big homepage headline (Classic, Luxe, Blade, Stonecut). It has its own wording, saved in
+ * webCopyOverrides[key], so changing it doesn't rename the site. Until it's set it shows the website
+ * name and follows it (data-bk-follows-name). A size or color saved before the headline had its own
+ * wording (legacyStyleKey, e.g. displayName.classic.hero) still applies.
+ */
+function heroTitleSpan(tenant, key, fallback, legacyStyleKey) {
+  var own = webCopyHasExplicit(tenant, key) ? webCopyOverrideText(tenant, key, '') : '';
+  var text = own || tenantSiteDisplayName(tenant, fallback);
+  return '<span data-edit-key="' + esc(key) + '"' + (own ? '' : ' data-bk-follows-name="1"') +
+    (legacyStyleKey ? ' data-bk-style-fallback="' + esc(legacyStyleKey) + '"' : '') + '>' + esc(text) + '</span>';
 }
 
 /**

@@ -636,10 +636,6 @@ struct AdminRootView: View {
     }
 
     /// Team members see their own avatar at the top; owners see the studio logo.
-    private var drawerHeaderTenantLogoURL: String? {
-        authViewModel.teamAccess.isOwner ? authViewModel.tenantLogoUrl : nil
-    }
-
     private func badgeCount(for section: AdminSection) -> Int {
         switch section {
         case .requests:
@@ -657,7 +653,6 @@ struct AdminRootView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: 12) {
                 AppAvatarView(
-                    tenantLogoURL: drawerHeaderTenantLogoURL,
                     accountPhotoURL: authViewModel.accountPhotoUrl,
                     displayNameFallback: drawerDisplayName,
                     size: 48
@@ -705,7 +700,6 @@ struct AdminRootView: View {
 
             HStack(spacing: 12) {
                 AppAvatarView(
-                    tenantLogoURL: authViewModel.tenantLogoUrl,
                     accountPhotoURL: authViewModel.accountPhotoUrl,
                     displayNameFallback: authViewModel.currentUserDisplayName,
                     size: 40

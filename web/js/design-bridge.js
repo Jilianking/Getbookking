@@ -735,12 +735,23 @@
   function applyHeaderBrand(payload) {
     var mode = payload.mode === 'logo' || payload.mode === 'both' ? payload.mode : 'name';
     var logo = String(payload.logoUrl || '');
-    var h = parseInt(payload.height, 10);
+    var h = Math.min(parseInt(payload.height, 10), 64);
     var src = payload.bust ? cacheBustLogoUrl(logo) : logo;
+    var sized = h >= 24 && h <= 64;
+    var scale = sized ? String(Math.round(h / 40 * 100) / 100) : '';
+    // The Classic phone header bar sizes itself from this too, so it lives on the page wrapper as well.
+    var holders = [].slice.call(document.querySelectorAll('[data-bk-nav-brand], .classic-home-page'));
+    holders.forEach(function (holder) {
+      if (sized) {
+        holder.style.setProperty('--bk-logo-h', h + 'px');
+        holder.style.setProperty('--bk-brand-scale', scale);
+      } else {
+        holder.style.removeProperty('--bk-logo-h');
+        holder.style.removeProperty('--bk-brand-scale');
+      }
+    });
     document.querySelectorAll('[data-bk-nav-brand]').forEach(function (el) {
       el.setAttribute('data-mode', mode);
-      if (h >= 24 && h <= 96) el.style.setProperty('--bk-logo-h', h + 'px');
-      else el.style.removeProperty('--bk-logo-h');
       var img = el.querySelector('.bk-nav-logo');
       if (!logo) {
         el.removeAttribute('data-has-logo');
@@ -1410,6 +1421,8 @@
         if (type === 'native-sections') nativeSetSections(!!(payload && payload.enabled));
         else if (type === 'native-clear-section') nativeClearSection(false);
         else if (type === 'native-describe-section') nativeDescribeSelected();
+        else if (type === 'native-list-sections') nativeSectionList();
+        else if (type === 'native-select-section') nativeSelectSection(payload || {});
         else handleShellMessage({ type: String(type || ''), payload: payload || {} });
       } catch (e) { /* ignore */ }
     };
@@ -1452,6 +1465,39 @@
     clearSelection();
     if (selectFrame) selectFrame.style.display = 'none';
     if (notify) nativePost({ action: 'sectionClear' });
+  }
+
+  /** The page's header and footer (they aren't movable sections, so they're found by what they are). */
+  function chromeElement(kind) {
+    if (kind === 'header') return document.querySelector('.tattoo-nav, nav[data-bk-color-surface], [data-bk-surface-key$=".nav"], nav');
+    if (kind === 'footer') return document.querySelector('footer, [data-bk-surface-key$=".footer"]');
+    return null;
+  }
+
+  /** Tells the app the page's sections in order (for the Sections list), plus whether it has a header and footer. */
+  function nativeSectionList() {
+    nativePost({
+      action: 'sectionList',
+      page: 'home',
+      hasHeader: !!chromeElement('header'),
+      hasFooter: !!chromeElement('footer'),
+      items: [].map.call(document.querySelectorAll('[data-bk-section]'), function (n) {
+        return {
+          id: n.getAttribute('data-bk-section'),
+          label: n.getAttribute('data-bk-section-label') || '',
+          hidden: n.hasAttribute('data-bk-section-hidden')
+        };
+      })
+    });
+  }
+
+  /** Opens a section (by id), or the header or footer (by kind), as if it had been tapped. */
+  function nativeSelectSection(payload) {
+    var id = String((payload && payload.id) || '').replace(/"/g, '');
+    var el = id ? document.querySelector('[data-bk-section="' + id + '"]') : chromeElement(payload && payload.kind);
+    if (!el) return;
+    if (el.scrollIntoView) el.scrollIntoView({ block: id ? 'center' : 'start' });
+    nativeSelect(el);
   }
 
   function nativeDescribeSelected() {

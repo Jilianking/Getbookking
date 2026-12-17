@@ -35,6 +35,7 @@ struct DesignView: View {
     @State private var isQuickEditChromeCollapsed = false
     /// Page section tapped in the Edit preview (section tools in the toolbar).
     @State private var selectedPreviewSection: PreviewSectionInfo?
+    @State private var pageSectionList: PreviewSectionList?
     @State private var quickEditSheet: QuickEditSheetPayload?
     @State private var quickEditHeroImageSheet = false
     @State private var quickEditFeaturedSlot: QuickEditFeaturedSlotPayload?
@@ -848,6 +849,8 @@ struct DesignView: View {
                     selectedPreviewSection = section
                 case .sectionClear:
                     selectedPreviewSection = nil
+                case let .sectionList(list):
+                    pageSectionList = list
                 case let .openChromeColor(targetId, ctaKey):
                     if let target = PreviewQuickEditColorTarget(rawValue: targetId) {
                         selectedChromeCtaKey = ctaKey
@@ -988,6 +991,7 @@ struct DesignView: View {
                         selectedChromeCtaKey: $selectedChromeCtaKey,
                         isChromeCollapsed: $isQuickEditChromeCollapsed,
                         selectedSection: $selectedPreviewSection,
+                        pageSections: $pageSectionList,
                         isBookingCanvasPreview: selectedTab == .book
                             && (activeTemplateFamily == .blade
                                 || activeTemplateFamily == .luxe

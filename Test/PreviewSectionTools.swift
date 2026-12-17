@@ -192,3 +192,25 @@ enum SectionLayoutRules {
         }
     }
 }
+
+
+/// The page's sections as the Sections list shows them: in order, with visibility, plus whether the page
+/// has a header and footer (those are pinned in the list, not movable).
+struct PreviewSectionList: Equatable {
+    let page: String
+    let items: [PreviewSectionInfo.Item]
+    let hasHeader: Bool
+    let hasFooter: Bool
+
+    init?(_ d: [String: Any]) {
+        guard let raw = d["items"] as? [[String: Any]] else { return nil }
+        page = (d["page"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "home"
+        hasHeader = d["hasHeader"] as? Bool ?? false
+        hasFooter = d["hasFooter"] as? Bool ?? false
+        items = raw.compactMap { r in
+            guard let id = r["id"] as? String, !id.isEmpty else { return nil }
+            let label = (r["label"] as? String) ?? ""
+            return PreviewSectionInfo.Item(id: id, label: label.isEmpty ? id.capitalized : label, hidden: r["hidden"] as? Bool ?? false)
+        }
+    }
+}

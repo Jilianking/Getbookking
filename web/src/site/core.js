@@ -771,18 +771,24 @@ function heroTitleSpan(tenant, key, fallback, legacyStyleKey) {
  * Header brand: the shop name, its logo, or both, as chosen in the web editor (webHeaderBrand).
  * Without a logo it's always the name.
  */
-/** Logo height chosen in the editor (24–96 px), or 0 for the default. */
+/** Logo height chosen in the editor (24–64 px; larger saved sizes show as 64), or 0 for the default. */
 function logoHeightPx(v) {
   var n = parseInt(v, 10);
-  return isNaN(n) ? 0 : Math.max(24, Math.min(n, 96));
+  return isNaN(n) ? 0 : Math.max(24, Math.min(n, 64));
+}
+
+/** CSS custom properties for the header Size slider: logo height, and how much the name scales (1 at 40). */
+function brandSizeVars(tenant) {
+  var h = logoHeightPx(tenant && tenant.webLogoHeight);
+  return h ? '--bk-logo-h:' + h + 'px;--bk-brand-scale:' + (Math.round(h / 40 * 100) / 100) : '';
 }
 
 function navBrandHtml(tenant, nameHtml) {
   var mode = tenant && (tenant.webHeaderBrand === 'logo' || tenant.webHeaderBrand === 'both') ? tenant.webHeaderBrand : 'name';
   var logo = tenant && tenant.logoUrl ? String(tenant.logoUrl) : '';
-  var h = logoHeightPx(tenant && tenant.webLogoHeight);
+  var vars = brandSizeVars(tenant);
   return '<span class="bk-nav-brand" data-bk-nav-brand data-mode="' + mode + '"' + (logo ? ' data-has-logo="1"' : '') +
-    (h ? ' style="--bk-logo-h:' + h + 'px"' : '') + '>' +
+    (vars ? ' style="' + vars + '"' : '') + '>' +
     (logo ? '<img class="bk-nav-logo" src="' + esc(logo) + '" alt="">' : '') +
     '<span class="bk-nav-name">' + nameHtml + '</span></span>';
 }

@@ -31,6 +31,7 @@ enum WebViewQuickEditEvent {
     case sectionSelect(PreviewSectionInfo)
     /// The section selection was cleared by tapping outside any section.
     case sectionClear
+    case sectionList(PreviewSectionList)
 }
 
 /// Native → WebView commands while quick edit is active.
@@ -755,6 +756,8 @@ struct WebViewRepresentable: UIViewRepresentable {
                 event = .sectionSelect(section)
             } else if action == "sectionClear" {
                 event = .sectionClear
+            } else if action == "sectionList", let list = PreviewSectionList(body) {
+                event = .sectionList(list)
             } else {
                 guard let key = body["key"] as? String else { return }
                 let text = body["text"] as? String ?? ""

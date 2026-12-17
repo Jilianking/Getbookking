@@ -110,8 +110,11 @@
   object-fit: contain;
   vertical-align: middle;
 }
+/* The Size slider scales the name text too (1 at the default size of 40). */
+.bk-nav-name [data-edit-key] { font-size: calc(1em * var(--bk-brand-scale, 1)); line-height: 1.25; }
+/* On phones the default logo is a little smaller; a size chosen in the editor is shown exactly. */
 @media (max-width: 720px) {
-  .bk-nav-logo { height: calc(var(--bk-logo-h, 40px) * 0.75); max-width: min(calc(var(--bk-logo-h, 40px) * 3), 45vw); }
+  .bk-nav-logo { height: var(--bk-logo-h, 30px); max-width: min(calc(var(--bk-logo-h, 30px) * 3), 45vw); }
 }
 
 /* Photo beside a section's content (Photo layout: left or right). */

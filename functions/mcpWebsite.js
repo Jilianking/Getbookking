@@ -427,8 +427,8 @@ function planStyle(t, args) {
     }
     if (choice.family !== family) {
       const themeId = choice.id || classicThemeId(t.industry);
-      Object.assign(updates, { webThemeId: themeId, resolvedWebThemeId: themeId }, templateColorUpdates(choice.family));
-      lines.push("Template: " + templateName(family) + " → " + choice.name + " (starts on " + choice.name + "'s own colors)");
+      Object.assign(updates, { webThemeId: themeId, resolvedWebThemeId: themeId, webSectionLayouts: {} }, templateColorUpdates(choice.family));
+      lines.push("Template: " + templateName(family) + " → " + choice.name + " (starts on " + choice.name + "'s own colors and layouts)");
       family = choice.family;
     }
   }

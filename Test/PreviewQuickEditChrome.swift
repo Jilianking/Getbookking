@@ -12,6 +12,7 @@ import UniformTypeIdentifiers
 /// Builder tools that open a small panel above the Edit toolbar (the preview stays visible and updates live).
 enum PreviewBuilderTool: String {
     case logo
+    case sections
 }
 
 struct QuickEditInlineFocus: Equatable, Identifiable {
@@ -59,6 +60,7 @@ struct PreviewQuickEditChrome: View {
     @Binding var isChromeCollapsed: Bool
     /// Page section tapped in the preview; while set, the bar shows that section's tools.
     @Binding var selectedSection: PreviewSectionInfo?
+    @Binding var pageSections: PreviewSectionList?
     /// `/book` preview — Background well can show the booking canvas fill (`*.bookingPage`).
     var isBookingCanvasPreview: Bool = false
     /// Booking canvas key for the active theme (`blade.bookingPage` / `luxe.bookingPage`).
@@ -262,6 +264,21 @@ struct PreviewQuickEditChrome: View {
                 }
                 if activeBuilderTool == .logo, !isBackgroundPaintArmed, inlineFocus == nil {
                     logoToolPanel
+                }
+                if activeBuilderTool == .sections, !isBackgroundPaintArmed, inlineFocus == nil {
+                    PreviewSectionsPanel(
+                        viewModel: viewModel,
+                        bridge: bridge,
+                        list: pageSections,
+                        onOpened: { withAnimation(.easeInOut(duration: 0.18)) { activeBuilderTool = nil } }
+                    )
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(Color(.systemBackground))
+                            .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
+                    )
                 }
                 controlPill
             }
@@ -537,27 +554,25 @@ struct PreviewQuickEditChrome: View {
             .pickerStyle(.segmented)
             .disabled(!hasLogo)
 
-            if hasLogo, viewModel.webHeaderBrand != "name" {
-                HStack(spacing: 10) {
-                    Text("Size")
-                        .font(.subheadline)
-                    Slider(
-                        value: Binding(
-                            get: { Double(viewModel.webLogoHeightForSlider) },
-                            set: { next in
-                                viewModel.webLogoHeight = Int((next / 2).rounded() * 2)
-                                bridge.sendDesign("header-brand", viewModel.headerBrandPreviewPayload)
-                                viewModel.scheduleLogoToolSave()
-                            }
-                        ),
-                        in: 24...96
-                    )
-                    .accessibilityLabel("Logo size")
-                    Text("\(viewModel.webLogoHeightForSlider)")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .frame(width: 26, alignment: .trailing)
-                }
+            HStack(spacing: 10) {
+                Text("Size")
+                    .font(.subheadline)
+                Slider(
+                    value: Binding(
+                        get: { Double(viewModel.webLogoHeightForSlider) },
+                        set: { next in
+                            viewModel.webLogoHeight = Int((next / 2).rounded() * 2)
+                            bridge.sendDesign("header-brand", viewModel.headerBrandPreviewPayload)
+                            viewModel.scheduleLogoToolSave()
+                        }
+                    ),
+                    in: 24...64
+                )
+                .accessibilityLabel("Header size")
+                Text("\(viewModel.webLogoHeightForSlider)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .frame(width: 26, alignment: .trailing)
             }
 
             HStack(spacing: 10) {
@@ -749,6 +764,7 @@ struct PreviewQuickEditChrome: View {
                         compactTextColorWell
                         addTextButton
                         sidebarMenuButton
+                        builderToolButton(.sections, title: "Sections", systemImage: "list.bullet")
                         builderToolButton(.logo, title: "Logo", systemImage: "crown")
                     }
                     .padding(.horizontal, 2)

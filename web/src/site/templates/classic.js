@@ -422,7 +422,8 @@ function classicHomePage(tenant, services, opts) {
     { id: 'about', label: 'About', html: aboutHtml },
     { id: 'team', label: 'Team', html: teamHtml }
   ]);
-  return '<div class="tattoo-page classic-home classic-home-page">' +
+  var brandVars = brandSizeVars(tenant);
+  return '<div class="tattoo-page classic-home classic-home-page"' + (brandVars ? ' style="' + brandVars + '"' : '') + '>' +
     nav + heroHtml + sections + footerHtml + galleryLightboxShellHtml() + sidebar +
     '</div>';
 }

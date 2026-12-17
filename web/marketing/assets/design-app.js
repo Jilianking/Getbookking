@@ -1274,7 +1274,7 @@
       '<button type="button" role="radio" class="design-seg-opt" data-header-brand="name">Name</button>' +
       '<button type="button" role="radio" class="design-seg-opt" data-header-brand="logo">Logo</button>' +
       '<button type="button" role="radio" class="design-seg-opt" data-header-brand="both">Both</button></div></div>' +
-      '<div class="design-field"><label>Logo size</label><input type="range" class="design-range" min="24" max="96" step="2" value="40" data-logo-height aria-label="Logo size"></div>' +
+      '<div class="design-field"><label>Logo size</label><input type="range" class="design-range" min="24" max="64" step="2" value="40" data-logo-height aria-label="Logo size"></div>' +
       '<div class="design-field"><label>Browser tab icon</label><div class="design-seg" role="radiogroup">' +
       '<button type="button" role="radio" class="design-seg-opt" data-tab-icon="logo">Logo</button>' +
       '<button type="button" role="radio" class="design-seg-opt" data-tab-icon="letter">First letter</button></div>' +
@@ -1316,7 +1316,7 @@
       b.disabled = !t.logoUrl && b.getAttribute('data-header-brand') !== 'name';
     });
     document.querySelectorAll('[data-logo-height]').forEach(function (r) {
-      r.value = String(t.webLogoHeight || 40);
+      r.value = String(Math.min(t.webLogoHeight || 40, 64));
       r.disabled = !t.logoUrl || brand === 'name';
     });
     document.querySelectorAll('[data-tab-icon]').forEach(function (b) {
@@ -2353,7 +2353,8 @@
     try {
       // Same as the iPhone app: a new template starts on its own default colors.
       var colorFamily = family === 'charter' ? 'classic' : family;
-      var updates = Object.assign({ webThemeId: themeId, resolvedWebThemeId: themeId }, defaultColorUpdates(colorFamily));
+      // A new template also starts on its own layouts.
+      var updates = Object.assign({ webThemeId: themeId, resolvedWebThemeId: themeId, webSectionLayouts: {} }, defaultColorUpdates(colorFamily));
       await db.collection('tenants').doc(state.tenantId).update(updates);
       Object.assign(state.tenant, updates);
       fillBrandKit();

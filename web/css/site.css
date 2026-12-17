@@ -3215,16 +3215,21 @@
 #root { overflow-x: clip; }
 
 /* ── Phones: long text never runs off the screen ──
- * Header names that don't fit shorten with "…" (Classic and Blade have menu buttons beside them);
+ * Header names shrink to fit the bar (styles.js), and these shorten with "…";
  * everything else wraps, and a word that is still too wide for its space breaks. */
-.tattoo-nav .tattoo-brand,
+.tattoo-nav .tattoo-brand {
+  min-width: 0;
+  max-width: 100%;
+  flex-shrink: 1;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
 .blade-page .blade-topnav .blade-nav-logo {
   min-width: 0;
   max-width: 100%;
   flex-shrink: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 @media (max-width: 480px) {
   .classic-home .tattoo-nav .tattoo-brand { font-size: 15px; }
@@ -3235,8 +3240,8 @@
   .classic-stats { flex-wrap: wrap; }
   .classic-stat { min-width: 0; }
   /* Big headlines shrink to fit first (fitHeadlines); only then, as a last resort, a word breaks (.bk-fit-break). */
-  #root :is(.classic-hero-name, .luxe-hero-text h1, .blade-hero-title, .stonecut-title),
-  #root :is(.classic-hero-name, .luxe-hero-text h1, .blade-hero-title, .stonecut-title) * { overflow-wrap: normal; }
+  #root :is(.classic-hero-name, .luxe-hero-text h1, .blade-hero-title, .stonecut-title, .stonecut-logo-stack .bk-nav-name),
+  #root :is(.classic-hero-name, .luxe-hero-text h1, .blade-hero-title, .stonecut-title, .stonecut-logo-stack .bk-nav-name) * { overflow-wrap: normal; }
   #root .bk-fit-break, #root .bk-fit-break * { overflow-wrap: anywhere; }
 }
 
@@ -3289,7 +3294,130 @@
   .classic-home-page:has(.tattoo-nav .bk-nav-brand) .classic-hero { padding-top: 0 !important; position: relative; z-index: 11; overflow: visible !important; }
   .classic-home-page:has(.tattoo-nav .bk-nav-brand) .classic-hero-nav-actions { top: -53px !important; }
 }
-/* Logo and name together: a long name shortens with "…". */
+/* Classic header: the bar never gets taller. Logo and name are capped to fit it (68px on phones, 84px beyond),
+ * and fitClassicHeaderName (styles.js) shrinks a long name to fit, down to 12px. */
+.classic-home-page .tattoo-nav { --bk-brand-max: 48px; }
+.classic-home-page .tattoo-nav .bk-nav-logo { height: min(var(--bk-logo-h, 30px), 48px); max-height: 48px; }
+.classic-home-page .tattoo-nav .bk-nav-brand:not([data-mode="logo"]) .bk-nav-name {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.classic-home-page .tattoo-nav .bk-nav-name.bk-measure { display: block !important; overflow: visible !important; }
+@media (min-width: 769px) {
+  .classic-home-page .tattoo-nav:has(.bk-nav-brand) { height: 84px; padding-top: 0; padding-bottom: 0; }
+  .classic-home-page .tattoo-nav { --bk-brand-max: 56px; }
+  .classic-home-page .tattoo-nav .bk-nav-logo { height: min(var(--bk-logo-h, 40px), 64px); max-height: 64px; }
+  .classic-home-page .tattoo-nav .bk-nav-brand:not([data-mode="logo"]) .bk-nav-name {
+    display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+  }
+}
+/* Classic header layouts on phones (Centered, Name and Book), inside the same 68px bar.
+ * The cart and menu are lifted into the right of the bar, so both layouts leave room for them. */
+@media (max-width: 768px) {
+  html[data-bk-layout-header="center"] .classic-home-page:has(.tattoo-nav .bk-nav-brand) .tattoo-nav {
+    justify-content: center !important;
+    padding-left: 112px !important;
+    padding-right: 112px !important;
+  }
+  html[data-bk-layout-header="center"] .classic-home-page:has(.tattoo-nav .bk-nav-brand) .tattoo-nav .tattoo-brand {
+    max-width: 100% !important;
+    text-align: center !important;
+  }
+  html[data-bk-layout-header="center"] .classic-home-page:has(.tattoo-nav .bk-nav-brand) .tattoo-nav .bk-nav-brand {
+    justify-content: center;
+  }
+  html[data-bk-layout-header="book"] .classic-home-page:has(.tattoo-nav .bk-nav-brand) .tattoo-nav {
+    padding-right: 112px !important;
+  }
+  html[data-bk-layout-header="book"] .classic-home-page:has(.tattoo-nav .bk-nav-brand) .tattoo-nav .tattoo-brand {
+    max-width: none !important;
+    flex: 1 1 auto;
+  }
+  html[data-bk-layout-header="book"] .classic-home-page:has(.tattoo-nav .bk-nav-brand) .tattoo-nav .tattoo-nav-trailing {
+    display: flex !important;
+    margin-left: 8px;
+    flex-shrink: 0;
+  }
+  html[data-bk-layout-header="book"] .classic-home-page:has(.tattoo-nav .bk-nav-brand) .tattoo-nav .tattoo-nav-links {
+    display: flex !important;
+  }
+  html[data-bk-layout-header="book"] .classic-home-page:has(.tattoo-nav .bk-nav-brand) .tattoo-nav .classic-nav-book {
+    padding: 7px 12px;
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
+}
+/* The other templates: the brand stays inside the room their bar has (--bk-brand-max), at any size. */
+.luxe-nav { --bk-brand-max: 39px; }
+.blade-topnav { --bk-brand-max: 38px; }
+.s12-topnav { --bk-brand-max: 33px; }
+.charter-nav { --bk-brand-max: 39px; }
+:is(.luxe-nav, .blade-topnav, .s12-topnav, .charter-nav) .bk-nav-logo {
+  height: min(var(--bk-logo-h, 30px), var(--bk-brand-max));
+  max-height: var(--bk-brand-max);
+}
+:is(.luxe-nav, .blade-topnav, .s12-topnav, .charter-nav) .bk-nav-brand[data-has-logo]:not([data-mode="name"]) {
+  display: flex !important; align-items: center; vertical-align: top; line-height: 1; max-width: 100%;
+}
+:is(.luxe-nav, .blade-topnav, .s12-topnav, .charter-nav) .bk-nav-brand[data-has-logo]:not([data-mode="name"]) .bk-nav-logo { display: block; }
+:is(.luxe-nav, .blade-topnav, .s12-topnav, .charter-nav) .bk-nav-brand:not([data-mode="logo"]) .bk-nav-name {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+:is(.luxe-nav, .blade-topnav, .s12-topnav, .charter-nav) .bk-nav-name { line-height: 0; }
+:is(.luxe-nav, .blade-topnav, .s12-topnav, .charter-nav) .bk-nav-name [data-edit-key] { line-height: 1.25; }
+:is(.luxe-nav, .blade-topnav, .s12-topnav, .charter-nav) .bk-nav-name.bk-measure { display: block !important; overflow: visible !important; }
+@media (min-width: 769px) {
+  :is(.luxe-nav, .blade-topnav, .s12-topnav, .charter-nav) .bk-nav-brand:not([data-mode="logo"]) .bk-nav-name {
+    display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+  }
+}
+/* Header layouts on phones (Centered, Name and Book) for Luxe, Blade, Studio 12 and Charter, inside each bar's own height.
+ * Name and links is each template's own phone header. */
+@media (max-width: 768px) {
+  /* Luxe: cart and menu stay on the right (104px). */
+  html[data-bk-layout-header="center"] .luxe-nav {
+    justify-content: center !important; gap: 0 !important; padding-left: 124px !important;
+  }
+  html[data-bk-layout-header="center"] .luxe-nav .luxe-nav-brand {
+    flex: 1 1 auto; text-align: center !important; margin: 0 !important; max-width: 100%;
+  }
+  html[data-bk-layout-header="center"] .luxe-nav .bk-nav-brand { justify-content: center; }
+  html[data-bk-layout-header="book"] .luxe-nav .luxe-nav-links { display: flex !important; }
+  html[data-bk-layout-header="book"] .luxe-nav .luxe-nav-brand { flex: 1 1 auto; min-width: 0; }
+  html[data-bk-layout-header="book"] .luxe-nav .luxe-nav-book { padding: 7px 12px; font-size: 11px; white-space: nowrap; }
+
+  /* Charter: cart on the left, menu on the right. */
+  html[data-bk-layout-header="center"] .charter-nav .charter-brand {
+    flex: 1 1 auto; text-align: center !important; margin: 0 !important; max-width: 100%;
+  }
+  html[data-bk-layout-header="center"] .charter-nav { justify-content: center !important; text-align: center; }
+  html[data-bk-layout-header="center"] .charter-nav .bk-nav-brand { justify-content: center; }
+  html[data-bk-layout-header="book"] .charter-nav .charter-btn {
+    display: inline-flex !important; padding: 7px 12px; font-size: 11px; white-space: nowrap; flex-shrink: 0;
+  }
+  html[data-bk-layout-header="book"] .charter-nav .charter-brand { flex: 1 1 auto; min-width: 0; order: 0; }
+  html[data-bk-layout-header="book"] .charter-nav .charter-btn { order: 1 !important; margin-left: auto; }
+  html[data-bk-layout-header="book"] .charter-nav .charter-nav-menu { order: 2; }
+
+  /* Blade: its phone header already has Book now, so Centered drops it and centers the name between the cart and menu. */
+  html[data-bk-layout-header="center"] .blade-topnav {
+    justify-content: center !important; gap: 0 !important; padding-left: 122px !important;
+  }
+  html[data-bk-layout-header="center"] .blade-topnav .blade-nav-logo {
+    flex: 1 1 auto; text-align: center !important; margin: 0 !important; max-width: 100%;
+  }
+  html[data-bk-layout-header="center"] .blade-topnav .blade-nav-book { display: none !important; }
+  html[data-bk-layout-header="book"] .blade-topnav .blade-nav-links { display: none !important; }
+
+  /* Studio 12: menu on the left, name in the middle; Name and Book adds Book on the right. */
+  html[data-bk-layout-header="book"] .s12-topnav .s12-nav-book {
+    display: inline-flex !important; padding: 7px 12px; font-size: 11px; white-space: nowrap;
+  }
+  html[data-bk-layout-header="book"] .s12-topnav .s12-nav-trailing { display: flex !important; justify-content: flex-end; }
+}
+/* Logo and name together: a long name wraps beside the logo. */
 .bk-nav-brand[data-has-logo][data-mode="both"] { max-width: 100%; min-width: 0; }
 .bk-nav-brand[data-has-logo][data-mode="both"] .bk-nav-logo { flex-shrink: 0; }
-.bk-nav-brand[data-has-logo][data-mode="both"] .bk-nav-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bk-nav-brand[data-has-logo][data-mode="both"] .bk-nav-name { min-width: 0; overflow-wrap: anywhere; }
+/* Stonecut: the name in the header lockup is a block, so it can be fitted like a headline. */
+.stonecut-nav .stonecut-logo-stack .bk-nav-name { display: block; }

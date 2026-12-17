@@ -777,9 +777,11 @@ function applyWebTextStyles(tenant) {
  * to no smaller than the target's minimum; if a word is still too wide at that size, it breaks onto the next
  * line (a header name shows "…" instead). */
 // [what to fit, smallest size in px]. Header names (Classic, Blade) can go smaller than headlines before they get "…".
+// Header names are fitted separately (fitClassicHeaderName): the size chosen in the editor is kept up to what the bar holds.
 var FIT_TARGETS = [
   ['.classic-hero-name, .luxe-hero-text h1, .blade-hero-title, .stonecut-title', 18],
-  ['.tattoo-nav .tattoo-brand, .blade-topnav .blade-nav-logo', 14]
+  // Stonecut's phone header is its big name lockup, so the name shrinks to fit the width like a headline.
+  ['.stonecut-nav .stonecut-logo-stack .bk-nav-name', 18]
 ];
 var fitQueued = false;
 var fitBound = false;
@@ -826,6 +828,45 @@ function fitsWidth(el) {
 
 function fitHeadlines() {
   FIT_TARGETS.forEach(function(t) { fitTarget(t[0], t[1]); });
+  fitClassicHeaderName();
+}
+
+/**
+ * Header names and logos stay inside the bar's own height, whatever size is chosen. Each template's CSS says how
+ * much room the brand has (--bk-brand-max, in px); the name is capped at 26px on phones (36px beyond) and shrinks
+ * until it fits, down to 12px. The Size slider and the Text size stepper can ask for more; the header stops at what fits.
+ */
+function fitClassicHeaderName() {
+  var phone = !!(window.matchMedia && window.matchMedia('(max-width: 768px)').matches);
+  [].forEach.call(document.querySelectorAll('[data-bk-nav-brand] .bk-nav-name'), function(box) {
+    if (fitWatcher && !box.bkFitWatched) {
+      box.bkFitWatched = true;
+      fitWatcher.observe(box);
+    }
+    box.style.zoom = '';
+    var maxH = parseFloat(getComputedStyle(box).getPropertyValue('--bk-brand-max'));
+    var brand = box.closest('.bk-nav-brand');
+    var inner = box.querySelector('[data-edit-key]') || box;
+    var size = parseFloat(getComputedStyle(inner).fontSize) || 0;
+    if (!maxH || !size || (brand && brand.getAttribute('data-mode') === 'logo') || !box.getClientRects().length) return;
+    box.classList.add('bk-measure');
+    var cap = phone ? 26 : 36;
+    var floor = Math.min(1, 12 / size);
+    var z = Math.max(Math.min(1, cap / size), floor);
+    box.style.zoom = String(z);
+    while (box.getBoundingClientRect().height > maxH + 0.5 && z > floor + 0.001) {
+      z = Math.max(z - 0.04, floor);
+      box.style.zoom = String(z);
+    }
+    box.classList.remove('bk-measure');
+    // Check it again as drawn (clamping can differ from the measuring pass) and keep shrinking if it still doesn't fit.
+    box.style.zoom = String(z);
+    while (box.getBoundingClientRect().height > maxH + 0.5 && z > floor + 0.001) {
+      z = Math.max(z - 0.04, floor);
+      box.style.zoom = String(z);
+    }
+    box.style.zoom = z < 1 ? String(z) : '';
+  });
 }
 
 function fitTarget(selector, minPx) {

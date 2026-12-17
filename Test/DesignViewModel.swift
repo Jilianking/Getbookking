@@ -130,7 +130,7 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
     @Published var logoUrl: String = ""
     /// Website header shows the shop name, the logo, or both (`webHeaderBrand`: name / logo / both). Same as the web editor.
     @Published var webHeaderBrand: String = "name"
-    /// Logo height in the website header, 24–96 px (`webLogoHeight`; 0 = template default).
+    /// Logo height in the website header, 24–64 px (bigger saved sizes show as 64) (`webLogoHeight`; 0 = template default).
     @Published var webLogoHeight: Int = 0
     /// Browser tab icon: the logo or the shop's first letter (`webTabIcon`: logo / letter).
     @Published var webTabIcon: String = "logo"
@@ -2037,7 +2037,7 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
     }
 
     /// Effective slider value: the saved height, or 40 (the web editor's default) when unset.
-    var webLogoHeightForSlider: Int { (24...96).contains(webLogoHeight) ? webLogoHeight : 40 }
+    var webLogoHeightForSlider: Int { webLogoHeight >= 24 ? min(webLogoHeight, 64) : 40 }
 
     private var logoToolSaveTask: Task<Void, Never>?
 
@@ -3269,6 +3269,8 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
         updates["webButtonColors"] = [String: String]()
         updates["webSurfaceColors"] = [String: String]()
         updates["webTextFontSizes"] = [String: String]()
+        // A new template starts on its own layouts too (header, hero, gallery... and alignment).
+        updates["webSectionLayouts"] = [String: String]()
         updates["sidebarBackgroundColor"] = defaultPalette.tokens.primaryColor
         updates["sidebarTextColor"] = ""
         updates["sidebarCloseIconColor"] = ""
@@ -3284,6 +3286,7 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
                 webSurfaceColors = [:]
                 webTextColors = [:]
                 webTextFontSizes = [:]
+                webSectionLayouts = [:]
                 holdPreviewColorPatchOnReload = true
                 invalidateWebPreview()
                 saveSuccess = true

@@ -3415,6 +3415,11 @@
   }
   html[data-bk-layout-header="book"] .s12-topnav .s12-nav-trailing { display: flex !important; justify-content: flex-end; }
 }
+/* Blade's header is fixed to the top. Centered stacks the name above the links (two rows), so the page makes room
+ * for the taller bar and the top of the hero isn't covered. */
+@media (min-width: 769px) {
+  html[data-bk-layout-header="center"] .blade-page { --bh-nav-height: 130px; }
+}
 /* Logo and name together: a long name wraps beside the logo. */
 .bk-nav-brand[data-has-logo][data-mode="both"] { max-width: 100%; min-width: 0; }
 .bk-nav-brand[data-has-logo][data-mode="both"] .bk-nav-logo { flex-shrink: 0; }

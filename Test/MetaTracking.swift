@@ -39,6 +39,13 @@ enum MetaTracking {
         _ = await ATTrackingManager.requestTrackingAuthorization()
     }
 
+    /// A step of the in-app sign-up funnel (welcome viewed, Get started tapped, plans viewed, trial
+    /// or pay-now tapped), so Events Manager shows where people leave before starting a trial.
+    static func logSignupStep(_ name: String) {
+        guard isConfigured else { return }
+        AppEvents.shared.logEvent(AppEvents.Name(name))
+    }
+
     /// A new business finished sign-up in the app.
     static func logCompleteRegistration(plan: String) {
         guard isConfigured else { return }

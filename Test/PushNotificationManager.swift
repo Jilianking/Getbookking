@@ -57,9 +57,18 @@ final class PushNotificationManager: NSObject {
             object: nil
         )
 
+        // Someone who already answered Apple's prompt is registered at every launch. A new visitor
+        // isn't asked here; `askForNotifications()` does that once they're signed in.
         Task {
+            let settings = await UNUserNotificationCenter.current().notificationSettings()
+            guard settings.authorizationStatus != .notDetermined else { return }
             await requestAuthorizationAndRegister(application: application)
         }
+    }
+
+    /// Call when the signed-in app appears: shows Apple's notification prompt the first time.
+    func askForNotifications() async {
+        await requestAuthorizationAndRegister(application: .shared)
     }
 
     private func requestAuthorizationAndRegister(application: UIApplication) async {

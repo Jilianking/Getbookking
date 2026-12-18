@@ -61,6 +61,8 @@ struct PreviewQuickEditChrome: View {
     /// Page section tapped in the preview; while set, the bar shows that section's tools.
     @Binding var selectedSection: PreviewSectionInfo?
     @Binding var pageSections: PreviewSectionList?
+    /// Changes when help opens: close the panels above the toolbar.
+    var closePanelsRequest = 0
     /// `/book` preview — Background well can show the booking canvas fill (`*.bookingPage`).
     var isBookingCanvasPreview: Bool = false
     /// Booking canvas key for the active theme (`blade.bookingPage` / `luxe.bookingPage`).
@@ -164,6 +166,10 @@ struct PreviewQuickEditChrome: View {
                     finishColorSheetDismiss()
                 }
             )
+        }
+        .onChange(of: closePanelsRequest) { _, _ in
+            activeBuilderTool = nil
+            isSidebarMenuExpanded = false
         }
         .onChange(of: selectedSurfacePaint) { _, request in
             guard let request else { return }
@@ -351,7 +357,7 @@ struct PreviewQuickEditChrome: View {
             VStack(spacing: 4) {
                 Image(systemName: "line.3.horizontal")
                     .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 40, height: 40)
+                    .frame(width: 34, height: 34)
                     .background(isSidebarMenuExpanded ? Color.accentColor.opacity(0.15) : Color(.systemGray6))
                     .clipShape(Circle())
                     .overlay {
@@ -360,13 +366,16 @@ struct PreviewQuickEditChrome: View {
                                 .strokeBorder(Color.accentColor, lineWidth: 2)
                         }
                     }
-                Text("Sidebar")
+                Text("Menu")
                     .font(.caption2.weight(.medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .foregroundStyle(isSidebarMenuExpanded ? Color.accentColor : Color.secondary)
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(isSidebarMenuExpanded ? "Hide sidebar color tools" : "Sidebar color tools")
+        .builderHelpSpot(.menu)
+        .accessibilityLabel(isSidebarMenuExpanded ? "Hide menu color tools" : "Menu color tools")
         .accessibilityAddTraits(isSidebarMenuExpanded ? .isSelected : [])
         .opacity(isBackgroundPaintArmed ? 0.45 : 1)
     }
@@ -383,13 +392,14 @@ struct PreviewQuickEditChrome: View {
                 .clipShape(Circle())
         }
         .buttonStyle(.plain)
+        .builderHelpSpot(.collapse)
         .accessibilityLabel("Hide edit tools")
     }
 
     private func collapsedFloatingFAB(in containerSize: CGSize) -> some View {
         let position = resolvedFabPosition(in: containerSize)
         return HStack(spacing: 8) {
-            undoRedoButtons
+            undoRedoButtons(size: 40)
             collapsedFabButton
         }
         .position(position)
@@ -425,15 +435,18 @@ struct PreviewQuickEditChrome: View {
             VStack(spacing: 4) {
                 Image(systemName: "text.badge.plus")
                     .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 40, height: 40)
+                    .frame(width: 34, height: 34)
                     .background(Color(.systemGray6))
                     .clipShape(Circle())
-                Text("Text")
+                Text("Add")
                     .font(.caption2.weight(.medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .foregroundStyle(.secondary)
             }
         }
         .buttonStyle(.plain)
+        .builderHelpSpot(.addText)
         .accessibilityLabel("Show empty text slots")
         .opacity(isBackgroundPaintArmed ? 0.45 : 1)
     }
@@ -457,7 +470,7 @@ struct PreviewQuickEditChrome: View {
             VStack(spacing: 4) {
                 Image(systemName: systemImage)
                     .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 40, height: 40)
+                    .frame(width: 34, height: 34)
                     .background(isOn ? Color.accentColor.opacity(0.15) : Color(.systemGray6))
                     .clipShape(Circle())
                     .overlay {
@@ -465,10 +478,13 @@ struct PreviewQuickEditChrome: View {
                     }
                 Text(title)
                     .font(.caption2.weight(.medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .foregroundStyle(isOn ? Color.accentColor : Color.secondary)
             }
         }
         .buttonStyle(.plain)
+        .builderHelpSpot(tool == .logo ? .logo : .sections)
         .accessibilityLabel(isOn ? "Hide \(title.lowercased()) tools" : "\(title) tools")
         .accessibilityAddTraits(isOn ? .isSelected : [])
         .opacity(isBackgroundPaintArmed ? 0.45 : 1)
@@ -683,13 +699,16 @@ struct PreviewQuickEditChrome: View {
             }
         } label: {
             VStack(spacing: 4) {
-                PreviewColorWellCircle(hex: swatchColorHex, diameter: 40)
+                PreviewColorWellCircle(hex: swatchColorHex, diameter: 34)
                 Text(PreviewQuickEditColorTarget.text.label)
                     .font(.caption2.weight(.medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .foregroundStyle(.secondary)
             }
         }
         .buttonStyle(.plain)
+        .builderHelpSpot(.textColor)
         .accessibilityLabel("Edit text color")
         .opacity(isBackgroundPaintArmed ? 0.45 : 1)
     }
@@ -699,19 +718,22 @@ struct PreviewQuickEditChrome: View {
             setBackgroundPaintArmed(!isBackgroundPaintArmed)
         } label: {
             VStack(spacing: 4) {
-                PreviewColorWellCircle(hex: backgroundWellHex, diameter: 40)
+                PreviewColorWellCircle(hex: backgroundWellHex, diameter: 34)
                     .overlay {
                         if isBackgroundPaintArmed {
                             Circle()
                                 .strokeBorder(Color.accentColor, lineWidth: 2.5)
                         }
                     }
-                Text("Background")
+                Text("Fill")
                     .font(.caption2.weight(.medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .foregroundStyle(isBackgroundPaintArmed ? Color.accentColor : Color.secondary)
             }
         }
         .buttonStyle(.plain)
+        .builderHelpSpot(.fill)
         .accessibilityLabel(isBackgroundPaintArmed ? "Background paint on, tap to turn off" : "Paint background colors")
         .accessibilityAddTraits(isBackgroundPaintArmed ? .isSelected : [])
     }
@@ -749,7 +771,7 @@ struct PreviewQuickEditChrome: View {
     }
 
     private var controlPill: some View {
-        HStack(alignment: .center, spacing: 10) {
+        HStack(alignment: .center, spacing: 6) {
             if !isBackgroundPaintArmed, let focus = inlineFocus {
                 // Editing text: color + add text, then font size, so undo still fits.
                 compactTextColorWell
@@ -757,24 +779,22 @@ struct PreviewQuickEditChrome: View {
                 activeFieldEditor(focus: focus)
                     .frame(maxWidth: .infinity)
             } else {
-                // Swipe for the builder tools after the color tools; undo / redo stay pinned on the right.
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .center, spacing: 10) {
-                        compactBackgroundPaintWell
-                        compactTextColorWell
-                        addTextButton
-                        sidebarMenuButton
-                        builderToolButton(.sections, title: "Sections", systemImage: "list.bullet")
-                        builderToolButton(.logo, title: "Logo", systemImage: "crown")
-                    }
-                    .padding(.horizontal, 2)
+                // All six tools share the width; undo / redo stay on the right.
+                HStack(alignment: .top, spacing: 0) {
+                    compactBackgroundPaintWell.frame(maxWidth: .infinity)
+                    compactTextColorWell.frame(maxWidth: .infinity)
+                    addTextButton.frame(maxWidth: .infinity)
+                    sidebarMenuButton.frame(maxWidth: .infinity)
+                    builderToolButton(.sections, title: "Sections", systemImage: "list.bullet")
+                        .frame(maxWidth: .infinity)
+                    builderToolButton(.logo, title: "Logo", systemImage: "crown")
+                        .frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: .infinity)
             }
 
-            undoRedoButtons
+            undoRedoButtons(size: 32)
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 6)
         .padding(.vertical, inlineFocus == nil || isBackgroundPaintArmed ? 8 : 10)
         .background(
             RoundedRectangle(cornerRadius: 20, style: .continuous)
@@ -790,15 +810,15 @@ struct PreviewQuickEditChrome: View {
         }
     }
 
-    private var undoRedoButtons: some View {
-        HStack(spacing: 6) {
+    private func undoRedoButtons(size: CGFloat) -> some View {
+        HStack(spacing: size < 40 ? 4 : 6) {
             Button {
                 Task { await performHistory(.undo) }
             } label: {
                 Image(systemName: "arrow.uturn.backward")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(history.canUndo ? Color.primary : Color.secondary.opacity(0.35))
-                    .frame(width: 40, height: 40)
+                    .frame(width: size, height: size)
                     .background(Color(.systemGray6))
                     .clipShape(Circle())
             }
@@ -812,7 +832,7 @@ struct PreviewQuickEditChrome: View {
                 Image(systemName: "arrow.uturn.forward")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(history.canRedo ? Color.primary : Color.secondary.opacity(0.35))
-                    .frame(width: 40, height: 40)
+                    .frame(width: size, height: size)
                     .background(Color(.systemGray6))
                     .clipShape(Circle())
             }

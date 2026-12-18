@@ -36,6 +36,10 @@ struct DesignView: View {
     /// Page section tapped in the Edit preview (section tools in the toolbar).
     @State private var selectedPreviewSection: PreviewSectionInfo?
     @State private var pageSectionList: PreviewSectionList?
+    /// The View button: draw the preview as a phone, or as a laptop-width page shrunk to fit.
+    @State private var previewViewport: PreviewViewport = .phone
+    /// Compact height means the phone is turned sideways.
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var quickEditSheet: QuickEditSheetPayload?
     @State private var quickEditHeroImageSheet = false
     @State private var quickEditFeaturedSlot: QuickEditFeaturedSlotPayload?
@@ -50,8 +54,12 @@ struct DesignView: View {
     @State private var showGalleryPickerLoadError = false
     @State private var isColorPickerPresented = false
     @State private var isTemplatePickerPresented = false
-    @State private var showDesignHelpSheet = false
-    @AppStorage(DesignWebsiteHelpStore.seenKey) private var hasSeenDesignHelpSheet = false
+    /// Help labels drawn over the builder; nil when closed.
+    @State private var helpStep: BuilderHelpStep?
+    @AppStorage(DesignWebsiteHelpStore.overviewSeenKey) private var hasSeenHelpOverview = false
+    @AppStorage(DesignWebsiteHelpStore.toolsSeenKey) private var hasSeenHelpTools = false
+    /// Bumped when "?" is tapped so open toolbar panels close and don't sit under the labels.
+    @State private var closeToolPanelsRequest = 0
     var drawerState: DrawerState
     let sectionTitle: String
 
@@ -96,17 +104,20 @@ struct DesignView: View {
                 }
                 if !isShowingManage {
                     ToolbarItem(placement: .principal) {
-                        HStack(spacing: 12) {
+                        HStack(spacing: 8) {
                             if viewModel.hasTenant, !authViewModel.isDemoMode {
-                                Text("Edit")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(
-                                        isQuickEditEnabled ? AppDesign.textSecondary : AppDesign.textPrimary
-                                    )
-                                Toggle("", isOn: $isQuickEditEnabled)
-                                    .labelsHidden()
-                                    .toggleStyle(AppTwoToneSwitchToggleStyle())
-                                    .accessibilityLabel("Edit")
+                                HStack(spacing: 8) {
+                                    Text("Edit")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(
+                                            isQuickEditEnabled ? AppDesign.textSecondary : AppDesign.textPrimary
+                                        )
+                                    Toggle("", isOn: $isQuickEditEnabled)
+                                        .labelsHidden()
+                                        .toggleStyle(AppTwoToneSwitchToggleStyle())
+                                        .accessibilityLabel("Edit")
+                                }
+                                .builderHelpSpot(.editSwitch)
                             }
                             Button("Manage") {
                                 isQuickEditEnabled = false
@@ -115,10 +126,28 @@ struct DesignView: View {
                             }
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(AppDesign.textPrimary)
+                            .builderHelpSpot(.manage)
                             .appTourAnchor(
                                 .designWebsite,
                                 isActive: appTour.isStepActive(.designWebsite)
                             )
+                            if viewModel.hasTenant {
+                                Menu {
+                                    Picker("View", selection: $previewViewport) {
+                                        Label("Phone", systemImage: "iphone").tag(PreviewViewport.phone)
+                                        Label("Desktop", systemImage: "desktopcomputer").tag(PreviewViewport.desktop)
+                                    }
+                                } label: {
+                                    Text("View")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(AppDesign.textPrimary)
+                                        .fixedSize()
+                                        .builderHelpSpot(.view)
+                                }
+                                .accessibilityValue(previewViewport == .desktop ? "Desktop" : "Phone")
+                                // Sets the preview controls apart from the Edit / Manage switch.
+                                .padding(.leading, 12)
+                            }
                             if viewModel.hasTenant, URL(string: viewModel.safariSiteUrl) != nil {
                                 Button(action: openInSafari) {
                                     Image(systemName: "safari")
@@ -128,15 +157,16 @@ struct DesignView: View {
                             }
                         }
                     }
-                    if authViewModel.teamAccess.isOwner || authViewModel.isDemoMode {
+                    // Sideways there isn't room for the help labels.
+                    if authViewModel.teamAccess.isOwner || authViewModel.isDemoMode,
+                       verticalSizeClass != .compact {
                         ToolbarItem(placement: .navigationBarTrailing) {
-                            Button {
-                                showDesignHelpSheet = true
-                            } label: {
+                            Button(action: openHelp) {
                                 Image(systemName: "questionmark.circle")
                                     .foregroundStyle(AppDesign.textPrimary)
+                                    .builderHelpSpot(.help)
                             }
-                            .accessibilityLabel("Edit your site")
+                            .accessibilityLabel("Help")
                         }
                     }
                 }
@@ -148,6 +178,15 @@ struct DesignView: View {
                 if !showingManage {
                     presentDesignHelpIfNeeded()
                 }
+            }
+            .onChange(of: viewModel.hasTenant) { _, _ in
+                presentDesignHelpIfNeeded()
+            }
+            .onChange(of: isQuickEditEnabled) { _, _ in
+                presentDesignHelpIfNeeded()
+            }
+            .onChange(of: verticalSizeClass) { _, _ in
+                helpStep = nil
             }
             .task {
                 await viewModel.loadData(
@@ -190,13 +229,6 @@ struct DesignView: View {
                         sessionStore: sessionStore
                     )
                     viewModel.invalidateWebPreview()
-                }
-            }
-            .sheet(isPresented: $showDesignHelpSheet, onDismiss: {
-                hasSeenDesignHelpSheet = true
-            }) {
-                DesignWebsiteHelpSheet {
-                    showDesignHelpSheet = false
                 }
             }
             .sheet(item: $quickEditSheet) { payload in
@@ -413,6 +445,13 @@ struct DesignView: View {
             }
         }
         .navigationViewStyle(.stack)
+        // Over the whole screen, navigation bar included, so labels can point at its buttons.
+        .overlay {
+            if let step = helpStep {
+                DesignWebsiteHelpOverlay(step: step, onClose: closeHelp)
+                    .transition(.opacity)
+            }
+        }
     }
 
     private struct QuickEditSheetPayload: Identifiable {
@@ -799,7 +838,9 @@ struct DesignView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color(.secondarySystemGroupedBackground))
             }
-            if viewModel.hasTenant, !authViewModel.isDemoMode {
+            // Sideways in Desktop view, the screen is short: the template and color row makes way for the page.
+            if viewModel.hasTenant, !authViewModel.isDemoMode,
+               !(previewViewport == .desktop && verticalSizeClass == .compact) {
                 DesignThemePickerBar(
                     viewModel: viewModel,
                     paletteName: activePaletteDisplayName,
@@ -810,8 +851,12 @@ struct DesignView: View {
                     isColorPickerPresented: $isColorPickerPresented,
                     isTemplatePickerPresented: $isTemplatePickerPresented
                 )
+                .builderHelpSpot(.themeBar)
             }
             ZStack(alignment: .bottom) {
+            // The same web view in both modes (so switching doesn't reload it): Desktop only changes its size and scale.
+            GeometryReader { geo in
+            let scale = previewViewport == .desktop ? min(1, geo.size.width / PreviewViewport.desktopWidth) : 1
             WebViewPreview(
             url: sitePreviewURL,
             height: nil,
@@ -977,7 +1022,13 @@ struct DesignView: View {
                 }
             }
         )
+            .frame(width: geo.size.width / scale, height: geo.size.height / scale)
+            .scaleEffect(scale, anchor: .topLeading)
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            .clipped()
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .builderHelpSpot(.preview)
 
                 if isQuickEditEnabled && viewModel.hasTenant && !authViewModel.isDemoMode {
                     PreviewQuickEditChrome(
@@ -992,6 +1043,7 @@ struct DesignView: View {
                         isChromeCollapsed: $isQuickEditChromeCollapsed,
                         selectedSection: $selectedPreviewSection,
                         pageSections: $pageSectionList,
+                        closePanelsRequest: closeToolPanelsRequest,
                         isBookingCanvasPreview: selectedTab == .book
                             && (activeTemplateFamily == .blade
                                 || activeTemplateFamily == .luxe
@@ -2128,9 +2180,42 @@ struct DesignView: View {
         InAppSafari.openSync(url, context: .general)
     }
 
+    private var helpStepForCurrentMode: BuilderHelpStep {
+        isQuickEditEnabled ? .tools : .overview
+    }
+
+    /// First open, and first time Edit is turned on: show that screen's labels once.
     private func presentDesignHelpIfNeeded() {
-        guard canShowDesignHelp, !hasSeenDesignHelpSheet, !showDesignHelpSheet else { return }
-        showDesignHelpSheet = true
+        Task { @MainActor in
+            // Let the buttons settle into place before reading where they are.
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            guard canShowDesignHelp, helpStep == nil, verticalSizeClass != .compact,
+                  viewModel.hasTenant || authViewModel.isDemoMode,
+                  !appTour.isActive else { return }
+            let step = helpStepForCurrentMode
+            guard !(step == .overview ? hasSeenHelpOverview : hasSeenHelpTools) else { return }
+            withAnimation(.easeInOut(duration: 0.2)) { helpStep = step }
+        }
+    }
+
+    private func openHelp() {
+        if isQuickEditEnabled {
+            // The labels need the toolbar on screen.
+            isQuickEditChromeCollapsed = false
+            closeToolPanelsRequest += 1
+            selectedPreviewSection = nil
+            quickEditBridge.sendDesign("native-clear-section", [:])
+        }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            withAnimation(.easeInOut(duration: 0.2)) { helpStep = helpStepForCurrentMode }
+        }
+    }
+
+    private func closeHelp() {
+        if helpStep == .overview { hasSeenHelpOverview = true }
+        if helpStep == .tools { hasSeenHelpTools = true }
+        withAnimation(.easeInOut(duration: 0.2)) { helpStep = nil }
     }
 
 }
@@ -5148,4 +5233,12 @@ struct IconFieldRow: View {
         .background(Color(.secondarySystemGroupedBackground))
         .cornerRadius(10)
     }
+}
+
+/// How wide the builder preview lays the page out.
+enum PreviewViewport {
+    case phone, desktop
+
+    /// A typical laptop browser width, so Desktop shows the layouts a laptop visitor sees.
+    static let desktopWidth: CGFloat = 1280
 }

@@ -13,6 +13,8 @@ struct PreviewSectionsPanel: View {
     @ObservedObject var viewModel: DesignViewModel
     var bridge: WebViewQuickEditBridge
     let list: PreviewSectionList?
+    /// Reorder and hide go into Undo / Redo.
+    var history: QuickEditHistoryStore
     /// Called after a row is tapped to open a section, so the panel can close.
     var onOpened: () -> Void
 
@@ -35,7 +37,7 @@ struct PreviewSectionsPanel: View {
             if items.isEmpty {
                 VStack(spacing: 8) {
                     if list != nil {
-                        Text("This page has no sections to arrange.")
+                        Text("Sections can be moved on your Home page.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     } else if timedOut {
@@ -72,6 +74,8 @@ struct PreviewSectionsPanel: View {
                 .frame(height: min(CGFloat(items.count) * rowHeight + 8, 250))
             }
 
+            if list != nil, page == "home" { addSectionRow }
+
             if let list, list.hasFooter {
                 pinnedRow(title: "Footer", note: "Always last") { open(kind: "footer") }
             }
@@ -84,6 +88,45 @@ struct PreviewSectionsPanel: View {
                 timedOut = false
                 loadTask?.cancel()
             }
+        }
+    }
+
+    // MARK: Add section
+
+    private var addSectionRow: some View {
+        let full = viewModel.blockCount(page: page) >= DesignViewModel.maxBlocksPerPage
+        return Menu {
+            Button { addSection("text") } label: { Label("Text box", systemImage: "text.alignleft") }
+            Button { addSection("faq") } label: { Label("FAQ", systemImage: "questionmark.circle") }
+            Button { addSection("policies") } label: { Label("Policies", systemImage: "doc.text") }
+            Button { addSection("hours") } label: { Label("Hours and map", systemImage: "mappin.and.ellipse") }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "plus")
+                Text(full ? "Section limit reached" : "Add section")
+            }
+            .font(.subheadline.weight(.medium))
+            .frame(maxWidth: .infinity, minHeight: 40)
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Color.accentColor.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [5]))
+            )
+        }
+        .menuOrder(.fixed)
+        .disabled(full)
+    }
+
+    private func addSection(_ type: String) {
+        let order = items.map(\.id)
+        Task {
+            guard let added = await viewModel.addPageBlock(type: type, page: page, order: order) else { return }
+            bridge.sendDesign("blocks", ["page": page, "webBlocks": added.blocks])
+            bridge.sendDesign("page-sections", added.pageSections)
+            bridge.sendDesign("native-list-sections", [:])
+            // Open the new section so its words can be edited right away.
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            bridge.sendDesign("native-select-section", ["id": added.id])
+            await MainActor.run { onOpened() }
         }
     }
 
@@ -154,9 +197,15 @@ struct PreviewSectionsPanel: View {
         onOpened()
     }
 
+    private func snapshot(order: [String]) -> PageSectionsSnapshot {
+        PageSectionsSnapshot(order: order, hidden: viewModel.hiddenSections(page: page).sorted())
+    }
+
     private func move(from offsets: IndexSet, to destination: Int) {
+        let before = snapshot(order: items.map(\.id))
         items.move(fromOffsets: offsets, toOffset: destination)
         let order = items.map(\.id)
+        history.recordSections(page: page, before: before, after: PageSectionsSnapshot(order: order, hidden: before.hidden))
         Task {
             let payload = await viewModel.savePageSections(page: page, order: order)
             bridge.sendDesign("page-sections", payload)
@@ -166,6 +215,14 @@ struct PreviewSectionsPanel: View {
 
     private func toggleHidden(_ item: PreviewSectionInfo.Item) {
         guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
+        let before = snapshot(order: items.map(\.id))
+        var hiddenAfter = Set(before.hidden)
+        if item.hidden { hiddenAfter.remove(item.id) } else { hiddenAfter.insert(item.id) }
+        history.recordSections(
+            page: page,
+            before: before,
+            after: PageSectionsSnapshot(order: before.order, hidden: hiddenAfter.sorted())
+        )
         items[index] = PreviewSectionInfo.Item(id: item.id, label: item.label, hidden: !item.hidden)
         let order = items.map(\.id)
         Task {

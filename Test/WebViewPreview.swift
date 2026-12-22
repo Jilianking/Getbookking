@@ -32,6 +32,8 @@ enum WebViewQuickEditEvent {
     /// The section selection was cleared by tapping outside any section.
     case sectionClear
     case sectionList(PreviewSectionList)
+    /// A "+ Text here" spot was tapped: where the text box goes.
+    case tboxPlace([String: Any])
 }
 
 /// Native → WebView commands while quick edit is active.
@@ -756,6 +758,8 @@ struct WebViewRepresentable: UIViewRepresentable {
                 event = .sectionSelect(section)
             } else if action == "sectionClear" {
                 event = .sectionClear
+            } else if action == "tboxPlace", let spot = body["where"] as? [String: Any] {
+                event = .tboxPlace(spot)
             } else if action == "sectionList", let list = PreviewSectionList(body) {
                 event = .sectionList(list)
             } else {

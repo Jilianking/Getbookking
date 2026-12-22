@@ -22,6 +22,7 @@ struct PreviewSectionToolbar: View {
     @State private var showPhotoPicker = false
     @State private var photoPickerItem: PhotosPickerItem?
     @State private var pendingPhotoSide = "left"
+    @State private var confirmDelete = false
 
     // MARK: What this section offers
 
@@ -30,7 +31,11 @@ struct PreviewSectionToolbar: View {
     private var layoutOptions: [SectionLayoutRules.Option] { SectionLayoutRules.layoutOptions(for: info, theme: theme) }
     private var canAlign: Bool { SectionLayoutRules.alignSlots.contains(slot) }
     private var hasLayoutTool: Bool { !layoutOptions.isEmpty || canAlign }
-    private var photoAllowed: Bool { !info.sectionId.isEmpty && SectionLayoutRules.photoAllowed(sectionId: info.sectionId) }
+    private var photoAllowed: Bool {
+        // Classic and Stonecut About already have a photo; the site doesn't add a second one beside it.
+        if info.sectionId == "about" && !theme.contains("luxe") { return false }
+        return !info.sectionId.isEmpty && SectionLayoutRules.photoAllowed(sectionId: info.sectionId)
+    }
     /// Template photo (flip or hide) when the section has no layouts of its own, like the web editor.
     private var ownPhotoOnly: Bool { info.ownPhoto && !info.sectionId.isEmpty && layoutOptions.isEmpty }
     private var hasPhotoTool: Bool { photoAllowed || ownPhotoOnly }
@@ -65,6 +70,38 @@ struct PreviewSectionToolbar: View {
             }
         }
         .onChange(of: info.sectionId) { _, _ in tool = nil }
+        .confirmationDialog("Delete this section?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete section", role: .destructive) { deleteBlock() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Its words are deleted too.")
+        }
+    }
+
+    // MARK: Added sections
+
+    private func changeBlockItems(by delta: Int) {
+        let id = info.sectionId
+        let current = ((viewModel.webBlocks[id] as? [String: Any])?["count"] as? Int) ?? 3
+        guard current + delta >= 1, current + delta <= DesignViewModel.maxBlockItems else { return }
+        Task {
+            guard let blocks = await viewModel.setBlockItemCount(id: id, count: current + delta) else { return }
+            bridge.sendDesign("blocks", ["page": info.page, "webBlocks": blocks])
+            bridge.sendDesign("native-select-section", ["id": id])
+        }
+    }
+
+    private func deleteBlock() {
+        let id = info.sectionId
+        let page = info.page
+        let order = info.order
+        Task {
+            guard let result = await viewModel.deletePageBlock(id: id, page: page, order: order) else { return }
+            bridge.sendDesign("blocks", ["page": page, "webBlocks": result.blocks])
+            bridge.sendDesign("page-sections", result.pageSections)
+            bridge.sendDesign("native-list-sections", [:])
+            await MainActor.run { onDone() }
+        }
     }
 
     // MARK: Bar
@@ -80,6 +117,16 @@ struct PreviewSectionToolbar: View {
                     }
                     if !info.buttons.isEmpty { toolButton(.buttons, title: info.buttons.count > 1 ? "Buttons" : "Button", systemImage: "capsule") }
                     if info.isMovable { toolButton(.move, title: "Move", systemImage: "arrow.up.arrow.down") }
+                    if info.isBlock, info.blockType == "faq" || info.blockType == "policies" {
+                        let noun = info.blockType == "faq" ? "question" : "policy"
+                        actionButton(title: "Add", systemImage: "plus") { changeBlockItems(by: 1) }
+                            .accessibilityLabel("Add \(noun)")
+                        actionButton(title: "Remove", systemImage: "minus") { changeBlockItems(by: -1) }
+                            .accessibilityLabel("Remove last \(noun)")
+                    }
+                    if info.isBlock {
+                        actionButton(title: "Delete", systemImage: "trash") { confirmDelete = true }
+                    }
                     if !info.sectionId.isEmpty {
                         actionButton(title: info.hidden ? "Show" : "Hide", systemImage: info.hidden ? "eye" : "eye.slash") {
                             toggleHidden()

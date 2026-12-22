@@ -3310,6 +3310,27 @@
     display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
   }
 }
+/* Classic subpages (Shop, Gallery, About, Book) get the same bar: fixed height, name fitted to it. */
+.classic-home:not(.classic-home-page) .tattoo-nav[data-bk-surface-key="classic.nav"]:has(.bk-nav-brand) {
+  --bk-brand-max: 48px;
+  height: 68px;
+  padding-top: 0;
+  padding-bottom: 0;
+  box-sizing: border-box;
+}
+.classic-home:not(.classic-home-page) .tattoo-nav[data-bk-surface-key="classic.nav"] .tattoo-brand { max-width: calc(100% - 110px); }
+.classic-home:not(.classic-home-page) .tattoo-nav[data-bk-surface-key="classic.nav"] .bk-nav-logo { height: min(var(--bk-logo-h, 30px), 48px); max-height: 48px; }
+.classic-home:not(.classic-home-page) .tattoo-nav[data-bk-surface-key="classic.nav"] .bk-nav-brand:not([data-mode="logo"]) .bk-nav-name {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.classic-home:not(.classic-home-page) .tattoo-nav[data-bk-surface-key="classic.nav"] .bk-nav-name.bk-measure { display: block !important; overflow: visible !important; }
+@media (min-width: 769px) {
+  .classic-home:not(.classic-home-page) .tattoo-nav[data-bk-surface-key="classic.nav"]:has(.bk-nav-brand) { --bk-brand-max: 56px; height: 84px; }
+  .classic-home:not(.classic-home-page) .tattoo-nav[data-bk-surface-key="classic.nav"] .bk-nav-logo { height: min(var(--bk-logo-h, 40px), 64px); max-height: 64px; }
+  .classic-home:not(.classic-home-page) .tattoo-nav[data-bk-surface-key="classic.nav"] .bk-nav-brand:not([data-mode="logo"]) .bk-nav-name {
+    display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+  }
+}
 /* Classic header layouts on phones (Centered, Name and Book), inside the same 68px bar.
  * The cart and menu are lifted into the right of the bar, so both layouts leave room for them. */
 @media (max-width: 768px) {
@@ -3375,8 +3396,9 @@
  * Name and links is each template's own phone header. */
 @media (max-width: 768px) {
   /* Luxe: cart and menu stay on the right (104px). */
+  /* The name takes the room left of the cart and menu, centered in it, so a long name stays on one line. */
   html[data-bk-layout-header="center"] .luxe-nav {
-    justify-content: center !important; gap: 0 !important; padding-left: 124px !important;
+    justify-content: center !important; gap: 0 !important;
   }
   html[data-bk-layout-header="center"] .luxe-nav .luxe-nav-brand {
     flex: 1 1 auto; text-align: center !important; margin: 0 !important; max-width: 100%;
@@ -3401,7 +3423,7 @@
 
   /* Blade: its phone header already has Book now, so Centered drops it and centers the name between the cart and menu. */
   html[data-bk-layout-header="center"] .blade-topnav {
-    justify-content: center !important; gap: 0 !important; padding-left: 122px !important;
+    justify-content: center !important; gap: 0 !important;
   }
   html[data-bk-layout-header="center"] .blade-topnav .blade-nav-logo {
     flex: 1 1 auto; text-align: center !important; margin: 0 !important; max-width: 100%;
@@ -3426,3 +3448,35 @@
 .bk-nav-brand[data-has-logo][data-mode="both"] .bk-nav-name { min-width: 0; overflow-wrap: anywhere; }
 /* Stonecut: the name in the header lockup is a block, so it can be fitted like a headline. */
 .stonecut-nav .stonecut-logo-stack .bk-nav-name { display: block; }
+/* Stonecut logo: capped so a tall logo can't push the masthead down. */
+.stonecut-nav .bk-nav-logo { height: min(var(--bk-logo-h, 40px), 96px); max-height: 96px; width: auto; }
+@media (max-width: 768px) {
+  .stonecut-nav .bk-nav-logo { height: min(var(--bk-logo-h, 30px), 64px); max-height: 64px; }
+  /* Centered: the name block sits in the middle. The left padding balances the cart and menu on the right. */
+  html[data-bk-layout-header="center"] .stonecut-nav .stonecut-logo { flex: 1; padding-left: 96px; text-align: center; }
+  html[data-bk-layout-header="center"] .stonecut-nav .stonecut-logo-stack { align-items: center; text-align: center; }
+  html[data-bk-layout-header="center"] .stonecut-nav .stonecut-nav-location { align-self: center; white-space: nowrap; }
+}
+
+/* Header cart switched off: hidden until the visitor has something in it. The editor always hides it. */
+html.bk-cart-off:not(.bk-cart-filled) #bk-shop-nav-cart,
+html.bk-cart-off.bk-design-mode #bk-shop-nav-cart { display: none !important; }
+
+/* Stonecut on phones: once scrolled, the header wordmark is at most two small lines however large the name was set.
+ * !important because the template's own stylesheet is added later by script. */
+@media (max-width: 900px) {
+  .stonecut-page .stonecut-nav.scrolled .stonecut-logo { min-width: 0 !important; overflow: hidden !important; }
+  .stonecut-page .stonecut-nav.scrolled .stonecut-logo-wordmark {
+    display: -webkit-box !important;
+    -webkit-box-orient: vertical !important;
+    -webkit-line-clamp: 2 !important;
+    max-width: 100% !important;
+    white-space: normal !important;
+    overflow-wrap: normal !important;
+    word-break: normal !important;
+    overflow: hidden !important;
+    line-height: 1.1 !important;
+  }
+  .stonecut-page .stonecut-nav.scrolled .stonecut-logo-wordmark .bk-nav-name,
+  .stonecut-page .stonecut-nav.scrolled .stonecut-logo-wordmark .bk-nav-name [data-edit-key] { font-size: .85em !important; white-space: normal !important; line-height: 1.1 !important; }
+}

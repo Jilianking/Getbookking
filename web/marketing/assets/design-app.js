@@ -216,11 +216,12 @@
     'siteAnnouncementEnabled', 'siteAnnouncementText', 'seoTitle', 'seoDescription',
     'webThemeId', 'webCopyOverrides', 'webSurfaceColors', 'webButtonColors', 'webTextColors', 'webTextFontSizes',
     'bookingFormStyleId', 'formSchema', 'guidedStepTitles', 'guidedStepOrder', 'reviews',
-    'webSectionLayouts', 'webPage', 'webFooter', 'instagramHandle', 'webBlocks', 'webHeaderBrand', 'webTabIcon', 'webLogoHeight', 'logoUrl', 'webSectionPhotos', 'webButtonStyles', 'studio12ProcessSteps',
+    'webSectionLayouts', 'webPage', 'webFooter', 'instagramHandle', 'webBlocks', 'webHeaderBrand', 'webHeaderCart', 'webTabIcon', 'webLogoHeight', 'logoUrl', 'webSectionPhotos', 'webButtonStyles', 'studio12ProcessSteps',
     'heroImageUrl', 'heroImagePixelWidth', 'heroImagePixelHeight',
     'featuredWorkImages', 'galleryImages',
     'studio12PhilosophyImageUrl', 'studio12PhilosophyImagePixelWidth', 'studio12PhilosophyImagePixelHeight',
-    'studio12BookCtaImageUrl', 'studio12BookCtaImagePixelWidth', 'studio12BookCtaImagePixelHeight'
+    'studio12BookCtaImageUrl', 'studio12BookCtaImagePixelWidth', 'studio12BookCtaImagePixelHeight',
+    'classicAboutImageUrl', 'classicAboutImagePixelWidth', 'classicAboutImagePixelHeight'
   ];
 
   function classicThemeId(industry) {
@@ -454,7 +455,7 @@
     sidebarBackgroundColor: 1, sidebarTextColor: 1, sidebarCloseIconColor: 1,
     sidebarIconColorHome: 1, sidebarIconColorBooking: 1,
     webSurfaceColors: 1, webTextColors: 1, webTextFontSizes: 1,
-    webSectionLayouts: 1, webFooter: 1, instagramHandle: 1
+    webSectionLayouts: 1, webFooter: 1, instagramHandle: 1, webHeaderCart: 1
   };
 
   function refreshAfterHistory(changedKeys) {
@@ -468,6 +469,7 @@
     pushLivePreview();
     if (canRedraw) {
       if (changedKeys.indexOf('webFooter') !== -1 || changedKeys.indexOf('instagramHandle') !== -1) postFooterPreview(true);
+      if (changedKeys.indexOf('webHeaderCart') !== -1) postHeaderCart();
     } else {
       loadPreview();
     }
@@ -786,7 +788,13 @@
   };
   // Single options that would look the same as another one on a template (Luxe's About has no photo to flip).
   var LAYOUT_OPTION_HIDDEN = {
-    'luxe-v1': { about: ['splitFlip'] }
+    'luxe-v1': { about: ['splitFlip'], footer: ['split'] },
+    // Stonecut's header is a tall name block with no bar to hold a Book button.
+    'stonecut-v1': { header: ['book'] },
+    // These footers are laid out the same either way.
+    'blade-v1': { footer: ['split'] },
+    // Studio 12's header already centers its name.
+    'studio-12-v1': { header: ['center'] }
   };
 
   function layoutDefault(slot, payload) {
@@ -807,7 +815,7 @@
   /** Photo left / Photo right cards at the end of the Layout grid, for sections without a photo of their own. */
   function photoLayoutCardsHtml(sec) {
     var photo = sec && ((state.tenant && state.tenant.webSectionPhotos) || {})[sec.id];
-    var side = photo && photo.url ? (photo.side === 'right' ? 'right' : 'left') : '';
+    var side = photo && photo.url ? (photo.side === 'right' ? 'right' : 'left') : (sec && pendingSectionPhotos[sec.id]) || '';
     return [['left', 'Photo left', 'photoLeft'], ['right', 'Photo right', 'photoRight']].map(function (o) {
       return '<button type="button" class="design-layout-opt' + (side === o[0] ? ' is-on' : '') + '" data-sec-photo-side="' + o[0] + '">' +
         '<span class="design-layout-thumb design-layout-thumb--' + o[2] + '" aria-hidden="true"></span>' + o[1] + '</button>';
@@ -843,11 +851,13 @@
     var sec = payload.section;
     if (payload.ownPhoto && sec && sec.id && !layoutCardsHtml(payload, false)) return ownPhotoLayoutHtml(payload);
     var withPhoto = sec && sec.id && sectionPhotoAllowed(sec.id);
+    // Classic and Stonecut About already have a photo; the Layout choices place that one.
+    if (withPhoto && sec.id === 'about' && layoutTheme(payload).indexOf('luxe') === -1) withPhoto = false;
     var html = layoutCardsHtml(payload, withPhoto);
     if (!html && !withPhoto) return '';
     if (!html) {
       // No template layouts here: plain, or a photo on either side.
-      var on = !((state.tenant.webSectionPhotos || {})[sec.id] || {}).url;
+      var on = !((state.tenant.webSectionPhotos || {})[sec.id] || {}).url && !pendingSectionPhotos[sec.id];
       html = '<h2>Layout</h2><div class="design-layout-grid">' +
         '<button type="button" class="design-layout-opt' + (on ? ' is-on' : '') + '" data-sec-photo-side="none">' +
         '<span class="design-layout-thumb design-layout-thumb--stack" aria-hidden="true"></span>No photo</button>' +
@@ -867,7 +877,7 @@
     var saved = state.tenant && state.tenant.webSectionLayouts;
     var current = (saved && saved[slot]) || layoutDefault(slot, payload);
     var sec = payload.section;
-    var hasPhoto = withPhoto && !!(((state.tenant.webSectionPhotos || {})[sec.id] || {}).url);
+    var hasPhoto = withPhoto && (!!(((state.tenant.webSectionPhotos || {})[sec.id] || {}).url) || !!pendingSectionPhotos[sec.id]);
     var html = '<h2>Layout</h2><div class="design-layout-grid">';
     options.forEach(function (opt) {
       html += '<button type="button" class="design-layout-opt' + (opt.id === current && !hasPhoto ? ' is-on' : '') + '" data-layout-slot="' + slot + '" data-layout-value="' + opt.id + '"' + (withPhoto ? ' data-clears-photo' : '') + '>' +
@@ -896,7 +906,9 @@
   function alignControlHtml(payload) {
     var slot = layoutSlotFor(payload);
     if (ALIGN_SLOTS.indexOf(slot) === -1) return '';
-    var current = savedLayouts()[slot + 'Align'] || payload.align || 'left';
+    // Stacked About on a template with its own photo is centred until you pick otherwise.
+    var centred = slot === 'about' && savedLayouts().about === 'stack' && layoutTheme(payload).indexOf('luxe') === -1;
+    var current = savedLayouts()[slot + 'Align'] || (centred ? 'center' : payload.align) || 'left';
     var icon = function (d) { return '<svg width="18" height="14" viewBox="0 0 18 14" aria-hidden="true"><path d="' + d + '" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>'; };
     return '<h2>Alignment</h2>' + segmentedHtml('data-align-value', slot, [
       { id: 'left', title: 'Align left', label: icon('M2 2h14M2 7h8M2 12h11') },
@@ -987,6 +999,7 @@
   /* ── Added sections: text box, FAQ, policies, hours and map (drawn by blocks.js on the site) ── */
 
   var BLOCK_CHOICES = [
+    { type: 'text', label: 'Text box', hint: 'A heading and a paragraph' },
     { type: 'faq', label: 'FAQ', hint: 'Questions that open when tapped' },
     { type: 'policies', label: 'Policies', hint: 'Deposits, cancellations, late arrivals' },
     { type: 'hours', label: 'Hours and map', hint: 'From your business hours and address' }
@@ -1016,9 +1029,20 @@
     return !!SECTION_PHOTO_IDS[id] || /^blk-/.test(id || '');
   }
 
+  /** Photo left / right picked, no photo yet: shown in the preview as an empty "Add photo" box, never saved. */
+  var pendingSectionPhotos = {};
+
+  function sectionPhotosForFrame() {
+    var map = Object.assign({}, (state.tenant && state.tenant.webSectionPhotos) || {});
+    Object.keys(pendingSectionPhotos).forEach(function (id) {
+      if (!(map[id] && map[id].url)) map[id] = { placeholder: true, side: pendingSectionPhotos[id] };
+    });
+    return map;
+  }
+
   function postSectionPhotos() {
     if (!state.tenant) return;
-    postToFrame('section-photos', { webSectionPhotos: state.tenant.webSectionPhotos || {} });
+    postToFrame('section-photos', { webSectionPhotos: sectionPhotosForFrame() });
   }
 
   /* ── Button looks: Solid, Outline, Pill, Link for each button in the open section ── */
@@ -1089,13 +1113,17 @@
         var side = btn.getAttribute('data-sec-photo-side');
         var current = ((state.tenant.webSectionPhotos || {})[sec.id]) || null;
         if (side === 'none') {
+          delete pendingSectionPhotos[sec.id];
           saveSectionPhoto(sec.id, null);
           renderSectionBody(payload);
         } else if (current && current.url) {
-          saveSectionPhoto(sec.id, { url: current.url, side: side });
+          saveSectionPhoto(sec.id, { url: current.url, side: side, ratio: current.ratio });
           renderSectionBody(payload);
         } else {
-          beginUpload({ type: 'sectionPhoto', sectionId: sec.id, side: side, payload: payload });
+          // The layout changes right away with an empty "Add photo" box; clicking it opens the picker.
+          pendingSectionPhotos[sec.id] = side;
+          postSectionPhotos();
+          renderSectionBody(payload);
         }
       });
     });
@@ -1137,6 +1165,84 @@
     }
     if (block.type === 'text') html += '<p class="design-hint">Click the heading or text in the preview to edit it.</p>';
     return html + '<div class="design-section-actions"><button type="button" class="design-btn design-btn--ghost design-btn--danger" data-block-delete>Delete section</button></div>';
+  }
+
+  /* ── Text boxes placed anywhere (webBlocks entries of type "inline") ── */
+
+  var TEXT_BOX_MAX = 20;
+  var textBoxMode = false;
+
+  function setTextBoxMode(on, moving) {
+    textBoxMode = !!on;
+    var btn = $('textBoxBtn');
+    if (btn) {
+      btn.textContent = on ? 'Cancel' : '+ Text';
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    postToFrame('tbox-spots', { on: textBoxMode, moving: moving || null });
+    if (on) setStatus(moving ? 'Click a blue spot to move the box there.' : 'Click a blue spot, or drag "+ Text" onto one.', 'is-ok');
+  }
+
+  function placeTextBox(d) {
+    var blocks = currentBlocks();
+    var id = d.moving;
+    var where = { section: d.section, anchor: d.anchor || '', pos: d.pos === 'before' ? 'before' : 'after', index: d.index };
+    var copy = state.tenant.webCopyOverrides || {};
+    // Boxes left empty are cleared away, so they can't pile up.
+    Object.keys(blocks).forEach(function (k) {
+      if (blocks[k].type === 'inline' && k !== id && !String(copy['wc.block.' + k + '.body'] || '').trim()) delete blocks[k];
+    });
+    if (id && blocks[id]) {
+      Object.assign(blocks[id], where);
+    } else {
+      var count = Object.keys(blocks).filter(function (k) { return blocks[k].type === 'inline'; }).length;
+      if (count >= TEXT_BOX_MAX) { setStatus('You can have up to ' + TEXT_BOX_MAX + ' text boxes.', 'is-err'); return; }
+      id = 'blk-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      blocks[id] = Object.assign({ type: 'inline', page: 'home' }, where);
+    }
+    queueUpdate({ webBlocks: blocks });
+    postBlocks();
+    postToFrame('tbox-focus', { id: id });
+    setStatus(d.moving ? 'Moved.' : 'Text box added. Click it to type.', 'is-ok');
+  }
+
+  function textBoxAction(d) {
+    var blocks = currentBlocks();
+    var box = blocks[d.id];
+    if (!box) return;
+    if (d.action === 'move') { setTextBoxMode(true, d.id); return; }
+    if (d.action === 'delete-empty') {
+      var words = (state.tenant.webCopyOverrides || {})['wc.block.' + d.id + '.body'];
+      if (String(words || '').trim()) return;
+      d = { id: d.id, action: 'delete' };
+    }
+    var side = /^align-(left|center|right)$/.exec(d.action || '');
+    if (side) {
+      if (box.textAlign === side[1]) return;
+      box.textAlign = side[1];
+      queueUpdate({ webBlocks: blocks });
+    } else if (d.action === 'delete') {
+      delete blocks[d.id];
+      queueUpdate({ webBlocks: blocks, webCopyOverrides: withoutBlockCopy(d.id) });
+    }
+    postBlocks();
+  }
+
+  function bindTextBoxButton() {
+    var btn = $('textBoxBtn');
+    if (!btn) return;
+    btn.addEventListener('click', function () { setTextBoxMode(!textBoxMode); });
+    btn.addEventListener('dragstart', function (ev) {
+      ev.dataTransfer.setData('text/plain', 'bk-textbox');
+      ev.dataTransfer.effectAllowed = 'copy';
+      // Changing the button mid-drag can cancel the drag, so only the preview changes here.
+      textBoxMode = true;
+      postToFrame('tbox-spots', { on: true, moving: null });
+    });
+    btn.addEventListener('dragend', function () {
+      // Give a drop inside the preview time to report back before clearing the spots.
+      setTimeout(function () { if (textBoxMode) setTextBoxMode(false); }, 300);
+    });
   }
 
   function addSectionMenuHtml() {
@@ -1243,8 +1349,15 @@
           onConfirm: function () {
             var blocks = currentBlocks();
             delete blocks[sec.id];
+            // Text boxes inside the section go with it (Undo brings both back).
+            var copy = withoutBlockCopy(sec.id);
+            Object.keys(blocks).forEach(function (k) {
+              if (blocks[k].type !== 'inline' || blocks[k].section !== sec.id) return;
+              delete blocks[k];
+              delete copy['wc.block.' + k + '.body'];
+            });
             var order = sec.order.filter(function (id) { return id !== sec.id; });
-            savePageOrder(sec, order, blocks, { webCopyOverrides: withoutBlockCopy(sec.id) });
+            savePageOrder(sec, order, blocks, { webCopyOverrides: copy });
             setPanel('pages');
           }
         });
@@ -1264,6 +1377,18 @@
   }
 
   /** Same logo controls as the Photos panel, shown when the header is selected. */
+  function postHeaderCart() {
+    if (!state.tenant) return;
+    postToFrame('header-cart', { show: state.tenant.webHeaderCart !== false });
+  }
+
+  function cartControlHtml() {
+    var on = !state.tenant || state.tenant.webHeaderCart !== false;
+    return '<h2>Cart</h2><label class="design-check"><input type="checkbox" data-header-cart' + (on ? ' checked' : '') + '>' +
+      '<span>Show cart icon</span></label>' +
+      '<p class="design-hint">For shops selling products. When off, it appears only after a customer adds something.</p>';
+  }
+
   function logoControlsHtml() {
     return '<h2>Logo</h2>' +
       '<div class="design-logo-row"><div class="design-logo-thumb" data-logo-thumb aria-hidden="true"></div>' +
@@ -1351,6 +1476,12 @@
       var r = ev.target;
       if (!r || !r.hasAttribute || !r.hasAttribute('data-logo-height')) return;
       postToFrame('header-brand', { mode: state.tenant.webHeaderBrand || 'name', logoUrl: state.tenant.logoUrl || '', height: Number(r.value) });
+    });
+    document.addEventListener('change', function (ev) {
+      var box = ev.target;
+      if (!box || !box.hasAttribute || !box.hasAttribute('data-header-cart')) return;
+      queueUpdate({ webHeaderCart: box.checked });
+      postHeaderCart();
     });
     document.addEventListener('change', function (ev) {
       var r = ev.target;
@@ -1569,7 +1700,7 @@
       (sec && sec.id ? blockControlsHtml(sec, payload) : '');
     if (showsFooter) html += footerEditorHtml();
     var showsHeader = layoutSlotFor(payload) === 'header';
-    if (showsHeader) html = logoControlsHtml() + html;
+    if (showsHeader) html = logoControlsHtml() + cartControlHtml() + html;
     if (showsServices) {
       html += '<h2>Services</h2><p class="design-hint">Name, price, and length. These save right away.</p>' +
         '<div id="sectionServices"></div>' +
@@ -1577,7 +1708,7 @@
     }
     var showsProducts = layoutSlotFor(payload) === 'shop';
     if (showsProducts) {
-      html += '<h2>Products</h2><p class="design-hint">Drag to reorder. Edits save right away.</p>' +
+      html += '<h2>Products</h2><p class="design-hint">Drag to reorder.</p>' +
         '<div id="sectionProducts"></div>' +
         '<button type="button" class="design-text-btn" id="sectionAddProductBtn">Add product</button>';
     }
@@ -2644,9 +2775,14 @@
   }
 
   function uploadTargetFromKey(key) {
+    if (key.indexOf('sectionPhoto:') === 0) {
+      var photoSectionId = key.slice('sectionPhoto:'.length);
+      return { type: 'sectionPhoto', sectionId: photoSectionId, side: pendingSectionPhotos[photoSectionId] || 'left' };
+    }
     if (key === 'heroImage') return { type: 'hero' };
     if (key === 'studio12PhilosophyImage') return { type: 'philosophy' };
     if (key === 'studio12BookCtaImage') return { type: 'bookCta' };
+    if (key === 'classicAboutImage') return { type: 'classicAbout' };
     var fm = /^featuredWork(?::|)?(\d+)$/.exec(key) || /^featuredWork:(\d+)$/.exec(key);
     if (!fm && key.indexOf('featuredWork') === 0) {
       var n = key.replace(/\D/g, '');
@@ -2876,6 +3012,8 @@
         function cancel() { cleanup(); reject(new Error('cancelled')); }
 
         function confirm() {
+          // Remembered so a section photo's shape (wide, tall, square) decides where it sits on the page.
+          state.lastCropAspect = cropState.aspect;
           var out  = document.createElement('canvas');
           var maxW = 2000;
           out.width  = maxW;
@@ -3021,6 +3159,14 @@
           studio12BookCtaImagePixelWidth: bDims.w,
           studio12BookCtaImagePixelHeight: bDims.h
         });
+      } else if (target.type === 'classicAbout') {
+        var aUrl = await uploadBlob('tenants/' + state.tenantId + '/gallery/' + uid() + '.jpg', blob);
+        var aDims = await blobDims(blob);
+        await persistTenant({
+          classicAboutImageUrl: aUrl,
+          classicAboutImagePixelWidth: aDims.w,
+          classicAboutImagePixelHeight: aDims.h
+        });
       } else if (target.type === 'featured') {
         var fUrl = await uploadBlob('tenants/' + state.tenantId + '/gallery/' + uid() + '.jpg', blob);
         var featured = Array.isArray(state.tenant.featuredWorkImages) ? state.tenant.featuredWorkImages.slice() : [];
@@ -3029,7 +3175,13 @@
         await persistTenant({ featuredWorkImages: featured });
       } else if (target.type === 'sectionPhoto') {
         var sUrl = await uploadBlob('tenants/' + state.tenantId + '/gallery/' + uid() + '.jpg', blob);
-        saveSectionPhoto(target.sectionId, { url: sUrl, side: target.side === 'right' ? 'right' : 'left' });
+        delete pendingSectionPhotos[target.sectionId];
+        var sRatio = Number(state.lastCropAspect);
+        saveSectionPhoto(target.sectionId, {
+          url: sUrl,
+          side: target.side === 'right' ? 'right' : 'left',
+          ratio: sRatio > 0.4 && sRatio < 3.5 ? Math.round(sRatio * 1000) / 1000 : 0.8
+        });
         if (target.payload && state.panel === 'section') renderSectionBody(target.payload);
       } else if (target.type === 'gallery') {
         var gUrl = await uploadBlob('tenants/' + state.tenantId + '/gallery/' + uid() + '.jpg', blob);
@@ -3175,6 +3327,7 @@
       postEditMode();
       // After a preview reload, show the footer as edited (it may not be published yet).
       if (state.tenant && state.tenant.webFooter && typeof state.tenant.webFooter.enabled === 'boolean') postFooterPreview(false);
+      if (state.tenant && typeof state.tenant.webHeaderCart === 'boolean') postHeaderCart();
       // The preview reads the published copy of the site, which can lag a few seconds behind a change
       // (like a new template's colors). Send what the editor has now, and again shortly after.
       if (state.tenant) {
@@ -3238,6 +3391,19 @@
         setMode('preview');
         setPanel('style');
       }
+      return;
+    }
+    if (data.type === 'tbox-place') {
+      setTextBoxMode(false);
+      placeTextBox(data.payload || {});
+      return;
+    }
+    if (data.type === 'tbox-action') {
+      textBoxAction(data.payload || {});
+      return;
+    }
+    if (data.type === 'tbox-mode') {
+      setTextBoxMode(false);
       return;
     }
     if (data.type === 'photo-upload') {
@@ -4431,6 +4597,7 @@
   function wireUi() {
     bindAddress();
     bindPalettes();
+    bindTextBoxButton();
     bindBookingPanel();
     bindConfirmModal();
     if ($('sectionDoneBtn')) {
@@ -4776,7 +4943,9 @@
       var aspect = 16 / 9;
       if (batchTarget.type === 'featured' || batchTarget.type === 'gallery') aspect = 1;
       if (batchTarget.type === 'philosophy' || batchTarget.type === 'bookCta') aspect = 4 / 3;
-      if (batchTarget.type === 'sectionPhoto') aspect = 4 / 5;
+      if (batchTarget.type === 'sectionPhoto' || batchTarget.type === 'classicAbout') aspect = 4 / 5;
+      // Stacked About shows its photo wide.
+      if (batchTarget.type === 'classicAbout' && savedLayouts().about === 'stack') aspect = 16 / 9;
       var uploaded = 0;
       try {
         for (var i = 0; i < files.length; i++) {

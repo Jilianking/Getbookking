@@ -131,6 +131,8 @@ function updateShopCartNavCount(tenantId) {
   var cart = readShopCart(tenantId);
   var n = 0;
   for (var i = 0; i < cart.lines.length; i++) n += cart.lines[i].qty || 0;
+  // With the header cart switched off, the icon still appears once there's something to check out.
+  document.documentElement.classList.toggle('bk-cart-filled', n > 0);
   if (n > 0) {
     navCount.textContent = String(n);
     navCount.style.display = '';
@@ -2115,6 +2117,8 @@ function bindShopPage(tenant) {
   var drawer = document.getElementById('bk-shop-cart-drawer');
   var cartBtn = document.getElementById('bk-shop-nav-cart');
   if (!modal || !drawer || !cartBtn) return;
+  document.documentElement.classList.toggle('bk-cart-off', tenant.webHeaderCart === false);
+  updateShopCartNavCount(tenant.id);
   bindClassicMobileCartPlacement(cartBtn);
   bindShopCartLineDelegate();
   bindShopChromeDelegate();

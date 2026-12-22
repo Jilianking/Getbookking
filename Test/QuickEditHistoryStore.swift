@@ -28,6 +28,13 @@ enum QuickEditHistoryEntry: Equatable {
     case fieldColor(key: String, before: String, after: String)
     case buttonColor(key: String, before: String, after: String)
     case surfaceColor(key: String, before: String, after: String)
+    case sections(page: String, before: PageSectionsSnapshot, after: PageSectionsSnapshot)
+}
+
+/// A page's section order and which sections are hidden, so Undo can put both back.
+struct PageSectionsSnapshot: Equatable {
+    var order: [String]
+    var hidden: [String]
 }
 
 @MainActor
@@ -129,6 +136,11 @@ final class QuickEditHistoryStore: ObservableObject {
         let newHex = after.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard !key.isEmpty, oldHex != newHex else { return }
         pushUndo(.surfaceColor(key: key, before: before, after: after))
+    }
+
+    func recordSections(page: String, before: PageSectionsSnapshot, after: PageSectionsSnapshot) {
+        guard !isApplyingHistory, before != after else { return }
+        pushUndo(.sections(page: page, before: before, after: after))
     }
 
     func popUndo() -> QuickEditHistoryEntry? {

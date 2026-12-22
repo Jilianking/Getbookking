@@ -51,6 +51,7 @@ struct PreviewQuickEditChrome: View {
     var bridge: WebViewQuickEditBridge
     @ObservedObject var history: QuickEditHistoryStore
     @Binding var inlineFocus: QuickEditInlineFocus?
+    @State private var textBoxToDelete: String?
     @Binding var colorsDirty: Bool
     /// Band paint tap from the WebView (role + optional `data-bk-surface-key` in one value).
     @Binding var selectedSurfacePaint: PreviewSurfacePaintRequest?
@@ -276,6 +277,7 @@ struct PreviewQuickEditChrome: View {
                         viewModel: viewModel,
                         bridge: bridge,
                         list: pageSections,
+                        history: history,
                         onOpened: { withAnimation(.easeInOut(duration: 0.18)) { activeBuilderTool = nil } }
                     )
                     .padding(12)
@@ -286,7 +288,24 @@ struct PreviewQuickEditChrome: View {
                             .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
                     )
                 }
+                if let focus = inlineFocus, !isBackgroundPaintArmed, let boxId = viewModel.textBoxId(forFieldKey: focus.key) {
+                    textBoxBar(boxId)
+                }
                 controlPill
+            }
+        }
+        .confirmationDialog("Delete this text box?", isPresented: Binding(
+            get: { textBoxToDelete != nil },
+            set: { if !$0 { textBoxToDelete = nil } }
+        ), titleVisibility: .visible) {
+            Button("Delete", role: .destructive) {
+                guard let id = textBoxToDelete else { return }
+                finishTextEditing()
+                Task {
+                    if let blocks = await viewModel.deleteTextBox(id: id) {
+                        bridge.sendDesign("native-tbox-blocks", ["webBlocks": blocks])
+                    }
+                }
             }
         }
         .padding(.horizontal, 12)
@@ -431,6 +450,8 @@ struct PreviewQuickEditChrome: View {
         Button {
             setBackgroundPaintArmed(false)
             bridge.showEmptyTextSlots()
+            // Also the places a new text box can go (home page).
+            bridge.sendDesign("native-tbox-spots", [:])
         } label: {
             VStack(spacing: 4) {
                 Image(systemName: "text.badge.plus")
@@ -542,6 +563,45 @@ struct PreviewQuickEditChrome: View {
 
     /// Header shows name / logo / both, logo size, browser tab icon, change or remove the logo.
     /// Header changes preview live; everything saves to the same fields as the web editor.
+    private func finishTextEditing() {
+        bridge.commitDirtyEdits()
+        inlineFocus = nil
+    }
+
+    /// Move, align and delete for the text box being typed in. Size and color are in the bar below.
+    private func textBoxBar(_ id: String) -> some View {
+        HStack(spacing: 14) {
+            Button("Move") {
+                finishTextEditing()
+                bridge.sendDesign("native-tbox-spots", ["moving": id])
+            }
+            Spacer(minLength: 0)
+            ForEach([("left", "text.alignleft"), ("center", "text.aligncenter"), ("right", "text.alignright")], id: \.0) { side, icon in
+                Button {
+                    finishTextEditing()
+                    Task {
+                        if let blocks = await viewModel.setTextBoxAlign(id: id, side) {
+                            bridge.sendDesign("native-tbox-blocks", ["webBlocks": blocks])
+                        }
+                    }
+                } label: {
+                    Image(systemName: icon).frame(width: 30, height: 30)
+                }
+                .accessibilityLabel("Align \(side)")
+            }
+            Spacer(minLength: 0)
+            Button("Delete", role: .destructive) { textBoxToDelete = id }
+        }
+        .font(.subheadline.weight(.semibold))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color(.systemBackground))
+                .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
+        )
+    }
+
     private var logoToolPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -590,6 +650,16 @@ struct PreviewQuickEditChrome: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 26, alignment: .trailing)
             }
+
+            Toggle("Cart icon", isOn: Binding(
+                get: { viewModel.webHeaderCart },
+                set: { show in
+                    viewModel.webHeaderCart = show
+                    bridge.sendDesign("header-cart", ["show": show])
+                    Task { await viewModel.setHeaderCart(show) }
+                }
+            ))
+            .font(.subheadline)
 
             HStack(spacing: 10) {
                 Text("Tab icon")
@@ -929,6 +999,13 @@ struct PreviewQuickEditChrome: View {
                 bridge.applySurfaceColors(viewModel.webSurfaceColors)
             }
             await viewModel.persistQuickEditSurfaceColor(fieldKey: key, hex: hex)
+        case let .sections(page, before, after):
+            let snapshot = direction == .undo ? before : after
+            let payload = await viewModel.applyPageSectionsSnapshot(page: page, snapshot: snapshot)
+            await MainActor.run {
+                bridge.sendDesign("page-sections", payload)
+                bridge.sendDesign("native-list-sections", [:])
+            }
         }
     }
 

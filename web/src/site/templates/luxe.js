@@ -176,7 +176,7 @@ function luxeTenantProductCardsHtml(tenant, opts) {
         surfaceAttrs = studio12BkCardSurfaceAttrs(tenant, keyPrefix + pid);
       }
     }
-    productCards += '<button type="button" class="luxe-product-card luxe-product-card--btn"' + surfaceAttrs + ' data-product-id="' + esc(prod.id) + '">' + prodImg + (prod.category ? '<p class="luxe-product-category">' + esc(prod.category) + '</p>' : '') + '<h3>' + esc(prod.name) + '</h3>' + priceHtml + '</button>';
+    productCards += '<button type="button" class="luxe-product-card luxe-product-card--btn"' + surfaceAttrs + ' data-product-id="' + esc(prod.id) + '">' + prodImg + (prod.category ? '<p class="luxe-product-category">' + esc(prod.category) + '</p>' : '') + '<h3>' + esc(prod.name) + '</h3>' + (prod.description ? '<p class="luxe-product-desc">' + esc(String(prod.description).trim()) + '</p>' : '') + priceHtml + '</button>';
   }
   return productCards;
 }

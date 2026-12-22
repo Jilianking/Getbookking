@@ -688,6 +688,8 @@ function applySectionLayouts(tenant) {
       else document.documentElement.removeAttribute(attr);
     });
   });
+  // A layout or alignment change can move the text a box sits by.
+  if (typeof alignTextBoxes === 'function') requestAnimationFrame(alignTextBoxes);
 }
 
 function coerceStyleMap(raw) {
@@ -815,6 +817,7 @@ function scheduleFitHeadlines() {
   requestAnimationFrame(function() {
     fitQueued = false;
     fitHeadlines();
+    if (typeof alignTextBoxes === 'function') alignTextBoxes();
   });
 }
 

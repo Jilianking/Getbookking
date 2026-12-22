@@ -42,6 +42,9 @@ struct DesignView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var quickEditSheet: QuickEditSheetPayload?
     @State private var quickEditHeroImageSheet = false
+    /// The spot tapped for a new text box, while its words are being typed.
+    @State private var newTextBoxSpot: NewTextBoxSpot?
+    @State private var newTextBoxWords = ""
     @State private var quickEditFeaturedSlot: QuickEditFeaturedSlotPayload?
     @State private var quickEditGallerySlot: QuickEditGallerySlotPayload?
     @State private var quickEditStudio12PhilosophySheet = false
@@ -238,6 +241,18 @@ struct DesignView: View {
                     initialText: payload.currentText,
                     viewModel: viewModel,
                     onDismiss: { quickEditSheet = nil }
+                )
+            }
+            .sheet(item: $newTextBoxSpot, onDismiss: {
+                quickEditBridge.sendDesign("native-tbox-spots", ["off": true])
+            }) { pending in
+                NewTextBoxSheet(
+                    text: $newTextBoxWords,
+                    onCancel: { newTextBoxSpot = nil },
+                    onAdd: { words in
+                        newTextBoxSpot = nil
+                        saveTextBox(pending.spot, words: words)
+                    }
                 )
             }
             .sheet(isPresented: $quickEditHeroImageSheet) {
@@ -451,6 +466,24 @@ struct DesignView: View {
                 DesignWebsiteHelpOverlay(step: step, onClose: closeHelp)
                     .transition(.opacity)
             }
+        }
+    }
+
+    private struct NewTextBoxSpot: Identifiable {
+        let id = UUID()
+        let spot: [String: Any]
+    }
+
+    /// Saves a new or moved text box and redraws the preview.
+    private func saveTextBox(_ spot: [String: Any], words: String?) {
+        Task {
+            guard let placed = await viewModel.placeTextBox(spot, words: words) else {
+                quickEditBridge.sendDesign("native-tbox-spots", ["off": true])
+                return
+            }
+            quickEditBridge.sendDesign("native-tbox-blocks", [
+                "webBlocks": placed.blocks, "webCopyOverrides": placed.copy, "focusId": placed.id
+            ])
         }
     }
 
@@ -896,6 +929,13 @@ struct DesignView: View {
                     selectedPreviewSection = nil
                 case let .sectionList(list):
                     pageSectionList = list
+                case let .tboxPlace(spot):
+                    if (spot["moving"] as? String)?.isEmpty == false {
+                        saveTextBox(spot, words: nil)
+                    } else {
+                        newTextBoxWords = ""
+                        newTextBoxSpot = NewTextBoxSpot(spot: spot)
+                    }
                 case let .openChromeColor(targetId, ctaKey):
                     if let target = PreviewQuickEditColorTarget(rawValue: targetId) {
                         selectedChromeCtaKey = ctaKey
@@ -5210,6 +5250,36 @@ private struct PreviewQuickEditSheet: View {
             }
             .onAppear { draft = initialText }
         }
+    }
+}
+
+/// The words for a new text box, typed with the normal keyboard before the box is added.
+private struct NewTextBoxSheet: View {
+    @Binding var text: String
+    let onCancel: () -> Void
+    let onAdd: (String) -> Void
+    @FocusState private var focused: Bool
+
+    private var words: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Type your text", text: $text, axis: .vertical)
+                    .lineLimit(3...8)
+                    .focused($focused)
+            }
+            .navigationTitle("New text box")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Add") { onAdd(words) }.disabled(words.isEmpty)
+                }
+            }
+            .onAppear { focused = true }
+        }
+        .presentationDetents([.medium])
     }
 }
 

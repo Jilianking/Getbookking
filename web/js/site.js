@@ -1449,6 +1449,7 @@ function mapLoadedTenant(id, data, slug) {
         webPage: data.webPage && typeof data.webPage === 'object' ? data.webPage : {},
         webBlocks: data.webBlocks && typeof data.webBlocks === 'object' ? data.webBlocks : {},
         webHeaderBrand: (data.webHeaderBrand || '').toString(),
+        webHeaderCart: data.webHeaderCart !== false,
         webTabIcon: (data.webTabIcon || '').toString(),
         webLogoHeight: typeof data.webLogoHeight === 'number' ? data.webLogoHeight : 0,
         webSectionPhotos: data.webSectionPhotos && typeof data.webSectionPhotos === 'object' ? data.webSectionPhotos : {},
@@ -3347,6 +3348,8 @@ function applySectionLayouts(tenant) {
       else document.documentElement.removeAttribute(attr);
     });
   });
+  // A layout or alignment change can move the text a box sits by.
+  if (typeof alignTextBoxes === 'function') requestAnimationFrame(alignTextBoxes);
 }
 
 function coerceStyleMap(raw) {
@@ -3474,6 +3477,7 @@ function scheduleFitHeadlines() {
   requestAnimationFrame(function() {
     fitQueued = false;
     fitHeadlines();
+    if (typeof alignTextBoxes === 'function') alignTextBoxes();
   });
 }
 
@@ -3669,9 +3673,19 @@ function sectionPhotoAllowed(id) {
 function sectionPhotoFor(tenant, id) {
   var all = tenant && tenant.webSectionPhotos;
   var p = all && typeof all === 'object' ? all[id] : null;
+  // Photo left / right picked but no photo yet: the editor preview shows an empty "Add photo" box. Never on the live site.
+  if (p && p.placeholder === true && !p.url && sectionPhotoAllowed(id) && isWebDesignPreview()) {
+    return { url: '', side: p.side === 'right' ? 'right' : 'left', placeholder: true, id: id };
+  }
   if (!p || !p.url || !sectionPhotoAllowed(id)) return null;
   if (!/^https:\/\//.test(String(p.url))) return null;
-  return { url: String(p.url), side: p.side === 'right' ? 'right' : 'left' };
+  var ratio = Number(p.ratio);
+  return {
+    url: String(p.url),
+    side: p.side === 'right' ? 'right' : 'left',
+    // The crop frame picked in the editor (1 = square, 0.8 = portrait, 1.778 = wide). Older photos have none: portrait.
+    ratio: ratio > 0.4 && ratio < 3.5 ? ratio : 0.8
+  };
 }
 
 /** A section's built-in photo ([data-bk-own-media]): 'right' or 'none' when changed in the editor, else ''. */
@@ -3682,9 +3696,20 @@ function ownPhotoSideFor(tenant, id) {
   return p.side === 'right' || p.side === 'none' ? p.side : '';
 }
 
-function sectionPhotoHtml(photo) {
-  return '<div class="bk-sec-photo"><img src="' + esc(photo.url) + '" alt="" loading="lazy"></div>';
+/** Wide frames (Wide, Cinema) sit full width above or below the words; the others sit beside them. */
+function photoShape(photo) {
+  return photo && photo.ratio >= 1.5 ? 'wide' : 'beside';
 }
+
+function sectionPhotoHtml(photo) {
+  if (photo.placeholder) {
+    return '<div class="bk-sec-photo bk-sec-photo--empty" data-edit-key="sectionPhoto:' + esc(photo.id) + '" role="button" aria-label="Add photo"><span>Add photo</span></div>';
+  }
+  return '<div class="bk-sec-photo" style="--bk-photo-ratio:' + (Number(photo.ratio) || 0.8) + '"><img src="' + esc(photo.url) + '" alt="" loading="lazy"></div>';
+}
+
+/* About layouts that already have a picture of their own; their Layout choices place it, so no second one is added. */
+var OWN_ABOUT_MEDIA = /classic-about-media|stonecut-about-media/;
 
 /** Puts the section's own content in a column beside the photo, inside the section's root element. */
 function wrapSectionWithPhoto(html, photo) {
@@ -3692,7 +3717,7 @@ function wrapSectionWithPhoto(html, photo) {
   var close = html.lastIndexOf('</');
   if (open === -1 || close <= open) return html;
   return html.slice(0, open + 1) +
-    '<div class="bk-sec-photo-grid" data-photo-side="' + photo.side + '">' + sectionPhotoHtml(photo) +
+    '<div class="bk-sec-photo-grid" data-photo-side="' + photo.side + '" data-photo-shape="' + photoShape(photo) + '">' + sectionPhotoHtml(photo) +
     '<div class="bk-sec-photo-body">' + html.slice(open + 1, close) + '</div></div>' +
     html.slice(close);
 }
@@ -3720,9 +3745,16 @@ function applySectionPhotoToElement(el, photo) {
     grid.appendChild(bodyEl);
     el.appendChild(grid);
   } else {
-    grid.querySelector('.bk-sec-photo img').src = photo.url;
+    // Swap the box for the new one (an empty "Add photo" box becomes the photo, and back).
+    var holder = document.createElement('div');
+    holder.innerHTML = sectionPhotoHtml(photo);
+    var fresh = holder.firstChild;
+    var old = grid.querySelector('.bk-sec-photo');
+    if (old) grid.replaceChild(fresh, old);
+    else grid.insertBefore(fresh, grid.firstChild);
   }
   grid.setAttribute('data-photo-side', photo.side);
+  grid.setAttribute('data-photo-shape', photoShape(photo));
 }
 
 /** Editor preview: section photos from unsaved changes. */
@@ -3730,10 +3762,13 @@ function previewSectionPhotos(map) {
   var tenant = { webSectionPhotos: map || {} };
   [].forEach.call(document.querySelectorAll('[data-bk-section]'), function (el) {
     var id = el.getAttribute('data-bk-section');
-    applySectionPhotoToElement(el, sectionPhotoFor(tenant, id));
+    var hasOwn = !!el.querySelector('.classic-about-media,.stonecut-about-media');
+    applySectionPhotoToElement(el, hasOwn ? null : sectionPhotoFor(tenant, id));
     var own = ownPhotoSideFor(tenant, id);
     if (own) el.setAttribute('data-own-photo-side', own);
     else el.removeAttribute('data-own-photo-side');
+    // The photo column may have appeared or gone, so boxes go back to their places.
+    if (window.__bkBlocksTenant) placeTextBoxesIn(el, window.__bkBlocksTenant, id);
   });
 }
 
@@ -3757,14 +3792,18 @@ function renderPageSections(tenant, pageId, list) {
   window.__bkBlocksTenant = tenant;
   window.__bkPreviewBlocks = previewPageBlocks;
   window.__bkPreviewSectionPhotos = previewSectionPhotos;
+  window.__bkTbox = textBoxTools;
   list = list.concat(pageBlockSections(tenant, pageId));
+  window.__bkSectionIds = list.filter(function (s) { return s.html; }).map(function (s) { return s.id; });
   return orderPageSections(list, settings.order).map(function (section) {
     if (!section.html) return '';
     var saved = settings.sections[section.id];
     var hidden = !!(saved && saved.hidden === true);
     if (hidden && !editing) return '';
     var photo = sectionPhotoFor(tenant, section.id);
-    return stampPageSection(photo ? wrapSectionWithPhoto(section.html, photo) : section.html, section, hidden, ownPhotoSideFor(tenant, section.id));
+    if (photo && OWN_ABOUT_MEDIA.test(section.html)) photo = null;
+    var body = photo ? wrapSectionWithPhoto(section.html, photo) : section.html;
+    return stampPageSection(htmlWithTextBoxes(body, tenant, section.id), section, hidden, ownPhotoSideFor(tenant, section.id));
   }).join('');
 }
 
@@ -3963,8 +4002,187 @@ function previewPageBlocks(payload) {
       last = fresh;
     }
   });
+  [].forEach.call(document.querySelectorAll('[data-bk-section]'), function (el) {
+    placeTextBoxesIn(el, tenant, el.getAttribute('data-bk-section'));
+  });
+  alignTextBoxes();
   return true;
 }
+
+/* Text boxes placed anywhere inside a section: tenant.webBlocks entries
+   { type: 'inline', page, section, index, align }. `index` counts the section's own items (0 = first).
+   Their words are webCopyOverrides wc.block.{id}.body; an empty box never shows on the live site. */
+function textBoxesFor(tenant, sectionId) {
+  var all = tenant && tenant.webBlocks;
+  if (!all || typeof all !== 'object') return [];
+  return Object.keys(all).filter(function (id) {
+    var b = all[id];
+    return /^blk-[a-z0-9]{1,24}$/.test(id) && b && b.type === 'inline' && textBoxHome(b.section) === sectionId;
+  }).map(function (id) {
+    // A box moved here from another template's section goes at the end; its saved spot is untouched.
+    var moved = all[id].section !== sectionId;
+    return {
+      id: id, index: moved ? 999 : (parseInt(all[id].index, 10) || 0), align: all[id].textAlign,
+      anchor: moved ? '' : String(all[id].anchor || ''), pos: all[id].pos === 'before' ? 'before' : 'after'
+    };
+  }).sort(function (a, b) { return a.index - b.index || (a.id < b.id ? -1 : 1); });
+}
+
+/** Closest matching section, in order, for templates that don't have the one a box was saved in. */
+var TEXT_BOX_NEAREST = {
+  promo: ['book', 'info', 'about', 'location'], book: ['info', 'promo', 'location'],
+  info: ['location', 'book', 'promo'], location: ['info', 'book', 'promo'],
+  about: ['philosophy', 'promo'], philosophy: ['about', 'promo'],
+  featured: ['gallery', 'services', 'about'], gallery: ['featured', 'about'],
+  services: ['featured', 'about'], process: ['services', 'about'], shop: ['featured', 'gallery', 'services'],
+  reviews: ['about']
+};
+
+/** Which section on the page shows a box saved in `id`. Deleted added sections are not replaced. */
+function textBoxHome(id) {
+  var present = window.__bkSectionIds;
+  if (!present || present.indexOf(id) !== -1 || /^blk-/.test(id)) return id;
+  var near = (TEXT_BOX_NEAREST[id] || []).filter(function (n) { return present.indexOf(n) !== -1; })[0];
+  return near || present[0];
+}
+
+/* Side-by-side layouts: boxes go inside a text column, never between the columns or inside a picture. */
+var TEXT_BOX_COLUMNS = '.blade-info-half,.stonecut-info-card,.stonecut-about-copy,.classic-about-copy,.s12-phil-copy,.s12-info-half:not(.s12-info-map)';
+var TEXT_BOX_MEDIA = '.stonecut-about-media,.classic-about-media,.s12-phil-media,.s12-info-map';
+
+/** The element whose children are the section's items: single wrappers are stepped through. */
+function textBoxContainer(section) {
+  return textBoxStepIn(section.querySelector('.bk-sec-photo-body') || section);
+}
+
+function textBoxStepIn(el) {
+  for (;;) {
+    var kids = textBoxItems(el);
+    if (kids.length !== 1 || !kids[0].children.length || !/^(DIV|SECTION)$/.test(kids[0].tagName) ||
+        kids[0].hasAttribute('data-edit-key') || kids[0].classList.contains('bk-tbox-stack')) return el;
+    el = kids[0];
+  }
+}
+
+function textBoxItems(container) {
+  return [].filter.call(container.children, function (k) {
+    return !k.hasAttribute('data-bk-tbox') && !k.classList.contains('bk-tbox-spot') && !k.classList.contains('bk-color-band-hit');
+  });
+}
+
+/** Every place-able item in the section, looking inside text columns. */
+function textBoxAllItems(section) {
+  var all = [];
+  textBoxItems(textBoxContainer(section)).forEach(function (item) {
+    if (item.matches(TEXT_BOX_MEDIA)) return;
+    if (!item.matches(TEXT_BOX_COLUMNS)) { all.push(item); return; }
+    all = all.concat(textBoxItems(textBoxStepIn(item)));
+  });
+  return all;
+}
+
+function textBoxIsButton(el) {
+  return el.classList.contains('bk-tbox-stack') || el.hasAttribute('data-cta-key') || el.tagName === 'A' || el.tagName === 'BUTTON';
+}
+
+/** What a box remembers it sits under or above: the item's button or text key. */
+function textBoxItemKey(el) {
+  var own = el.getAttribute('data-cta-key') || el.getAttribute('data-edit-key');
+  if (own) return own;
+  var inside = [].filter.call(el.querySelectorAll('[data-cta-key],[data-edit-key]'), function (n) {
+    return !n.closest('[data-bk-tbox]');
+  })[0];
+  if (inside) return inside.getAttribute('data-cta-key') || inside.getAttribute('data-edit-key');
+  // Grids and the like carry no key of their own; name them so boxes can still hold on to them.
+  if (el.classList.contains('bk-home-shop')) return 'shopGrid';
+  return el.classList.length ? 'el:' + el.classList[0] : '';
+}
+
+/** A button and the boxes around it travel together, so layouts that move the button move them too. */
+function textBoxStack(item) {
+  if (item.classList.contains('bk-tbox-stack')) return item;
+  var stack = document.createElement('div');
+  stack.className = 'bk-tbox-stack';
+  item.parentNode.insertBefore(stack, item);
+  stack.appendChild(item);
+  return stack;
+}
+
+/** Undoes `textBoxStack` for stacks that no longer hold a box or a spot. */
+function textBoxUnstack(section) {
+  [].forEach.call(section.querySelectorAll('.bk-tbox-stack'), function (stack) {
+    if (stack.querySelector('[data-bk-tbox], .bk-tbox-spot')) return;
+    while (stack.firstChild) stack.parentNode.insertBefore(stack.firstChild, stack);
+    stack.parentNode.removeChild(stack);
+  });
+}
+
+/** Puts one box where it belongs: `anchor` is an item's key, 'photo' (under it) or 'end' (full width). */
+function textBoxInsert(section, node, where) {
+  if (where.anchor === 'end') { section.appendChild(node); return; }
+  if (where.anchor === 'photo') { (section.querySelector('.bk-sec-photo') || section).appendChild(node); return; }
+  var items = textBoxAllItems(section);
+  var at = -1;
+  for (var i = 0; where.anchor && i < items.length; i++) {
+    if (textBoxItemKey(items[i]) === where.anchor) { at = i; break; }
+  }
+  if (at === -1) {
+    // The item isn't on this template or layout any more: fall back to its place in the order.
+    var near = items[where.index];
+    if (near) near.parentNode.insertBefore(node, near);
+    else textBoxContainer(section).appendChild(node);
+    return;
+  }
+  var item = items[at];
+  if (textBoxIsButton(item)) {
+    var stack = textBoxStack(item);
+    var button = [].filter.call(stack.children, function (k) { return textBoxIsButton(k); })[0];
+    stack.insertBefore(node, where.pos === 'before' ? button : null);
+    return;
+  }
+  var next = items[at + 1] && items[at + 1].parentNode === item.parentNode ? items[at + 1] : null;
+  item.parentNode.insertBefore(node, where.pos === 'before' ? item : next);
+}
+
+/** A box lines up with the text it sits by: left, centered or right, whichever that text is (unless a side was chosen). */
+function alignTextBoxes() {
+  [].forEach.call(document.querySelectorAll('.bk-tbox'), function (box) {
+    var ref = box.previousElementSibling;
+    while (ref && (ref.hasAttribute('data-bk-tbox') || ref.classList.contains('bk-tbox-spot'))) ref = ref.previousElementSibling;
+    var shown = window.getComputedStyle(ref || box.parentNode).textAlign;
+    var side = shown === 'center' ? 'center' : (shown === 'right' || shown === 'end' ? 'right' : 'left');
+    if (box.getAttribute('data-bk-tbox-side') !== side) box.setAttribute('data-bk-tbox-side', side);
+  });
+}
+
+/** Removes and re-adds a section's text boxes. */
+function placeTextBoxesIn(section, tenant, sectionId) {
+  [].forEach.call(section.querySelectorAll('[data-bk-tbox]'), function (n) { n.parentNode.removeChild(n); });
+  textBoxUnstack(section);
+  textBoxesFor(tenant, sectionId).forEach(function (box) {
+    var node = document.createElement('div');
+    var align = box.align === 'left' || box.align === 'right' || box.align === 'center' ? box.align : '';
+    node.className = 'bk-tbox' + (align ? ' bk-tbox--' + align : '');
+    node.setAttribute('data-bk-tbox', box.id);
+    node.innerHTML = '<div class="bk-tbox-text">' + wcSpanMultiline(tenant, blockKey(box.id, 'body'), '') + '</div>';
+    textBoxInsert(section, node, box);
+  });
+}
+
+function htmlWithTextBoxes(html, tenant, sectionId) {
+  if (!textBoxesFor(tenant, sectionId).length) return html;
+  var holder = document.createElement('div');
+  holder.innerHTML = html;
+  if (!holder.firstElementChild) return html;
+  placeTextBoxesIn(holder.firstElementChild, tenant, sectionId);
+  return holder.innerHTML;
+}
+
+/** The web editor's design bridge uses the same rules for its placement spots. */
+var textBoxTools = {
+  container: textBoxContainer, items: textBoxAllItems, key: textBoxItemKey, columns: TEXT_BOX_COLUMNS,
+  isButton: textBoxIsButton, stack: textBoxStack, unstack: textBoxUnstack
+};
 
 /* ── footer.js ── */
 /* The Get Bookking footer: one shared footer whose blocks a shop switches on or off in the web
@@ -6400,6 +6618,8 @@ function updateShopCartNavCount(tenantId) {
   var cart = readShopCart(tenantId);
   var n = 0;
   for (var i = 0; i < cart.lines.length; i++) n += cart.lines[i].qty || 0;
+  // With the header cart switched off, the icon still appears once there's something to check out.
+  document.documentElement.classList.toggle('bk-cart-filled', n > 0);
   if (n > 0) {
     navCount.textContent = String(n);
     navCount.style.display = '';
@@ -8384,6 +8604,8 @@ function bindShopPage(tenant) {
   var drawer = document.getElementById('bk-shop-cart-drawer');
   var cartBtn = document.getElementById('bk-shop-nav-cart');
   if (!modal || !drawer || !cartBtn) return;
+  document.documentElement.classList.toggle('bk-cart-off', tenant.webHeaderCart === false);
+  updateShopCartNavCount(tenant.id);
   bindClassicMobileCartPlacement(cartBtn);
   bindShopCartLineDelegate();
   bindShopChromeDelegate();
@@ -9987,8 +10209,11 @@ function classicHomePage(tenant, services, opts) {
       ? ('<h2>' + siteTextSpanWithInlineEm('classicAboutHeading', aboutHeadingCustom) + '</h2>')
       : ('<h2>' + siteTextSpanWithInlineEm('classicAboutHeading', opts.aboutHeading) + '</h2>');
   }
-  var aboutPhotoHtml = tenant.classicAboutImageUrl
-    ? '<img class="classic-about-photo" data-edit-key="classicAboutImage" src="' + esc(tenant.classicAboutImageUrl) + '" alt="">'
+  // A photo added to About on another template (Photo left / right) shows here until one is chosen for this spot.
+  var aboutPhotoUrl = tenant.classicAboutImageUrl ||
+    (((tenant.webSectionPhotos || {}).about || {}).url || '');
+  var aboutPhotoHtml = /^https:\/\//.test(aboutPhotoUrl)
+    ? '<img class="classic-about-photo" data-edit-key="classicAboutImage" src="' + esc(aboutPhotoUrl) + '" alt="">'
     : '<div class="classic-about-photo classic-about-photo--empty" data-edit-key="classicAboutImage" role="button" aria-label="Add about photo"></div>';
   var aboutHtml = tenantShowAboutPage(tenant)
     ? '<section id="about" class="classic-about-section" data-bk-color-surface="about"' +
@@ -10362,7 +10587,7 @@ function luxeTenantProductCardsHtml(tenant, opts) {
         surfaceAttrs = studio12BkCardSurfaceAttrs(tenant, keyPrefix + pid);
       }
     }
-    productCards += '<button type="button" class="luxe-product-card luxe-product-card--btn"' + surfaceAttrs + ' data-product-id="' + esc(prod.id) + '">' + prodImg + (prod.category ? '<p class="luxe-product-category">' + esc(prod.category) + '</p>' : '') + '<h3>' + esc(prod.name) + '</h3>' + priceHtml + '</button>';
+    productCards += '<button type="button" class="luxe-product-card luxe-product-card--btn"' + surfaceAttrs + ' data-product-id="' + esc(prod.id) + '">' + prodImg + (prod.category ? '<p class="luxe-product-category">' + esc(prod.category) + '</p>' : '') + '<h3>' + esc(prod.name) + '</h3>' + (prod.description ? '<p class="luxe-product-desc">' + esc(String(prod.description).trim()) + '</p>' : '') + priceHtml + '</button>';
   }
   return productCards;
 }

@@ -108,7 +108,12 @@ enum SectionLayoutRules {
     /// Sections whose template markup can't take these layouts.
     private static let unsupported: [String: Set<String>] = ["studio-12-v1": ["gallery"]]
     /// Options that look the same as another one on a template.
-    private static let hiddenOptions: [String: [String: Set<String>]] = ["luxe-v1": ["about": ["splitFlip"]]]
+    private static let hiddenOptions: [String: [String: Set<String>]] = [
+        "luxe-v1": ["about": ["splitFlip"], "footer": ["split"]],
+        "stonecut-v1": ["header": ["book"]],
+        "blade-v1": ["footer": ["split"]],
+        "studio-12-v1": ["header": ["center"]]
+    ]
     /// Sections that can take Left / Center (/ Right) heading alignment.
     static let alignSlots: Set<String> = ["hero", "gallery", "services", "about", "team", "shop", "promo"]
     /// Built-in sections that can have a photo beside their content (added sections always can).

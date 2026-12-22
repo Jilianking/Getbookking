@@ -1315,6 +1315,7 @@ function mapLoadedTenant(id, data, slug) {
         webPage: data.webPage && typeof data.webPage === 'object' ? data.webPage : {},
         webBlocks: data.webBlocks && typeof data.webBlocks === 'object' ? data.webBlocks : {},
         webHeaderBrand: (data.webHeaderBrand || '').toString(),
+        webHeaderCart: data.webHeaderCart !== false,
         webTabIcon: (data.webTabIcon || '').toString(),
         webLogoHeight: typeof data.webLogoHeight === 'number' ? data.webLogoHeight : 0,
         webSectionPhotos: data.webSectionPhotos && typeof data.webSectionPhotos === 'object' ? data.webSectionPhotos : {},

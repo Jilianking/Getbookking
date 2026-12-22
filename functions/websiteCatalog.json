@@ -97,6 +97,7 @@
   "instagramHandle",
   "webBlocks",
   "webHeaderBrand",
+  "webHeaderCart",
   "webTabIcon",
   "webLogoHeight",
   "logoUrl",
@@ -113,7 +114,10 @@
   "studio12PhilosophyImagePixelHeight",
   "studio12BookCtaImageUrl",
   "studio12BookCtaImagePixelWidth",
-  "studio12BookCtaImagePixelHeight"
+  "studio12BookCtaImagePixelHeight",
+  "classicAboutImageUrl",
+  "classicAboutImagePixelWidth",
+  "classicAboutImagePixelHeight"
  ],
  "siteTextFields": [
   "tagline",

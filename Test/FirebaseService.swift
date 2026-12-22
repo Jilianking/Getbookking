@@ -1048,6 +1048,11 @@ class FirebaseService: ObservableObject {
         try await db.collection("tenants").document(tenantId).setData(updates, merge: true)
     }
 
+    /// Writes each field as given. `updateTenant` merges maps, so an entry removed from one would stay behind.
+    func replaceTenantFields(tenantId: String, updates: [String: Any]) async throws {
+        try await db.collection("tenants").document(tenantId).updateData(updates)
+    }
+
     func fetchTenantServices(tenantId: String) async throws -> [TenantService] {
         let snapshot = try await db.collection("tenants").document(tenantId).collection("services").getDocuments()
         let mapped = snapshot.documents.compactMap { doc -> TenantService? in

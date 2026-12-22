@@ -118,6 +118,23 @@
 }
 
 /* Photo beside a section's content (Photo layout: left or right). */
+.bk-sec-photo--empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 4 / 5;
+  max-height: 620px;
+  border: 2px dashed color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  cursor: pointer;
+  font: 600 14px/1 system-ui, sans-serif;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  opacity: .8;
+}
+.bk-sec-photo--empty:hover { opacity: 1; background: color-mix(in srgb, currentColor 10%, transparent); }
+@media (max-width: 720px) { .bk-sec-photo--empty { aspect-ratio: 4 / 3; } }
 .bk-sec-photo-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -134,15 +151,19 @@
 .bk-sec-photo img {
   display: block;
   width: 100%;
-  aspect-ratio: 4 / 5;
+  aspect-ratio: var(--bk-photo-ratio, 0.8);
   max-height: 620px;
   object-fit: cover;
   border-radius: 10px;
 }
+/* Wide frames (Wide, Cinema): a full-width band, above the words for Photo left and below them for Photo right. */
+.bk-sec-photo-grid[data-photo-shape="wide"] { grid-template-columns: minmax(0, 1fr); gap: clamp(20px, 3vw, 40px); }
+.bk-sec-photo-grid[data-photo-shape="wide"] .bk-sec-photo img { max-height: none; }
+/* Phones: one column, each photo keeps the shape chosen in the editor, at the full width. */
 @media (max-width: 720px) {
   .bk-sec-photo-grid { grid-template-columns: 1fr; gap: 24px; }
-  .bk-sec-photo-grid[data-photo-side="right"] .bk-sec-photo { order: 0; }
-  .bk-sec-photo img { aspect-ratio: 4 / 3; }
+  .bk-sec-photo-grid[data-photo-side="right"][data-photo-shape="beside"] .bk-sec-photo { order: 0; }
+  .bk-sec-photo img { max-height: 75vh; }
 }
 
 /* Button looks (webButtonStyles), set per button in the web editor. Solid is each template's own style. */
@@ -164,3 +185,41 @@
   text-underline-offset: 4px;
 }
 [data-cta-key][data-bk-btn-style="link"]:not([style*="color"]) { color: inherit !important; }
+
+/* Text boxes placed inside a section. */
+.bk-tbox {
+  position: relative;
+  grid-column: 1 / -1;
+  flex: 0 0 100%;
+  width: 100%;
+  max-width: 720px;
+  margin: 14px auto;
+  padding: 0 4px;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+/* A side chosen on the box wins over the section's alignment. */
+html body div.bk-tbox.bk-tbox--left, html body div.bk-tbox.bk-tbox--left .bk-tbox-text { text-align: left !important; }
+html body div.bk-tbox.bk-tbox--left { margin-left: 0; margin-right: auto; }
+html body div.bk-tbox.bk-tbox--center, html body div.bk-tbox.bk-tbox--center .bk-tbox-text { text-align: center !important; }
+html body div.bk-tbox.bk-tbox--right, html body div.bk-tbox.bk-tbox--right .bk-tbox-text { text-align: right !important; }
+html body div.bk-tbox.bk-tbox--right { margin-left: auto; margin-right: 0; }
+.bk-tbox:has(.bk-copy-empty:empty) { display: none; }
+/* A button with boxes around it. */
+.bk-tbox-stack { width: 100%; }
+.bk-tbox-stack > .bk-tbox { margin-left: auto; margin-right: auto; }
+.bk-sec-photo > .bk-tbox { margin-bottom: 0; }
+/* Inside a text column the box takes only its own height. */
+:is(.blade-info-half, .stonecut-info-card, .stonecut-about-copy, .classic-about-copy, .s12-phil-copy, .s12-info-half) :is(.bk-tbox, .bk-tbox-spot) { flex: 0 0 auto; }
+/* A box under a section heading sits with it instead of after the heading's large gap. */
+.luxe-section-heading:has(+ .bk-tbox) { margin-bottom: 0; }
+.luxe-section-heading + .bk-tbox { margin-bottom: 32px; }
+/* In a section that is itself a two-column grid (Blade's hours and location), the photo layout takes the full width. */
+.bk-sec-photo-grid { grid-column: 1 / -1; }
+.bk-sec-photo-body .blade-info-half { min-width: 0; }
+
+/* Lines up with the text it sits by (set in blocks.js); a side picked on the box wins. */
+.bk-tbox[data-bk-tbox-side="left"] { margin-left: 0; margin-right: auto; text-align: left; }
+.bk-tbox[data-bk-tbox-side="center"] { margin-left: auto; margin-right: auto; text-align: center; }
+.bk-tbox[data-bk-tbox-side="right"] { margin-left: auto; margin-right: 0; text-align: right; }

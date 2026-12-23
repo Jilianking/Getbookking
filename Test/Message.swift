@@ -211,6 +211,8 @@ struct Message: Codable, Identifiable {
     var mediaKinds: [String] = []
     /// "Delete from Get Bookking": hidden in the inbox only.
     var hiddenFromInbox: Bool = false
+    /// Shown right away while an Instagram reply is still being sent ("Sending…"); never saved.
+    var isPending: Bool = false
 
     enum MessageSender: String, Codable {
         case client = "client"

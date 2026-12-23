@@ -9365,8 +9365,8 @@ async function resolveBookingAlertRecipientUids(tenantId, bookingData, managerFl
   return [...recipientSet];
 }
 
-async function sendBookingAlertPush({ devices, title, body, data }) {
-  await deviceTokens.sendToDevices(devices, { title, body, data }, "sendBookingAlertPush");
+async function sendBookingAlertPush({ devices, title, body, data, minBadge }) {
+  await deviceTokens.sendToDevices(devices, { title, body, data }, "sendBookingAlertPush", { minBadge: minBadge || 0 });
 }
 
 /** Push copy: "Booking request" + service, or "Booking request for {artist}" + service. */
@@ -9432,6 +9432,7 @@ exports.onTenantBookingRequestCreated = functions
       devices,
       title,
       body,
+      minBadge: 1,
       data: {
         type: "booking_request",
         tenantId: String(tenantId),
@@ -9456,6 +9457,7 @@ async function notifyRescheduleRequest(tenantId, booking, requestId, when) {
     title: "Wants to reschedule",
     body: `${name} asked to reschedule their ${svc} on ${when}.`,
     data: { type: "booking_request", tenantId: String(tenantId), requestId: String(requestId) },
+    minBadge: 1,
   });
 }
 

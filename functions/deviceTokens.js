@@ -5,6 +5,7 @@
  */
 
 const admin = require("firebase-admin");
+const { unreadBadgeFor } = require("./unreadBadge");
 
 const FCM_CHUNK_SIZE = 500;
 /** Auth looks up at most 100 people per call. */
@@ -84,7 +85,7 @@ async function collectDevices(uids) {
         signedOut.push(record);
         return;
       }
-      const entry = byToken.get(token) || { token, records: [] };
+      const entry = byToken.get(token) || { token, uid: uniqueUids[i], records: [] };
       entry.records.push(record);
       byToken.set(token, entry);
     });
@@ -93,22 +94,39 @@ async function collectDevices(uids) {
   return [...byToken.values()];
 }
 
-/** Sends one notification to every phone, then drops the phones that no longer exist. */
-async function sendToDevices(devices, { title, body, data }, label) {
+/**
+ * Sends one notification to every phone, then drops the phones that no longer exist. Each phone
+ * is told the number to show on the app icon: that person's unread conversations plus new
+ * requests. `opts.minBadge` is the least it may show (a push about something new is at least 1,
+ * even if the new item isn't saved yet); `opts.badge === false` leaves the icon alone.
+ */
+async function sendToDevices(devices, { title, body, data }, label, opts) {
   const list = devices || [];
+  const options = opts || {};
+  const badges = new Map();
+  if (options.badge !== false) {
+    const uids = [...new Set(list.map((d) => d.uid).filter(Boolean))];
+    const counts = await Promise.all(uids.map((uid) => unreadBadgeFor(uid)));
+    uids.forEach((uid, n) => {
+      if (counts[n] === null) return;
+      badges.set(uid, Math.max(counts[n], options.minBadge || 0));
+    });
+  }
   for (let i = 0; i < list.length; i += FCM_CHUNK_SIZE) {
     const chunk = list.slice(i, i + FCM_CHUNK_SIZE);
     try {
-      // eslint-disable-next-line no-await-in-loop
-      const result = await admin.messaging().sendEachForMulticast({
-        tokens: chunk.map((d) => d.token),
-        notification: { title, body },
-        data: data || {},
-        apns: {
-          headers: { "apns-priority": "10" },
-          payload: { aps: { alert: { title, body }, sound: "default" } },
-        },
+      const messages = chunk.map((d) => {
+        const aps = { alert: { title, body }, sound: "default" };
+        if (badges.has(d.uid)) aps.badge = badges.get(d.uid);
+        return {
+          token: d.token,
+          notification: { title, body },
+          data: data || {},
+          apns: { headers: { "apns-priority": "10" }, payload: { aps } },
+        };
       });
+      // eslint-disable-next-line no-await-in-loop
+      const result = await admin.messaging().sendEach(messages);
       const dead = [];
       const failures = {};
       result.responses.forEach((r, n) => {

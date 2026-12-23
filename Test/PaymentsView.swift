@@ -1127,6 +1127,7 @@ struct DepositLinkSheet: View {
     @State private var amountText = ""
     @State private var clientChoice: DepositLinkClientChoice?
     @FocusState private var isAmountFocused: Bool
+    @State private var depositLinkCopied = false
 
     private var serviceAmountCents: Int {
         let value = Double(amountText.replacingOccurrences(of: ",", with: "")) ?? 0
@@ -1215,6 +1216,19 @@ struct DepositLinkSheet: View {
                                 .frame(maxWidth: .infinity)
                             }
                             .padding(.horizontal, 24)
+                            // One tap copies just the link as plain text (the share sheet's Copy and
+                            // press-and-hold selection needed a second try).
+                            Button {
+                                copyDepositLink(urlString)
+                            } label: {
+                                Label(depositLinkCopied ? "Copied" : "Copy link",
+                                      systemImage: depositLinkCopied ? "checkmark" : "doc.on.doc")
+                                    .font(.subheadline.weight(.medium))
+                                    .frame(maxWidth: .infinity, minHeight: 22)
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(AppDesign.brandWarm)
+                            .padding(.horizontal, 24)
                         }
                         .padding(.vertical, 8)
                     } else {
@@ -1279,6 +1293,18 @@ struct DepositLinkSheet: View {
     private func depositShareText(urlString: String) -> String {
         let amountLabel = CardCheckoutPricing.formatUSD(cents: serviceAmountCents)
         return "Pay your \(amountLabel) deposit: \(urlString)"
+    }
+
+    /// Plain URL only, so it pastes as a working link in Messages.
+    private func copyDepositLink(_ urlString: String) {
+        let pb = UIPasteboard.general
+        pb.items = []
+        pb.string = urlString
+        depositLinkCopied = true
+        Task {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            await MainActor.run { depositLinkCopied = false }
+        }
     }
 
     private func sendInMessages(urlString: String) {

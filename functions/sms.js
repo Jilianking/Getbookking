@@ -1816,7 +1816,8 @@ async function notifyInboundClientSms(tenantId, opts) {
         threadId: String(threadId),
       },
     },
-    "notifyInboundClientSms"
+    "notifyInboundClientSms",
+    { minBadge: 1 }
   );
 }
 

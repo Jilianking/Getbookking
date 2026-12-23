@@ -32,19 +32,10 @@ struct MessagesView: View {
     let sectionTitle: String
 
     private var visibleSummaries: [SmsThreadSummary] {
-        let access = authViewModel.teamAccess
-        let inbox = viewModel.threadSummaries.filter { !$0.isHiddenFromInbox }
-        if access.isOwner || access.accessRole == .manager {
-            // Studio inbox only — personal-line texts stay with that teammate.
-            return inbox.filter(\.isStudioLine)
-        }
-        if access.usesOwnSms, let uid = authViewModel.currentUserUid {
-            return inbox.filter { summary in
-                guard let assigned = summary.assignedMemberUid else { return false }
-                return assigned == uid
-            }
-        }
-        return []
+        viewModel.threadSummaries.visibleInbox(
+            access: authViewModel.teamAccess,
+            currentUserUid: authViewModel.currentUserUid
+        )
     }
 
     private var channelSummaries: [SmsThreadSummary] {
@@ -1296,7 +1287,14 @@ struct MessageThreadView: View {
     private func sendMessage() {
         let body = newMessage.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty else { return }
-        isLoading = true
+        // Instagram replies appear right away as "Sending…" and the box clears, so there's no wait;
+        // if it fails the words go back in the box with the error.
+        let instant = isInstagramThread && !authViewModel.isDemoMode
+        if instant {
+            newMessage = ""
+        } else {
+            isLoading = true
+        }
         Task {
             let summary = viewModel.summary(for: threadId)
             let ok = await viewModel.sendMessage(
@@ -1311,8 +1309,10 @@ struct MessageThreadView: View {
                 if ok {
                     newMessage = ""
                     isComposerFocused = false
+                } else if instant, newMessage.isEmpty {
+                    newMessage = body
                 }
-                isLoading = false
+                if !instant { isLoading = false }
             }
         }
     }
@@ -1413,6 +1413,7 @@ struct MessageBubble: View {
                                 content: text.isEmpty ? " " : message.content,
                                 isAdmin: isAdmin
                             )
+                                .opacity(message.isPending ? 0.55 : 1)
                                 .padding()
                                 .background(isAdmin ? AppDesign.messageSentBackground : AppDesign.searchBackground)
                                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -1422,6 +1423,10 @@ struct MessageBubble: View {
                 }
                 if let seenAt {
                     Text("Seen \(seenAt.formatted(date: .omitted, time: .shortened))")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                } else if message.isPending {
+                    Text("Sending…")
                         .font(.caption2)
                         .foregroundColor(.secondary)
                 } else {

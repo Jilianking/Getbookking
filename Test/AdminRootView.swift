@@ -179,6 +179,9 @@ struct AdminRootView: View {
     @State private var drawerState = DrawerState()
     @StateObject private var dashboardMetrics = DashboardViewModel()
     @State private var visitedSections: Set<AdminSection> = [.dashboard]
+    @Environment(\.scenePhase) private var scenePhase
+    /// Unread dots are saved per person, so the icon number counts the same conversations.
+    @ObservedObject private var readState = MessageReadState.shared
 
     /// Solo owners use Business settings only; hide Team from the drawer.
     private var drawerSections: [AdminSection] {
@@ -452,7 +455,15 @@ struct AdminRootView: View {
             openPendingNotificationThread()
         }
         // Cold launch from a notification: the tap came in before this screen existed.
-        .onAppear { openPendingNotificationThread() }
+        .onAppear {
+            openPendingNotificationThread()
+            if !authViewModel.isDemoMode { readState.start() }
+            AppIconBadge.set(iconBadgeCount)
+        }
+        .onChange(of: iconBadgeCount) { _, count in AppIconBadge.set(count) }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { AppIconBadge.set(iconBadgeCount) }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .tenantBusinessNameDidChange)) { _ in
             Task {
                 await sessionStore.refreshProfileAndTenant()
@@ -638,6 +649,16 @@ struct AdminRootView: View {
     /// Team members see their own avatar at the top; owners see the studio logo.
     private var drawerHeaderTenantLogoURL: String? {
         authViewModel.teamAccess.isOwner ? authViewModel.tenantLogoUrl : nil
+    }
+
+    /// The number on the app icon: unread conversations plus new requests.
+    private var iconBadgeCount: Int {
+        guard !authViewModel.isDemoMode else { return 0 }
+        let unreadThreads = sessionStore.smsThreads
+            .visibleInbox(access: authViewModel.teamAccess, currentUserUid: authViewModel.currentUserUid)
+            .filter { readState.isUnread($0) }
+            .count
+        return unreadThreads + badgeCount(for: .requests)
     }
 
     private func badgeCount(for section: AdminSection) -> Int {

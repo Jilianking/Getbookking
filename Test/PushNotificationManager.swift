@@ -166,6 +166,7 @@ final class PushNotificationManager: NSObject {
 
     func signOutEnded() {
         isSigningOut = false
+        AppIconBadge.set(0)
     }
 
     /// Opening the app signed out turns this phone's notifications off. Covers a sign-out that
@@ -175,6 +176,7 @@ final class PushNotificationManager: NSObject {
               Auth.auth().currentUser == nil, !isSigningOut, tokenRemoval == nil,
               !UserDefaults.standard.bool(forKey: Self.tokenIsOffKey) else { return }
         signOutCount += 1
+        AppIconBadge.set(0)
         lastSaved = nil
         needsSave = false
         startTokenRemoval()

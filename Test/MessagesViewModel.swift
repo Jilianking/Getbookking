@@ -389,14 +389,31 @@ class MessagesViewModel: ObservableObject {
             await MainActor.run { isSending = false }
             return true
         }
+        // Show it at once, dimmed, until Instagram accepts it.
+        var pending = message
+        pending.isPending = true
+        let pendingTime = pending.createdAt
+        await MainActor.run {
+            var list = messages[threadId] ?? []
+            list.append(pending)
+            messages[threadId] = list
+        }
+        func dropPending() {
+            messages[threadId]?.removeAll { $0.isPending && $0.createdAt == pendingTime }
+        }
         do {
             let returnedThreadId = try await firebaseService.sendMessage(message)
-            _ = await loadMessages(for: returnedThreadId)
-            await loadThreads()
             await MainActor.run { isSending = false }
+            // The real message replaces the dimmed one when the list reloads; don't make the person wait for it.
+            Task {
+                _ = await self.loadMessages(for: returnedThreadId)
+                await MainActor.run { dropPending() }
+                await self.loadThreads()
+            }
             return true
         } catch {
             await MainActor.run {
+                dropPending()
                 isSending = false
                 lastError = error.localizedDescription
             }

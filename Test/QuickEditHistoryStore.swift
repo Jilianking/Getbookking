@@ -29,6 +29,13 @@ enum QuickEditHistoryEntry: Equatable {
     case buttonColor(key: String, before: String, after: String)
     case surfaceColor(key: String, before: String, after: String)
     case sections(page: String, before: PageSectionsSnapshot, after: PageSectionsSnapshot)
+    case textBoxes(before: TextBoxSnapshot, after: TextBoxSnapshot)
+}
+
+/// Every text box placed inside a section (position, side) and its words, so Undo can put them back.
+/// Stored as JSON so it compares and copies easily.
+struct TextBoxSnapshot: Equatable {
+    var json: Data
 }
 
 /// A page's section order and which sections are hidden, so Undo can put both back.
@@ -141,6 +148,11 @@ final class QuickEditHistoryStore: ObservableObject {
     func recordSections(page: String, before: PageSectionsSnapshot, after: PageSectionsSnapshot) {
         guard !isApplyingHistory, before != after else { return }
         pushUndo(.sections(page: page, before: before, after: after))
+    }
+
+    func recordTextBoxes(before: TextBoxSnapshot, after: TextBoxSnapshot) {
+        guard !isApplyingHistory, before != after else { return }
+        pushUndo(.textBoxes(before: before, after: after))
     }
 
     func popUndo() -> QuickEditHistoryEntry? {

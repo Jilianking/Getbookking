@@ -1337,9 +1337,21 @@ class FirebaseService: ObservableObject {
                 weightOz: d["weightOz"] as? Double,
                 lengthIn: d["lengthIn"] as? Double,
                 widthIn: d["widthIn"] as? Double,
-                heightIn: d["heightIn"] as? Double
+                heightIn: d["heightIn"] as? Double,
+                sortOrder: d["sortOrder"] as? Int ?? Int.max
             )
         }
+        .sorted { $0.sortOrder < $1.sortOrder }
+    }
+
+    /// Saves a new shop order (same field the web editor and the live site use).
+    func setProductOrder(tenantId: String, orderedIds: [String]) async throws {
+        let batch = db.batch()
+        for (index, id) in orderedIds.enumerated() {
+            let ref = db.collection("tenants").document(tenantId).collection("products").document(id)
+            batch.setData(["sortOrder": index], forDocument: ref, merge: true)
+        }
+        try await batch.commit()
     }
 
     func createTenantProduct(
@@ -1354,7 +1366,8 @@ class FirebaseService: ObservableObject {
         weightOz: Double? = nil,
         lengthIn: Double? = nil,
         widthIn: Double? = nil,
-        heightIn: Double? = nil
+        heightIn: Double? = nil,
+        sortOrder: Int? = nil
     ) async throws -> String {
         var data: [String: Any] = [
             "name": name,
@@ -1363,6 +1376,7 @@ class FirebaseService: ObservableObject {
             "imageUrl": imageUrl,
             "isActive": isActive
         ]
+        if let sortOrder { data["sortOrder"] = sortOrder }
         let desc = description.trimmingCharacters(in: .whitespacesAndNewlines)
         if !desc.isEmpty { data["description"] = desc }
         if let sp = salePrice { data["salePrice"] = sp }

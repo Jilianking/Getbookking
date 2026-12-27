@@ -15,8 +15,10 @@ struct PreviewSectionToolbar: View {
     let info: PreviewSectionInfo
     var onColor: () -> Void
     var onDone: () -> Void
+    /// Logo settings, shown as a tool on the Header section only.
+    var logoPanel: AnyView? = nil
 
-    private enum Tool { case layout, photo, buttons, move }
+    private enum Tool { case layout, photo, buttons, move, logo, content }
 
     @State private var tool: Tool?
     @State private var showPhotoPicker = false
@@ -30,7 +32,9 @@ struct PreviewSectionToolbar: View {
     private var slot: String { SectionLayoutRules.slot(for: info) }
     private var layoutOptions: [SectionLayoutRules.Option] { SectionLayoutRules.layoutOptions(for: info, theme: theme) }
     private var canAlign: Bool { SectionLayoutRules.alignSlots.contains(slot) }
-    private var hasLayoutTool: Bool { !layoutOptions.isEmpty || canAlign }
+    /// The shared footer has its own arrangement, so the template footer layouts don't apply to it.
+    private var usesSharedFooter: Bool { slot == "footer" && viewModel.footerFlag("enabled", defaultOn: false) }
+    private var hasLayoutTool: Bool { !usesSharedFooter && (!layoutOptions.isEmpty || canAlign) }
     private var photoAllowed: Bool {
         // Classic and Stonecut About already have a photo; the site doesn't add a second one beside it.
         if info.sectionId == "about" && !theme.contains("luxe") { return false }
@@ -116,6 +120,8 @@ struct PreviewSectionToolbar: View {
                         actionButton(title: "Color", systemImage: "paintpalette") { tool = nil; onColor() }
                     }
                     if !info.buttons.isEmpty { toolButton(.buttons, title: info.buttons.count > 1 ? "Buttons" : "Button", systemImage: "capsule") }
+                    if slot == "footer" { toolButton(.content, title: "Content", systemImage: "list.bullet.rectangle") }
+                    if slot == "header", logoPanel != nil { toolButton(.logo, title: "Logo", systemImage: "crown") }
                     if info.isMovable { toolButton(.move, title: "Move", systemImage: "arrow.up.arrow.down") }
                     if info.isBlock, info.blockType == "faq" || info.blockType == "policies" {
                         let noun = info.blockType == "faq" ? "question" : "policy"
@@ -200,6 +206,8 @@ struct PreviewSectionToolbar: View {
         case .photo: photoPanel
         case .buttons: buttonsPanel
         case .move: movePanel
+        case .logo: logoPanel
+        case .content: PreviewFooterContentPanel(viewModel: viewModel, bridge: bridge)
         }
     }
 

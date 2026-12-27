@@ -23,8 +23,10 @@ enum DesignTab: String, CaseIterable {
     /// Boat / Fishing charter plan manage tabs.
     case charters
     case howItWorks
+    /// Site-wide settings (search and sharing).
+    case site
 
-    static let manageTabs: [DesignTab] = [.gallery, .book, .about, .team, .shop]
+    static let manageTabs: [DesignTab] = [.gallery, .book, .about, .team, .shop, .site]
 
     /// Manage segment tabs; omit `.team` when the tenant is Solo (no public team pages).
     static func manageTabs(showTeam: Bool) -> [DesignTab] {
@@ -34,11 +36,12 @@ enum DesignTab: String, CaseIterable {
     /// Charter plan uses fishing-site tabs; other plans keep Gallery / Book / About / Team / Shop.
     static func manageTabs(showTeam: Bool, isCharterPlan: Bool) -> [DesignTab] {
         if isCharterPlan {
-            return [.home, .charters, .howItWorks, .shop, .about, .book]
+            return [.home, .charters, .howItWorks, .shop, .about, .book, .site]
         }
         var tabs: [DesignTab] = [.gallery, .book, .about]
         if showTeam { tabs.append(.team) }
         tabs.append(.shop)
+        tabs.append(.site)
         return tabs
     }
 
@@ -51,6 +54,7 @@ enum DesignTab: String, CaseIterable {
         case .shop: return "Shop"
         case .charters: return "Charters"
         case .howItWorks: return "How it works"
+        case .site: return "Site"
         default: return rawValue.capitalized
         }
     }
@@ -125,6 +129,9 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
 
     // Home: appearance + hero + featured work
     @Published var displayName: String = ""
+    /// Google title and description (`seoTitle` / `seoDescription`). Empty means the site uses the business name.
+    @Published var seoTitle: String = ""
+    @Published var seoDescription: String = ""
     /// App business name from signup/settings (`businessName` / `users.business`); used as website fallback prompt.
     @Published var appBusinessName: String = ""
     @Published var logoUrl: String = ""
@@ -173,6 +180,8 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
     @Published var webButtonColors: [String: String] = [:]
     /// Per-band fill overrides keyed by `data-bk-surface-key` (Classic first). Empty → palette role token.
     @Published var webSurfaceColors: [String: String] = [:]
+    /// Gradient and fade-out backgrounds by surface key (same field as the web editor).
+    @Published var webSurfaceGradients: [String: [String: String]] = [:]
     /// Per-field text color overrides (`data-edit-key`). Empty → inherit.
     @Published var webTextColors: [String: String] = [:]
     /// Per-field font sizes in px (`data-edit-key`).
@@ -382,6 +391,8 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
     @Published var businessHoursWeekly: BusinessHoursWeekly = .defaultOfficeHours
     @Published var businessHoursExceptions: [BusinessHoursException] = []
     @Published var instagramHandle: String = ""
+    /// Shared footer settings (same `webFooter` field as the web editor).
+    @Published var webFooter: [String: Any] = [:]
     @Published var showContactOnPage: Bool = true
     @Published var showBusinessHoursOnPage: Bool = true
 
@@ -804,6 +815,35 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
         let normalized = WebColorPalettes.normalizeHex(hex)
         guard normalized.hasPrefix("#") else { return }
         await persistQuickEditStyleMap(field: "webSurfaceColors", key: fieldKey, value: normalized)
+    }
+
+    func surfaceGradient(forKey key: String) -> SurfaceGradient? {
+        SurfaceGradient(dictionary: webSurfaceGradients[key])
+    }
+
+    /// Sets (or clears) a section's gradient. The plain color under it is the "from" color, so text colors
+    /// and the color wells stay in step. Saved a moment later, like color changes.
+    @MainActor
+    func setSurfaceGradientLocally(key: String, _ gradient: SurfaceGradient?) {
+        guard Self.isPersistableQuickEditStyleKey(key) else { return }
+        if let gradient {
+            webSurfaceGradients[key] = gradient.dictionary
+            webSurfaceColors[key] = gradient.from
+        } else {
+            webSurfaceGradients.removeValue(forKey: key)
+        }
+    }
+
+    func persistSurfaceGradients(key: String) async {
+        guard let tid = tenantId, !blockIfDemoReadOnly() else { return }
+        let (grads, colors) = await MainActor.run { (webSurfaceGradients, webSurfaceColors) }
+        do {
+            var updates: [String: Any] = ["webSurfaceGradients": grads]
+            if let from = colors[key] { updates["webSurfaceColors"] = colors.merging([key: from]) { _, new in new } }
+            try await firebaseService.replaceTenantFields(tenantId: tid, updates: updates)
+        } catch {
+            await MainActor.run { errorMessage = error.localizedDescription }
+        }
     }
 
     /// Writes full in-memory style maps (Edit off / chrome teardown safety net).
@@ -1455,6 +1495,8 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
                 webPage = tenant?["webPage"] as? [String: Any] ?? [:]
                 webBlocks = tenant?["webBlocks"] as? [String: Any] ?? [:]
                 heroImageUrl = tenant?["heroImageUrl"] as? String ?? ""
+                seoTitle = tenant?["seoTitle"] as? String ?? ""
+                seoDescription = tenant?["seoDescription"] as? String ?? ""
                 if let w = Self.intFromFirestore(tenant?["heroImagePixelWidth"]),
                    let h = Self.intFromFirestore(tenant?["heroImagePixelHeight"]),
                    w > 0, h > 0 {
@@ -1639,6 +1681,10 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
                     )
                 }
                 instagramHandle = tenant?["instagramHandle"] as? String ?? ""
+                webFooter = tenant?["webFooter"] as? [String: Any] ?? [:]
+                webSurfaceGradients = (tenant?["webSurfaceGradients"] as? [String: Any] ?? [:]).reduce(into: [:]) { out, pair in
+                    if let g = SurfaceGradient(dictionary: pair.value) { out[pair.key] = g.dictionary }
+                }
                 showContactOnPage = tenant?["showContactOnPage"] as? Bool ?? true
                 showBusinessHoursOnPage = tenant?["showBusinessHoursOnPage"] as? Bool ?? true
                 shopEnabled = tenant?["shopEnabled"] as? Bool ?? false
@@ -2045,6 +2091,56 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
     /// Effective slider value: the saved height, or 40 (the web editor's default) when unset.
     var webLogoHeightForSlider: Int { webLogoHeight >= 24 ? min(webLogoHeight, 64) : 40 }
 
+    // MARK: Footer content
+
+    private var footerSaveTask: Task<Void, Never>?
+
+    static let footerMaxLinks = 6
+
+    func footerFlag(_ key: String, defaultOn: Bool) -> Bool {
+        webFooter[key] as? Bool ?? defaultOn
+    }
+
+    func footerText(_ key: String) -> String { webFooter[key] as? String ?? "" }
+
+    var footerLinks: [[String: String]] {
+        (webFooter["links"] as? [[String: Any]] ?? []).map {
+            ["label": $0["label"] as? String ?? "", "url": $0["url"] as? String ?? ""]
+        }
+    }
+
+    func setFooterFlag(_ key: String, _ value: Bool) { webFooter[key] = value; scheduleFooterSave() }
+    func setFooterText(_ key: String, _ value: String) { webFooter[key] = value; scheduleFooterSave() }
+    func setFooterLinks(_ links: [[String: String]]) { webFooter["links"] = links; scheduleFooterSave() }
+
+    /// What the live preview needs to redraw the footer.
+    var footerPreviewPayload: [String: Any] {
+        ["webFooter": webFooter, "instagramHandle": Self.normalizedInstagramHandle(instagramHandle), "keepSelected": true]
+    }
+
+    /// Saves footer settings a moment after the last change (typing sends many).
+    func scheduleFooterSave() {
+        footerSaveTask?.cancel()
+        footerSaveTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            guard !Task.isCancelled, let self else { return }
+            await self.saveFooterSettings()
+        }
+    }
+
+    func saveFooterSettings() async {
+        guard let tid = tenantId, !blockIfDemoReadOnly() else { return }
+        let updates: [String: Any] = [
+            "webFooter": webFooter,
+            "instagramHandle": Self.normalizedInstagramHandle(instagramHandle)
+        ]
+        do {
+            try await firebaseService.replaceTenantFields(tenantId: tid, updates: updates)
+        } catch {
+            await MainActor.run { errorMessage = error.localizedDescription }
+        }
+    }
+
     private var logoToolSaveTask: Task<Void, Never>?
 
     /// Saves header / size / tab icon a moment after the last change (slider drags send many).
@@ -2109,6 +2205,24 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
         } catch {
             await MainActor.run { errorMessage = error.localizedDescription }
             return nil
+        }
+    }
+
+    static let seoTitleLimit = 120
+    static let seoDescriptionLimit = 300
+
+    /// Saves the Google title and description. Same fields (and limits) as the AI assistant uses.
+    func saveSearchAndSharing(title: String, description: String) async -> Bool {
+        guard let tid = tenantId, !blockIfDemoReadOnly() else { return false }
+        let t = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.seoTitleLimit))
+        let d = String(description.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.seoDescriptionLimit))
+        do {
+            try await firebaseService.replaceTenantFields(tenantId: tid, updates: ["seoTitle": t, "seoDescription": d])
+            await MainActor.run { seoTitle = t; seoDescription = d }
+            return true
+        } catch {
+            await MainActor.run { errorMessage = error.localizedDescription }
+            return false
         }
     }
 
@@ -2250,6 +2364,62 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
             let saved = blocks
             await MainActor.run { webBlocks = saved }
             return (id, saved, copy)
+        } catch {
+            await MainActor.run { errorMessage = error.localizedDescription }
+            return nil
+        }
+    }
+
+    // MARK: Text box undo / redo
+
+    private func isInlineBlock(_ value: Any) -> Bool { (value as? [String: Any])?["type"] as? String == "inline" }
+
+    /// The saved text boxes and their words right now, for Undo / Redo.
+    func textBoxSnapshot() async -> TextBoxSnapshot? {
+        guard let tid = tenantId else { return nil }
+        guard let doc = try? await firebaseService.fetchTenant(tenantId: tid) else { return nil }
+        let blocks = (doc["webBlocks"] as? [String: Any] ?? [:]).filter { isInlineBlock($0.value) }
+        let copy = doc["webCopyOverrides"] as? [String: Any] ?? [:]
+        var words: [String: String] = [:]
+        for id in blocks.keys {
+            let key = "wc.block.\(id).body"
+            if let text = copy[key] as? String { words[key] = text }
+        }
+        let payload: [String: Any] = ["blocks": blocks, "words": words]
+        guard let json = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]) else { return nil }
+        return TextBoxSnapshot(json: json)
+    }
+
+    /// Runs a text box change and records it so Undo can reverse it.
+    func recordingTextBoxHistory<T>(_ history: QuickEditHistoryStore, _ action: () async -> T?) async -> T? {
+        let before = await textBoxSnapshot()
+        let result = await action()
+        if result != nil, let before, let after = await textBoxSnapshot() {
+            await MainActor.run { history.recordTextBoxes(before: before, after: after) }
+        }
+        return result
+    }
+
+    /// Puts every text box and its words back exactly as a snapshot had them. Returns the maps for the live preview.
+    func applyTextBoxSnapshot(_ snapshot: TextBoxSnapshot) async -> (blocks: [String: Any], copy: [String: Any])? {
+        guard let tid = tenantId, !blockIfDemoReadOnly() else { return nil }
+        guard let object = try? JSONSerialization.jsonObject(with: snapshot.json) as? [String: Any] else { return nil }
+        let want = object["blocks"] as? [String: Any] ?? [:]
+        let words = object["words"] as? [String: String] ?? [:]
+        do {
+            let doc = try await firebaseService.fetchTenant(tenantId: tid)
+            var blocks = doc?["webBlocks"] as? [String: Any] ?? [:]
+            var copy = doc?["webCopyOverrides"] as? [String: Any] ?? [:]
+            for (id, value) in blocks where isInlineBlock(value) {
+                blocks.removeValue(forKey: id)
+                copy.removeValue(forKey: "wc.block.\(id).body")
+            }
+            for (id, value) in want { blocks[id] = value }
+            for (key, text) in words { copy[key] = text }
+            try await firebaseService.replaceTenantFields(tenantId: tid, updates: ["webBlocks": blocks, "webCopyOverrides": copy])
+            let savedBlocks = blocks, savedCopy = copy
+            await MainActor.run { webBlocks = savedBlocks }
+            return (savedBlocks, savedCopy)
         } catch {
             await MainActor.run { errorMessage = error.localizedDescription }
             return nil
@@ -3282,6 +3452,7 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
             "sidebarIconColorHome": sidebarIconColorHome,
             "sidebarIconColorBooking": sidebarIconColorBooking,
             "webSurfaceColors": webSurfaceColors,
+            "webSurfaceGradients": webSurfaceGradients,
             "webButtonColors": webButtonColors,
             "webTextColors": webTextColors,
             "webTextFontSizes": webTextFontSizes,
@@ -3727,7 +3898,8 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
                 weightOz: weightOz,
                 lengthIn: lengthIn,
                 widthIn: widthIn,
-                heightIn: heightIn
+                heightIn: heightIn,
+                sortOrder: products.count
             )
             let descTrim = description.trimmingCharacters(in: .whitespacesAndNewlines)
             let product = Product(
@@ -3742,7 +3914,8 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
                 weightOz: weightOz,
                 lengthIn: lengthIn,
                 widthIn: widthIn,
-                heightIn: heightIn
+                heightIn: heightIn,
+                sortOrder: products.count
             )
             await MainActor.run { products.append(product); isUploadingProduct = false; invalidateWebPreview() }
         } catch {
@@ -3800,7 +3973,8 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
                 weightOz: weightOz,
                 lengthIn: lengthIn,
                 widthIn: widthIn,
-                heightIn: heightIn
+                heightIn: heightIn,
+                sortOrder: product.sortOrder
             )
             await MainActor.run {
                 if let idx = products.firstIndex(where: { $0.id == product.id }) {
@@ -3811,6 +3985,25 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
             }
         } catch {
             await MainActor.run { errorMessage = error.localizedDescription; isUploadingProduct = false }
+        }
+    }
+
+    /// Moves a product up or down in the shop and saves the order.
+    func moveProduct(_ product: Product, by step: Int) async {
+        guard let tid = tenantId, !blockIfDemoReadOnly() else { return }
+        guard let from = products.firstIndex(where: { $0.id == product.id }) else { return }
+        let to = from + step
+        guard products.indices.contains(to) else { return }
+        var list = products
+        list.insert(list.remove(at: from), at: to)
+        for i in list.indices { list[i].sortOrder = i }
+        let saved = list
+        await MainActor.run { products = saved }
+        do {
+            try await firebaseService.setProductOrder(tenantId: tid, orderedIds: saved.map(\.id))
+            await MainActor.run { invalidateWebPreview() }
+        } catch {
+            await MainActor.run { errorMessage = error.localizedDescription }
         }
     }
 

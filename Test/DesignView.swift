@@ -477,7 +477,7 @@ struct DesignView: View {
     /// Saves a new or moved text box and redraws the preview.
     private func saveTextBox(_ spot: [String: Any], words: String?) {
         Task {
-            guard let placed = await viewModel.placeTextBox(spot, words: words) else {
+            guard let placed = await viewModel.recordingTextBoxHistory(quickEditHistory, { await viewModel.placeTextBox(spot, words: words) }) else {
                 quickEditBridge.sendDesign("native-tbox-spots", ["off": true])
                 return
             }
@@ -1281,6 +1281,8 @@ struct DesignView: View {
                             )
                         case .howItWorks:
                             ManageHowItWorksTabContent(viewModel: viewModel)
+                        case .site:
+                            ManageSiteTabContent(viewModel: viewModel)
                         default:
                             EmptyView()
                         }
@@ -4428,10 +4430,7 @@ private struct DesignThemePickerBar: View {
                     isPresented: $isTemplatePickerPresented,
                     isDisabled: viewModel.isDesignChromeBusy
                 ) {
-                    Image(systemName: templateFamily.icon)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 14, height: 14)
+                    EmptyView()
                 } popover: {
                     DesignTemplatePickerPopover(
                         viewModel: viewModel,

@@ -72,6 +72,7 @@ struct PreviewQuickEditChrome: View {
     @AppStorage("quickEditFabPosY") private var storedFabPosY: Double = -1
     @State private var activeColorTarget: PreviewQuickEditColorTarget?
     @State private var activeColorSurface: PreviewColorSurface?
+    @State private var surfaceGradientSaveTask: Task<Void, Never>?
     @State private var activeSurfaceKey: String?
     @State private var focusedColorEdit: QuickEditInlineFocus?
     @State private var activeButtonColorKey: String?
@@ -142,9 +143,13 @@ struct PreviewQuickEditChrome: View {
             PreviewQuickEditColorSheet(
                 title: surfaceSheetTitle(surface, key: activeSurfaceKey),
                 initialHex: resolvedSurfaceHex(surface: surface, key: activeSurfaceKey),
+                showsStyle: activeSurfaceKey.map { Self.canStyleSurface(key: $0) } ?? false,
+                initialGradient: activeSurfaceKey.flatMap { viewModel.surfaceGradient(forKey: $0) },
                 onChange: { applySurfaceColor(surface: surface, hex: $0) },
+                onGradientChange: { applySurfaceGradient($0) },
                 onDismiss: {
                     // Flush keyed save before clearing baseline / active key.
+                    flushSurfaceGradientSave()
                     flushSurfaceColorSave()
                     commitSurfaceColorBaselineIfNeeded()
                     activeColorSurface = nil
@@ -263,14 +268,12 @@ struct PreviewQuickEditChrome: View {
                             surfaceKey: section.surfaceKey
                         )
                     },
-                    onDone: clearSelectedSection
+                    onDone: clearSelectedSection,
+                    logoPanel: AnyView(logoToolPanel)
                 )
             } else {
                 if isSidebarMenuExpanded, !isBackgroundPaintArmed, inlineFocus == nil {
                     sidebarChromeChipRow
-                }
-                if activeBuilderTool == .logo, !isBackgroundPaintArmed, inlineFocus == nil {
-                    logoToolPanel
                 }
                 if activeBuilderTool == .sections, !isBackgroundPaintArmed, inlineFocus == nil {
                     PreviewSectionsPanel(
@@ -302,7 +305,7 @@ struct PreviewQuickEditChrome: View {
                 guard let id = textBoxToDelete else { return }
                 finishTextEditing()
                 Task {
-                    if let blocks = await viewModel.deleteTextBox(id: id) {
+                    if let blocks = await viewModel.recordingTextBoxHistory(history, { await viewModel.deleteTextBox(id: id) }) {
                         bridge.sendDesign("native-tbox-blocks", ["webBlocks": blocks])
                     }
                 }
@@ -449,8 +452,7 @@ struct PreviewQuickEditChrome: View {
     private var addTextButton: some View {
         Button {
             setBackgroundPaintArmed(false)
-            bridge.showEmptyTextSlots()
-            // Also the places a new text box can go (home page).
+            // The places a new text box can go ("+ Text here").
             bridge.sendDesign("native-tbox-spots", [:])
         } label: {
             VStack(spacing: 4) {
@@ -468,7 +470,7 @@ struct PreviewQuickEditChrome: View {
         }
         .buttonStyle(.plain)
         .builderHelpSpot(.addText)
-        .accessibilityLabel("Show empty text slots")
+        .accessibilityLabel("Add a text box")
         .opacity(isBackgroundPaintArmed ? 0.45 : 1)
     }
 
@@ -580,7 +582,7 @@ struct PreviewQuickEditChrome: View {
                 Button {
                     finishTextEditing()
                     Task {
-                        if let blocks = await viewModel.setTextBoxAlign(id: id, side) {
+                        if let blocks = await viewModel.recordingTextBoxHistory(history, { await viewModel.setTextBoxAlign(id: id, side) }) {
                             bridge.sendDesign("native-tbox-blocks", ["webBlocks": blocks])
                         }
                     }
@@ -684,12 +686,6 @@ struct PreviewQuickEditChrome: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color(.systemBackground))
-                .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
-        )
     }
 
     private var collapsedFabButton: some View {
@@ -849,15 +845,13 @@ struct PreviewQuickEditChrome: View {
                 activeFieldEditor(focus: focus)
                     .frame(maxWidth: .infinity)
             } else {
-                // All six tools share the width; undo / redo stay on the right.
+                // All the tools share the width; undo / redo stay on the right.
                 HStack(alignment: .top, spacing: 0) {
                     compactBackgroundPaintWell.frame(maxWidth: .infinity)
                     compactTextColorWell.frame(maxWidth: .infinity)
                     addTextButton.frame(maxWidth: .infinity)
                     sidebarMenuButton.frame(maxWidth: .infinity)
                     builderToolButton(.sections, title: "Sections", systemImage: "list.bullet")
-                        .frame(maxWidth: .infinity)
-                    builderToolButton(.logo, title: "Logo", systemImage: "crown")
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -999,6 +993,13 @@ struct PreviewQuickEditChrome: View {
                 bridge.applySurfaceColors(viewModel.webSurfaceColors)
             }
             await viewModel.persistQuickEditSurfaceColor(fieldKey: key, hex: hex)
+        case let .textBoxes(before, after):
+            let snapshot = direction == .undo ? before : after
+            if let saved = await viewModel.applyTextBoxSnapshot(snapshot) {
+                await MainActor.run {
+                    bridge.sendDesign("native-tbox-blocks", ["webBlocks": saved.blocks, "webCopyOverrides": saved.copy])
+                }
+            }
         case let .sections(page, before, after):
             let snapshot = direction == .undo ? before : after
             let payload = await viewModel.applyPageSectionsSnapshot(page: page, snapshot: snapshot)
@@ -1371,6 +1372,33 @@ struct PreviewQuickEditChrome: View {
         pushPreviewColors(heroSlotOverride: heroOverride, fullBandPass: needsFullBandPass(surface))
     }
 
+    /// Areas that paint differently (a photo hero, the booking page root) stay on plain colors.
+    static func canStyleSurface(key: String) -> Bool {
+        let k = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        if k.isEmpty || k == "luxe.hero" || k == "charter.hero" || k.hasSuffix(".bookingPage") { return false }
+        return true
+    }
+
+    private func applySurfaceGradient(_ gradient: SurfaceGradient?) {
+        guard let key = activeSurfaceKey, !key.isEmpty else { return }
+        viewModel.setSurfaceGradientLocally(key: key, gradient)
+        bridge.sendDesign("surface-gradients", ["webSurfaceGradients": viewModel.webSurfaceGradients])
+        bridge.applySurfaceColors(viewModel.webSurfaceColors)
+        surfaceGradientSaveTask?.cancel()
+        surfaceGradientSaveTask = Task {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            guard !Task.isCancelled else { return }
+            await viewModel.persistSurfaceGradients(key: key)
+        }
+    }
+
+    private func flushSurfaceGradientSave() {
+        guard surfaceGradientSaveTask != nil, let key = activeSurfaceKey, !key.isEmpty else { return }
+        surfaceGradientSaveTask?.cancel()
+        surfaceGradientSaveTask = nil
+        Task { await viewModel.persistSurfaceGradients(key: key) }
+    }
+
     private func scheduleSurfaceColorSave(key: String, hex: String) {
         surfaceColorSaveTask?.cancel()
         surfaceColorSaveTask = Task {
@@ -1470,29 +1498,46 @@ private struct PreviewQuickEditColorSheet: View {
     let initialHex: String
     let onChange: (String) -> Void
     let onDismiss: () -> Void
+    /// Set for a section's own background: shows the Style tiles (Solid, Gradient, Fade out).
+    let showsStyle: Bool
+    let onGradientChange: (SurfaceGradient?) -> Void
 
     @State private var workingHex: String
     @State private var hexFieldText: String
+    @State private var gradient: SurfaceGradient?
+    @State private var editingTo = false
+    @State private var showDirectionPad = false
     @FocusState private var hexFieldFocused: Bool
 
     init(
         title: String,
         initialHex: String,
+        showsStyle: Bool = false,
+        initialGradient: SurfaceGradient? = nil,
         onChange: @escaping (String) -> Void,
+        onGradientChange: @escaping (SurfaceGradient?) -> Void = { _ in },
         onDismiss: @escaping () -> Void
     ) {
         self.title = title
         self.initialHex = initialHex
+        self.showsStyle = showsStyle
         self.onChange = onChange
+        self.onGradientChange = onGradientChange
         self.onDismiss = onDismiss
         let normalized = PreviewQuickEditHex.normalize(initialHex)
         _workingHex = State(initialValue: normalized)
         _hexFieldText = State(initialValue: PreviewQuickEditHex.digits(normalized))
+        _gradient = State(initialValue: initialGradient)
     }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                if showsStyle {
+                    styleSection
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                }
                 hexEditor
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
@@ -1561,7 +1606,165 @@ private struct PreviewQuickEditColorSheet: View {
         }
         guard canonical != workingHex else { return }
         workingHex = canonical
-        onChange(canonical)
+        guard var g = gradient else {
+            onChange(canonical)
+            return
+        }
+        // With a gradient, the picker edits whichever end is selected. The "from" color is also the plain color underneath.
+        if editingTo && !g.isFade {
+            g.to = canonical
+        } else {
+            g.from = canonical
+            onChange(canonical)
+        }
+        gradient = g
+        onGradientChange(g)
+    }
+
+    // MARK: Style (Solid, Gradient, Fade out)
+
+    private enum StyleChoice { case solid, gradient, fade }
+
+    private var styleChoice: StyleChoice {
+        guard let g = gradient else { return .solid }
+        return g.isFade ? .fade : .gradient
+    }
+
+    private func chooseStyle(_ choice: StyleChoice) {
+        let from = gradient?.from ?? workingHex
+        switch choice {
+        case .solid:
+            gradient = nil
+            editingTo = false
+            onGradientChange(nil)
+            return
+        case .gradient:
+            let to = (gradient.map { $0.isFade ? SurfaceGradient.darker(from) : $0.to }) ?? SurfaceGradient.darker(from)
+            gradient = SurfaceGradient(from: from, to: to, dir: gradient?.dir ?? "down")
+        case .fade:
+            gradient = SurfaceGradient(from: from, to: SurfaceGradient.transparent, dir: gradient?.dir ?? "down")
+            editingTo = false
+        }
+        showEnd(editingTo)
+        if let gradient { onGradientChange(gradient) }
+    }
+
+    private func showEnd(_ to: Bool) {
+        editingTo = to
+        guard let g = gradient else { return }
+        let hex = (to && !g.isFade) ? g.to : g.from
+        workingHex = PreviewQuickEditHex.normalize(hex)
+        hexFieldText = PreviewQuickEditHex.digits(workingHex)
+    }
+
+    private var styleSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                styleTile("Solid", .solid, AnyShapeStyle(Color(hex: gradient?.from ?? workingHex)))
+                styleTile("Gradient", .gradient, SurfaceGradient(from: gradient?.from ?? workingHex, to: (gradient.flatMap { $0.isFade ? nil : $0.to }) ?? SurfaceGradient.darker(gradient?.from ?? workingHex)).swiftUIGradient())
+                styleTile("Fade", .fade, SurfaceGradient(from: gradient?.from ?? workingHex, to: SurfaceGradient.transparent).swiftUIGradient())
+            }
+            if let g = gradient {
+                HStack(spacing: 10) {
+                    endChip("From", hex: g.from, isTo: false)
+                    if !g.isFade { endChip("To", hex: g.to, isTo: true) }
+                    directionChip(g)
+                }
+                if g.isFade {
+                    Text("Fades into the page")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    /// The chip that shows the current direction and opens the direction pad.
+    private func directionChip(_ g: SurfaceGradient) -> some View {
+        Button { showDirectionPad = true } label: {
+            HStack(spacing: 6) {
+                Text("Direction").font(.subheadline)
+                Spacer(minLength: 0)
+                Image(systemName: SurfaceGradient.arrowSymbol(for: g.dir)).font(.system(size: 13, weight: .semibold))
+            }
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.black.opacity(0.15), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Direction, \(SurfaceGradient.directionName(g.dir))")
+        .popover(isPresented: $showDirectionPad, arrowEdge: .top) {
+            directionPad(g)
+                .presentationCompactAdaptation(.popover)
+        }
+    }
+
+    /// 3 by 3 pad: eight directions around a round glow in the middle.
+    private func directionPad(_ g: SurfaceGradient) -> some View {
+        let current = SurfaceGradient.normalized(g.dir)
+        return VStack(spacing: 8) {
+            Text(g.isFade ? "Direction it fades" : "Direction")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(48), spacing: 6), count: 3), spacing: 6) {
+                ForEach(SurfaceGradient.padOrder, id: \.self) { dir in
+                    let on = current == dir
+                    Button {
+                        var next = g
+                        next.dir = dir
+                        gradient = next
+                        onGradientChange(next)
+                        showDirectionPad = false
+                    } label: {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(SurfaceGradient(from: "#E2E2E2", to: "#8E8E8E", dir: dir).swiftUIGradient())
+                            .frame(width: 48, height: 48)
+                            .overlay(
+                                Image(systemName: SurfaceGradient.arrowSymbol(for: dir))
+                                    .font(.system(size: dir == "radial" ? 8 : 16, weight: .bold))
+                                    .foregroundStyle(Color.black.opacity(0.6))
+                            )
+                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(on ? Color.primary : Color.black.opacity(0.15), lineWidth: on ? 2 : 1))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(SurfaceGradient.directionName(dir))
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            Text(SurfaceGradient.directionName(g.dir))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(14)
+    }
+
+    private func styleTile(_ label: String, _ choice: StyleChoice, _ fill: AnyShapeStyle) -> some View {
+        let on = styleChoice == choice
+        return Button { chooseStyle(choice) } label: {
+            VStack(spacing: 4) {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(fill)
+                    .frame(height: 38)
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(on ? Color.primary : Color.black.opacity(0.15), lineWidth: on ? 2 : 1))
+                Text(label).font(.caption.weight(on ? .semibold : .regular)).foregroundStyle(on ? Color.primary : Color.secondary)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func endChip(_ label: String, hex: String, isTo: Bool) -> some View {
+        let on = editingTo == isTo
+        return Button { showEnd(isTo) } label: {
+            HStack(spacing: 6) {
+                Circle().fill(Color(hex: hex)).frame(width: 18, height: 18).overlay(Circle().strokeBorder(Color.black.opacity(0.2), lineWidth: 1))
+                Text(label).font(.subheadline)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(on ? Color.primary : Color.black.opacity(0.15), lineWidth: on ? 2 : 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func commitHexFieldIfNeeded() {

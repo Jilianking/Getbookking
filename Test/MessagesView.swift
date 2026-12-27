@@ -564,7 +564,6 @@ struct ThreadRow: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 AppAvatarView(
-                    tenantLogoURL: nil,
                     accountPhotoURL: nil,
                     displayNameFallback: displayName.hasPrefix("@") ? String(displayName.dropFirst()) : displayName,
                     size: 44

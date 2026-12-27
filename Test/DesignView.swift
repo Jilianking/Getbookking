@@ -33,8 +33,18 @@ struct DesignView: View {
     @State private var selectedChromeColorTarget: PreviewQuickEditColorTarget?
     @State private var selectedChromeCtaKey: String?
     @State private var isQuickEditChromeCollapsed = false
+    /// Page section tapped in the Edit preview (section tools in the toolbar).
+    @State private var selectedPreviewSection: PreviewSectionInfo?
+    @State private var pageSectionList: PreviewSectionList?
+    /// The View button: draw the preview as a phone, or as a laptop-width page shrunk to fit.
+    @State private var previewViewport: PreviewViewport = .phone
+    /// Compact height means the phone is turned sideways.
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var quickEditSheet: QuickEditSheetPayload?
     @State private var quickEditHeroImageSheet = false
+    /// The spot tapped for a new text box, while its words are being typed.
+    @State private var newTextBoxSpot: NewTextBoxSpot?
+    @State private var newTextBoxWords = ""
     @State private var quickEditFeaturedSlot: QuickEditFeaturedSlotPayload?
     @State private var quickEditGallerySlot: QuickEditGallerySlotPayload?
     @State private var quickEditStudio12PhilosophySheet = false
@@ -47,8 +57,12 @@ struct DesignView: View {
     @State private var showGalleryPickerLoadError = false
     @State private var isColorPickerPresented = false
     @State private var isTemplatePickerPresented = false
-    @State private var showDesignHelpSheet = false
-    @AppStorage(DesignWebsiteHelpStore.seenKey) private var hasSeenDesignHelpSheet = false
+    /// Help labels drawn over the builder; nil when closed.
+    @State private var helpStep: BuilderHelpStep?
+    @AppStorage(DesignWebsiteHelpStore.overviewSeenKey) private var hasSeenHelpOverview = false
+    @AppStorage(DesignWebsiteHelpStore.toolsSeenKey) private var hasSeenHelpTools = false
+    /// Bumped when "?" is tapped so open toolbar panels close and don't sit under the labels.
+    @State private var closeToolPanelsRequest = 0
     var drawerState: DrawerState
     let sectionTitle: String
 
@@ -93,17 +107,20 @@ struct DesignView: View {
                 }
                 if !isShowingManage {
                     ToolbarItem(placement: .principal) {
-                        HStack(spacing: 12) {
+                        HStack(spacing: 8) {
                             if viewModel.hasTenant, !authViewModel.isDemoMode {
-                                Text("Edit")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(
-                                        isQuickEditEnabled ? AppDesign.textSecondary : AppDesign.textPrimary
-                                    )
-                                Toggle("", isOn: $isQuickEditEnabled)
-                                    .labelsHidden()
-                                    .toggleStyle(AppTwoToneSwitchToggleStyle())
-                                    .accessibilityLabel("Edit")
+                                HStack(spacing: 8) {
+                                    Text("Edit")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(
+                                            isQuickEditEnabled ? AppDesign.textSecondary : AppDesign.textPrimary
+                                        )
+                                    Toggle("", isOn: $isQuickEditEnabled)
+                                        .labelsHidden()
+                                        .toggleStyle(AppTwoToneSwitchToggleStyle())
+                                        .accessibilityLabel("Edit")
+                                }
+                                .builderHelpSpot(.editSwitch)
                             }
                             Button("Manage") {
                                 isQuickEditEnabled = false
@@ -112,10 +129,28 @@ struct DesignView: View {
                             }
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(AppDesign.textPrimary)
+                            .builderHelpSpot(.manage)
                             .appTourAnchor(
                                 .designWebsite,
                                 isActive: appTour.isStepActive(.designWebsite)
                             )
+                            if viewModel.hasTenant {
+                                Menu {
+                                    Picker("View", selection: $previewViewport) {
+                                        Label("Phone", systemImage: "iphone").tag(PreviewViewport.phone)
+                                        Label("Desktop", systemImage: "desktopcomputer").tag(PreviewViewport.desktop)
+                                    }
+                                } label: {
+                                    Text("View")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(AppDesign.textPrimary)
+                                        .fixedSize()
+                                        .builderHelpSpot(.view)
+                                }
+                                .accessibilityValue(previewViewport == .desktop ? "Desktop" : "Phone")
+                                // Sets the preview controls apart from the Edit / Manage switch.
+                                .padding(.leading, 12)
+                            }
                             if viewModel.hasTenant, URL(string: viewModel.safariSiteUrl) != nil {
                                 Button(action: openInSafari) {
                                     Image(systemName: "safari")
@@ -125,15 +160,16 @@ struct DesignView: View {
                             }
                         }
                     }
-                    if authViewModel.teamAccess.isOwner || authViewModel.isDemoMode {
+                    // Sideways there isn't room for the help labels.
+                    if authViewModel.teamAccess.isOwner || authViewModel.isDemoMode,
+                       verticalSizeClass != .compact {
                         ToolbarItem(placement: .navigationBarTrailing) {
-                            Button {
-                                showDesignHelpSheet = true
-                            } label: {
+                            Button(action: openHelp) {
                                 Image(systemName: "questionmark.circle")
                                     .foregroundStyle(AppDesign.textPrimary)
+                                    .builderHelpSpot(.help)
                             }
-                            .accessibilityLabel("Edit your site")
+                            .accessibilityLabel("Help")
                         }
                     }
                 }
@@ -145,6 +181,15 @@ struct DesignView: View {
                 if !showingManage {
                     presentDesignHelpIfNeeded()
                 }
+            }
+            .onChange(of: viewModel.hasTenant) { _, _ in
+                presentDesignHelpIfNeeded()
+            }
+            .onChange(of: isQuickEditEnabled) { _, _ in
+                presentDesignHelpIfNeeded()
+            }
+            .onChange(of: verticalSizeClass) { _, _ in
+                helpStep = nil
             }
             .task {
                 await viewModel.loadData(
@@ -166,7 +211,18 @@ struct DesignView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .tenantLogoDidChange)) { note in
                 if let url = note.userInfo?["logoUrl"] as? String {
+                    let previous = viewModel.logoUrl
                     viewModel.syncLogoUrlFromExternal(url)
+                    // Builder upload already set `logoUrl` and pushed the header. Settings (or
+                    // another screen) changing it is the case that still needs a preview paint.
+                    if previous != viewModel.logoUrl {
+                        quickEditBridge.sendDesign(
+                            "header-brand",
+                            viewModel.headerBrandPreviewPayload(bustCache: true)
+                        ) {
+                            viewModel.invalidateWebPreview()
+                        }
+                    }
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: .customDomainDidChange)) { _ in
@@ -178,13 +234,6 @@ struct DesignView: View {
                     viewModel.invalidateWebPreview()
                 }
             }
-            .sheet(isPresented: $showDesignHelpSheet, onDismiss: {
-                hasSeenDesignHelpSheet = true
-            }) {
-                DesignWebsiteHelpSheet {
-                    showDesignHelpSheet = false
-                }
-            }
             .sheet(item: $quickEditSheet) { payload in
                 PreviewQuickEditSheet(
                     fieldKey: payload.fieldKey,
@@ -192,6 +241,18 @@ struct DesignView: View {
                     initialText: payload.currentText,
                     viewModel: viewModel,
                     onDismiss: { quickEditSheet = nil }
+                )
+            }
+            .sheet(item: $newTextBoxSpot, onDismiss: {
+                quickEditBridge.sendDesign("native-tbox-spots", ["off": true])
+            }) { pending in
+                NewTextBoxSheet(
+                    text: $newTextBoxWords,
+                    onCancel: { newTextBoxSpot = nil },
+                    onAdd: { words in
+                        newTextBoxSpot = nil
+                        saveTextBox(pending.spot, words: words)
+                    }
                 )
             }
             .sheet(isPresented: $quickEditHeroImageSheet) {
@@ -399,6 +460,31 @@ struct DesignView: View {
             }
         }
         .navigationViewStyle(.stack)
+        // Over the whole screen, navigation bar included, so labels can point at its buttons.
+        .overlay {
+            if let step = helpStep {
+                DesignWebsiteHelpOverlay(step: step, onClose: closeHelp)
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    private struct NewTextBoxSpot: Identifiable {
+        let id = UUID()
+        let spot: [String: Any]
+    }
+
+    /// Saves a new or moved text box and redraws the preview.
+    private func saveTextBox(_ spot: [String: Any], words: String?) {
+        Task {
+            guard let placed = await viewModel.recordingTextBoxHistory(quickEditHistory, { await viewModel.placeTextBox(spot, words: words) }) else {
+                quickEditBridge.sendDesign("native-tbox-spots", ["off": true])
+                return
+            }
+            quickEditBridge.sendDesign("native-tbox-blocks", [
+                "webBlocks": placed.blocks, "webCopyOverrides": placed.copy, "focusId": placed.id
+            ])
+        }
     }
 
     private struct QuickEditSheetPayload: Identifiable {
@@ -687,9 +773,26 @@ struct DesignView: View {
     }
 
     /// Same path as `bookingUrl` with a cache-busting query so WKWebView reloads after Firestore updates (token bumps in `DesignViewModel`).
+    /// Debug builds only: `BK_PREVIEW_BASE=http://localhost:4005` (simulator launch env) previews a local
+    /// copy of the booking site at `{base}/{slug}`, to test site changes before they're deployed.
+    #if DEBUG
+    private static let debugLaunchStamp = String(Int(Date().timeIntervalSince1970))
+    #endif
+
+    private var previewBookingUrl: String {
+        #if DEBUG
+        if let base = ProcessInfo.processInfo.environment["BK_PREVIEW_BASE"], !base.isEmpty,
+           let slug = URL(string: viewModel.bookingUrl)?.host?.split(separator: ".").first {
+            // A fresh query each launch so the local copy's latest scripts load, not a cached page.
+            return base.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/" + slug + "?bk_local=" + Self.debugLaunchStamp
+        }
+        #endif
+        return viewModel.bookingUrl
+    }
+
     private var sitePreviewURL: URL? {
         guard viewModel.hasTenant, !viewModel.bookingUrl.isEmpty,
-              var components = URLComponents(string: viewModel.bookingUrl) else { return nil }
+              var components = URLComponents(string: previewBookingUrl) else { return nil }
         if isShowingManage, isCharterPlan {
             let suffix = managePreviewPathForCharterTab(selectedTab)
             if !suffix.isEmpty {
@@ -768,7 +871,9 @@ struct DesignView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color(.secondarySystemGroupedBackground))
             }
-            if viewModel.hasTenant, !authViewModel.isDemoMode {
+            // Sideways in Desktop view, the screen is short: the template and color row makes way for the page.
+            if viewModel.hasTenant, !authViewModel.isDemoMode,
+               !(previewViewport == .desktop && verticalSizeClass == .compact) {
                 DesignThemePickerBar(
                     viewModel: viewModel,
                     paletteName: activePaletteDisplayName,
@@ -779,8 +884,12 @@ struct DesignView: View {
                     isColorPickerPresented: $isColorPickerPresented,
                     isTemplatePickerPresented: $isTemplatePickerPresented
                 )
+                .builderHelpSpot(.themeBar)
             }
             ZStack(alignment: .bottom) {
+            // The same web view in both modes (so switching doesn't reload it): Desktop only changes its size and scale.
+            GeometryReader { geo in
+            let scale = previewViewport == .desktop ? min(1, geo.size.width / PreviewViewport.desktopWidth) : 1
             WebViewPreview(
             url: sitePreviewURL,
             height: nil,
@@ -813,6 +922,19 @@ struct DesignView: View {
                             surface: surface,
                             surfaceKey: surfaceKey
                         )
+                    }
+                case let .sectionSelect(section):
+                    selectedPreviewSection = section
+                case .sectionClear:
+                    selectedPreviewSection = nil
+                case let .sectionList(list):
+                    pageSectionList = list
+                case let .tboxPlace(spot):
+                    if (spot["moving"] as? String)?.isEmpty == false {
+                        saveTextBox(spot, words: nil)
+                    } else {
+                        newTextBoxWords = ""
+                        newTextBoxSpot = NewTextBoxSpot(spot: spot)
                     }
                 case let .openChromeColor(targetId, ctaKey):
                     if let target = PreviewQuickEditColorTarget(rawValue: targetId) {
@@ -940,7 +1062,13 @@ struct DesignView: View {
                 }
             }
         )
+            .frame(width: geo.size.width / scale, height: geo.size.height / scale)
+            .scaleEffect(scale, anchor: .topLeading)
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            .clipped()
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .builderHelpSpot(.preview)
 
                 if isQuickEditEnabled && viewModel.hasTenant && !authViewModel.isDemoMode {
                     PreviewQuickEditChrome(
@@ -953,6 +1081,9 @@ struct DesignView: View {
                         selectedChromeColorTarget: $selectedChromeColorTarget,
                         selectedChromeCtaKey: $selectedChromeCtaKey,
                         isChromeCollapsed: $isQuickEditChromeCollapsed,
+                        selectedSection: $selectedPreviewSection,
+                        pageSections: $pageSectionList,
+                        closePanelsRequest: closeToolPanelsRequest,
                         isBookingCanvasPreview: selectedTab == .book
                             && (activeTemplateFamily == .blade
                                 || activeTemplateFamily == .luxe
@@ -973,6 +1104,7 @@ struct DesignView: View {
         }
         .appCard()
         .onChange(of: isQuickEditEnabled) { _, enabled in
+            if !enabled { selectedPreviewSection = nil }
             if !enabled {
                 // Commit WKWebView text dirty buffer, then persist everything from ViewModel memory.
                 // Chrome is already leaving the tree — do not rely on its debounced Tasks.
@@ -1149,6 +1281,8 @@ struct DesignView: View {
                             )
                         case .howItWorks:
                             ManageHowItWorksTabContent(viewModel: viewModel)
+                        case .site:
+                            ManageSiteTabContent(viewModel: viewModel)
                         default:
                             EmptyView()
                         }
@@ -2088,9 +2222,42 @@ struct DesignView: View {
         InAppSafari.openSync(url, context: .general)
     }
 
+    private var helpStepForCurrentMode: BuilderHelpStep {
+        isQuickEditEnabled ? .tools : .overview
+    }
+
+    /// First open, and first time Edit is turned on: show that screen's labels once.
     private func presentDesignHelpIfNeeded() {
-        guard canShowDesignHelp, !hasSeenDesignHelpSheet, !showDesignHelpSheet else { return }
-        showDesignHelpSheet = true
+        Task { @MainActor in
+            // Let the buttons settle into place before reading where they are.
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            guard canShowDesignHelp, helpStep == nil, verticalSizeClass != .compact,
+                  viewModel.hasTenant || authViewModel.isDemoMode,
+                  !appTour.isActive else { return }
+            let step = helpStepForCurrentMode
+            guard !(step == .overview ? hasSeenHelpOverview : hasSeenHelpTools) else { return }
+            withAnimation(.easeInOut(duration: 0.2)) { helpStep = step }
+        }
+    }
+
+    private func openHelp() {
+        if isQuickEditEnabled {
+            // The labels need the toolbar on screen.
+            isQuickEditChromeCollapsed = false
+            closeToolPanelsRequest += 1
+            selectedPreviewSection = nil
+            quickEditBridge.sendDesign("native-clear-section", [:])
+        }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            withAnimation(.easeInOut(duration: 0.2)) { helpStep = helpStepForCurrentMode }
+        }
+    }
+
+    private func closeHelp() {
+        if helpStep == .overview { hasSeenHelpOverview = true }
+        if helpStep == .tools { hasSeenHelpTools = true }
+        withAnimation(.easeInOut(duration: 0.2)) { helpStep = nil }
     }
 
 }
@@ -4263,10 +4430,7 @@ private struct DesignThemePickerBar: View {
                     isPresented: $isTemplatePickerPresented,
                     isDisabled: viewModel.isDesignChromeBusy
                 ) {
-                    Image(systemName: templateFamily.icon)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 14, height: 14)
+                    EmptyView()
                 } popover: {
                     DesignTemplatePickerPopover(
                         viewModel: viewModel,
@@ -5088,6 +5252,36 @@ private struct PreviewQuickEditSheet: View {
     }
 }
 
+/// The words for a new text box, typed with the normal keyboard before the box is added.
+private struct NewTextBoxSheet: View {
+    @Binding var text: String
+    let onCancel: () -> Void
+    let onAdd: (String) -> Void
+    @FocusState private var focused: Bool
+
+    private var words: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Type your text", text: $text, axis: .vertical)
+                    .lineLimit(3...8)
+                    .focused($focused)
+            }
+            .navigationTitle("New text box")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Add") { onAdd(words) }.disabled(words.isEmpty)
+                }
+            }
+            .onAppear { focused = true }
+        }
+        .presentationDetents([.medium])
+    }
+}
+
 // MARK: - Icon + text field row
 struct IconFieldRow: View {
     let icon: String
@@ -5108,4 +5302,12 @@ struct IconFieldRow: View {
         .background(Color(.secondarySystemGroupedBackground))
         .cornerRadius(10)
     }
+}
+
+/// How wide the builder preview lays the page out.
+enum PreviewViewport {
+    case phone, desktop
+
+    /// A typical laptop browser width, so Desktop shows the layouts a laptop visitor sees.
+    static let desktopWidth: CGFloat = 1280
 }

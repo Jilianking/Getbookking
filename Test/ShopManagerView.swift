@@ -1599,14 +1599,21 @@ private struct ShopProductCatalogContent: View {
             .padding(.vertical, style == .embeddedManage ? 16 : 28)
         }
 
-        ForEach(filteredProducts) { product in
+        // Reordering is off while searching, because the list shows only some products.
+        let canReorder = searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && viewModel.products.count > 1
+        ForEach(Array(filteredProducts.enumerated()), id: \.element.id) { index, product in
+            let up: (() -> Void)? = canReorder && index > 0 ? { Task { await viewModel.moveProduct(product, by: -1) } } : nil
+            let down: (() -> Void)? = canReorder && index < filteredProducts.count - 1 ? { Task { await viewModel.moveProduct(product, by: 1) } } : nil
             if style == .hub {
-                ShopHubProductRow(product: product) {
+                ShopHubProductRow(product: product, showMove: canReorder, onMoveUp: up, onMoveDown: down) {
                     productFormMode = .edit(product)
                 }
             } else {
                 ShopManageProductRow(
                     product: product,
+                    showMove: canReorder,
+                    onMoveUp: up,
+                    onMoveDown: down,
                     onEdit: { productFormMode = .edit(product) },
                     onDelete: { Task { await viewModel.deleteProduct(product) } }
                 )
@@ -1635,10 +1642,33 @@ private struct ShopProductCatalogContent: View {
 
 private let shopAccentPurple = Color(red: 0.52, green: 0.34, blue: 0.84)
 
+/// Up / down arrows on a product row. An arrow that can't go further is dimmed.
+@ViewBuilder
+private func productMoveButtons(up: (() -> Void)?, down: (() -> Void)?) -> some View {
+    VStack(spacing: 6) {
+        Button { up?() } label: {
+            Image(systemName: "chevron.up").font(.caption.weight(.bold)).frame(width: 28, height: 24)
+        }
+        .disabled(up == nil)
+        .accessibilityLabel("Move up")
+        Button { down?() } label: {
+            Image(systemName: "chevron.down").font(.caption.weight(.bold)).frame(width: 28, height: 24)
+        }
+        .disabled(down == nil)
+        .accessibilityLabel("Move down")
+    }
+    .buttonStyle(.plain)
+    .foregroundStyle(.secondary)
+    .opacity(up == nil && down == nil ? 0.3 : 1)
+}
+
 // MARK: - Hub product row
 
 private struct ShopHubProductRow: View {
     let product: Product
+    var showMove: Bool = false
+    var onMoveUp: (() -> Void)? = nil
+    var onMoveDown: (() -> Void)? = nil
     let onEdit: () -> Void
 
     private var statusLabel: String {
@@ -1653,6 +1683,7 @@ private struct ShopHubProductRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
+            if showMove { productMoveButtons(up: onMoveUp, down: onMoveDown) }
             productThumb
             VStack(alignment: .leading, spacing: 4) {
                 Text(product.name)
@@ -1722,11 +1753,15 @@ private struct ShopHubProductRow: View {
 
 private struct ShopManageProductRow: View {
     let product: Product
+    var showMove: Bool = false
+    var onMoveUp: (() -> Void)? = nil
+    var onMoveDown: (() -> Void)? = nil
     let onEdit: () -> Void
     let onDelete: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
+            if showMove { productMoveButtons(up: onMoveUp, down: onMoveDown) }
             if !product.imageUrl.isEmpty, let url = URL(string: product.imageUrl) {
                 AsyncImage(url: url) { img in
                     img.resizable().scaledToFill()
@@ -1757,8 +1792,18 @@ private struct ShopManageProductRow: View {
                 if !product.category.isEmpty {
                     Text(product.category).font(.caption).foregroundStyle(.secondary)
                 }
-                Text("$\(String(format: "%.2f", product.price))")
+                if let sale = product.salePrice, sale > 0, sale < product.price {
+                    HStack(spacing: 6) {
+                        Text("$\(String(format: "%.2f", product.price))")
+                            .strikethrough()
+                            .foregroundStyle(.secondary)
+                        Text("$\(String(format: "%.2f", sale))")
+                    }
                     .font(.caption.weight(.semibold))
+                } else {
+                    Text("$\(String(format: "%.2f", product.price))")
+                        .font(.caption.weight(.semibold))
+                }
             }
             Spacer()
             Button("Edit", action: onEdit)
@@ -1816,6 +1861,7 @@ private struct ShopProductFormSheet: View {
     @State private var category: String
     @State private var description: String
     @State private var price: String
+    @State private var salePrice: String
     @State private var weightOz: String
     @State private var lengthIn: String
     @State private var widthIn: String
@@ -1829,6 +1875,18 @@ private struct ShopProductFormSheet: View {
 
     private var isEditing: Bool { editingProduct != nil }
 
+    private var parsedSalePrice: Double? {
+        guard let value = Double(salePrice.trimmingCharacters(in: .whitespaces)), value > 0 else { return nil }
+        return value
+    }
+
+    /// Same rule as the web editor: a sale price has to be lower than the price.
+    private var saleProblem: String? {
+        guard let sale = parsedSalePrice else { return nil }
+        let regular = Double(price.trimmingCharacters(in: .whitespaces)) ?? 0
+        return sale >= regular ? "The sale price needs to be lower than the price." : nil
+    }
+
     init(viewModel: DesignViewModel, editingProduct: Product?, onDismiss: @escaping () -> Void) {
         self.viewModel = viewModel
         self.editingProduct = editingProduct
@@ -1837,6 +1895,7 @@ private struct ShopProductFormSheet: View {
         _category = State(initialValue: editingProduct?.category ?? "")
         _description = State(initialValue: editingProduct?.description ?? "")
         _price = State(initialValue: editingProduct.map { String(format: "%.2f", $0.price) } ?? "")
+        _salePrice = State(initialValue: editingProduct?.salePrice.map { String(format: "%.2f", $0) } ?? "")
         _weightOz = State(initialValue: editingProduct?.weightOz.map { String(format: "%g", $0) } ?? "")
         _lengthIn = State(initialValue: editingProduct?.lengthIn.map { String(format: "%g", $0) } ?? "")
         _widthIn = State(initialValue: editingProduct?.widthIn.map { String(format: "%g", $0) } ?? "")
@@ -1905,6 +1964,27 @@ private struct ShopProductFormSheet: View {
                             TextField("0.00", text: $price)
                                 .keyboardType(.decimalPad)
                                 .font(.title3.weight(.medium))
+                        }
+                        Divider()
+                        Text("SALE PRICE (OPTIONAL)")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        HStack(alignment: .firstTextBaseline, spacing: 2) {
+                            Text("$")
+                                .font(.title3.weight(.medium))
+                                .foregroundStyle(.secondary)
+                            TextField("None", text: $salePrice)
+                                .keyboardType(.decimalPad)
+                                .font(.title3.weight(.medium))
+                        }
+                        if let problem = saleProblem {
+                            Text(problem)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                        } else {
+                            Text("Shown next to the regular price, which gets crossed out. Leave empty for no sale.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
                     }
                     .padding(14)
@@ -2083,6 +2163,7 @@ private struct ShopProductFormSheet: View {
     }
 
     private func save() async {
+        guard saleProblem == nil else { return }
         let parsedPrice = Double(price.trimmingCharacters(in: .whitespaces)) ?? 0
         let wOz = Double(weightOz.trimmingCharacters(in: .whitespaces))
         let lIn = Double(lengthIn.trimmingCharacters(in: .whitespaces))
@@ -2095,7 +2176,7 @@ private struct ShopProductFormSheet: View {
                 category: category,
                 description: description,
                 price: parsedPrice,
-                salePrice: product.salePrice,
+                salePrice: parsedSalePrice,
                 imageData: imageData,
                 isActive: isVisible,
                 weightOz: wOz,
@@ -2109,7 +2190,7 @@ private struct ShopProductFormSheet: View {
                 category: category,
                 description: description,
                 price: parsedPrice,
-                salePrice: nil,
+                salePrice: parsedSalePrice,
                 imageData: imageData,
                 isActive: isVisible,
                 weightOz: wOz,

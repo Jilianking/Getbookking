@@ -652,7 +652,6 @@ struct AppDrawerBadge: View {
 }
 
 struct AppAvatarView: View {
-    let tenantLogoURL: String?
     let accountPhotoURL: String?
     let displayNameFallback: String?
     var size: CGFloat = 44
@@ -662,9 +661,8 @@ struct AppAvatarView: View {
 
     private var resolvedImageURL: URL? {
         let a = accountPhotoURL?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        // Only the person's own photo. The website logo belongs to the website, never to app avatars.
         if !a.isEmpty, let u = URL(string: a) { return u }
-        let t = tenantLogoURL?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if !t.isEmpty, let u = URL(string: t) { return u }
         return nil
     }
 

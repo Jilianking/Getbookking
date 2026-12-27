@@ -177,17 +177,74 @@ html[data-bk-layout-shop="list"] :is(.luxe-shop-grid, .stonecut-shop-grid) {
   grid-template-columns: 1fr !important;
   max-width: 640px;
 }
+/* List: photo on the left, category / name / price stacked beside it (the card holds them as separate pieces). */
 html[data-bk-layout-shop="list"] .luxe-product-card {
-  display: flex;
-  gap: 16px;
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  column-gap: 16px;
+  align-content: center;
   align-items: center;
+  text-align: left;
+  min-width: 0;
 }
-html[data-bk-layout-shop="list"] .luxe-product-card img,
-html[data-bk-layout-shop="list"] .luxe-product-placeholder {
+html[data-bk-layout-shop="list"] .luxe-product-card > * {
+  grid-column: 2;
+  margin: 0;
+  text-align: left;
+  justify-content: flex-start;
+}
+html[data-bk-layout-shop="list"] .luxe-product-card > img,
+html[data-bk-layout-shop="list"] .luxe-product-card > .luxe-product-placeholder {
+  grid-column: 1;
+  grid-row: 1 / span 4;
   width: 96px;
   height: 96px;
-  flex: none;
-  margin-bottom: 0;
+  object-fit: cover;
+}
+html[data-bk-layout-shop="list"] .luxe-product-card > h3 { margin-top: 2px; }
+/* A product's description shows only in the list layout. */
+.luxe-product-card > .luxe-product-desc { display: none; }
+html[data-bk-layout-shop="list"] .luxe-product-card > .luxe-product-desc {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 0.85em;
+  line-height: 1.4;
+  opacity: 0.7;
+  margin-top: 2px;
+}
+/* Desktop: two columns of rows (bigger photo, text beside it), each with a thin line above. */
+@media (min-width: 769px) {
+  html[data-bk-layout-shop="list"] :is(.luxe-shop-grid, .stonecut-shop-grid) {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    max-width: 960px;
+    column-gap: 56px;
+    row-gap: 0;
+  }
+  html[data-bk-layout-shop="list"] :is(.luxe-shop-grid, .stonecut-shop-grid):has(> .luxe-product-card:only-child) {
+    grid-template-columns: minmax(0, 1fr) !important;
+    max-width: 460px;
+  }
+  html[data-bk-layout-shop="list"] #root .bk-home-shop:has(> .luxe-product-card:only-child) { max-width: 460px !important; }
+  html[data-bk-layout-shop="list"] :is(.luxe-shop-grid, .stonecut-shop-grid) > .luxe-product-card {
+    grid-template-columns: 140px minmax(0, 1fr);
+    column-gap: 22px;
+    padding: 18px 0;
+    border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+  }
+  html[data-bk-layout-shop="list"] :is(.luxe-shop-grid, .stonecut-shop-grid) > .luxe-product-card > img,
+  html[data-bk-layout-shop="list"] :is(.luxe-shop-grid, .stonecut-shop-grid) > .luxe-product-card > .luxe-product-placeholder {
+    width: 140px;
+    height: 140px;
+  }
+  html[data-bk-layout-shop="list"] :is(.luxe-shop-grid, .stonecut-shop-grid) > .luxe-product-card > h3 { font-size: 1.15em; }
+}
+/* The home page shop has its own width rules; keep the list narrow and centered there too. */
+html[data-bk-layout-shop="list"] #root .bk-home-shop {
+  max-width: 960px !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
 }
 
 html[data-bk-layout-about="stack"] .stonecut-about-inner {
@@ -327,14 +384,34 @@ html[data-bk-layout-footer="split"] .s12-footer-links {
     grid-row: auto;
   }
 
+  /* Phones: home page shop is a centered stack (photo over category, name, price). */
   html[data-bk-layout-shop="list"] .luxe-product-card {
-    align-items: flex-start;
-    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
   }
-  html[data-bk-layout-shop="list"] .luxe-product-card img,
-  html[data-bk-layout-shop="list"] .luxe-product-placeholder {
-    width: 72px;
-    height: 72px;
+  html[data-bk-layout-shop="list"] .luxe-product-card > * { text-align: center; justify-content: center; }
+  html[data-bk-layout-shop="list"] .luxe-product-card > img,
+  html[data-bk-layout-shop="list"] .luxe-product-card > .luxe-product-placeholder {
+    width: 90px;
+    height: 90px;
+    margin: 0 auto 8px;
+  }
+  html[data-bk-layout-shop="list"] .bk-home-shop { row-gap: 24px; padding-top: 20px; }
+  /* The full shop page lists everything, so it goes two across instead of one long column. */
+  html[data-bk-layout-shop="list"] .luxe-shop-grid:not(.bk-home-shop),
+  html[data-bk-layout-shop="list"] .stonecut-shop-grid:not(.bk-home-shop) {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    max-width: none;
+    gap: 20px 12px;
+  }
+  html[data-bk-layout-shop="list"] :is(.luxe-shop-grid, .stonecut-shop-grid):not(.bk-home-shop) .luxe-product-card > img,
+  html[data-bk-layout-shop="list"] :is(.luxe-shop-grid, .stonecut-shop-grid):not(.bk-home-shop) .luxe-product-card > .luxe-product-placeholder {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
+    object-fit: cover;
   }
 
   html[data-bk-layout-footer="split"] .classic-footer,
@@ -657,6 +734,88 @@ html[data-bk-layout-promo-align] [data-bk-surface-key$=".promo"] .luxe-promo-inn
   }
   html[data-bk-layout-promo="split"] .luxe-promo-cta {
     grid-column: 2;
-    grid-row: 1 / span 2;
+    grid-row: 1 / span 8;
   }
+  /* A button with its boxes keeps the button's place on the right. */
+  html[data-bk-layout-promo="split"] .luxe-promo-inner > .bk-tbox-stack {
+    grid-column: 2;
+    grid-row: 1 / span 8;
+    max-width: 300px;
+    text-align: center !important;
+  }
+  /* Added text boxes stay in the words column. */
+  html[data-bk-layout-promo="split"] .luxe-promo-inner > :is(.bk-tbox, .bk-tbox-spot) {
+    grid-column: 1;
+    max-width: none;
+    margin-left: 0;
+    margin-right: 0;
+  }
+  html[data-bk-layout-promo="split"]:not([data-bk-layout-promo-align]) .luxe-promo-inner > .bk-tbox {
+    text-align: left;
+  }
+}
+
+/* Shop two and three across: photos grow with their column (square) instead of staying 260px tall. */
+html[data-bk-layout-shop="two"] :is(.luxe-shop-grid, .stonecut-shop-grid) > .luxe-product-card > :is(img, .luxe-product-placeholder),
+html[data-bk-layout-shop="three"] :is(.luxe-shop-grid, .stonecut-shop-grid) > .luxe-product-card > :is(img, .luxe-product-placeholder) {
+  width: 100% !important;
+  height: auto !important;
+  aspect-ratio: 1;
+}
+/* A single product sits in the middle rather than in the left column. */
+html[data-bk-layout-shop="two"] :is(.luxe-shop-grid, .stonecut-shop-grid):has(> .luxe-product-card:only-child),
+html[data-bk-layout-shop="three"] :is(.luxe-shop-grid, .stonecut-shop-grid):has(> .luxe-product-card:only-child) {
+  grid-template-columns: minmax(0, 420px) !important;
+  justify-content: center;
+}
+
+/* Stacked About: one centred column with a wide photo on top. */
+html[data-bk-layout-about="stack"] .classic-about-inner-v2 {
+  max-width: 760px;
+  margin-left: auto;
+  margin-right: auto;
+  gap: 32px;
+}
+html[data-bk-layout-about="stack"] :is(.classic-about-media, .stonecut-about-media) {
+  order: -1;
+  width: 100%;
+}
+html[data-bk-layout-about="stack"] :is(.classic-about-photo, .stonecut-about-photo) {
+  aspect-ratio: 16 / 9 !important;
+}
+/* Centred unless an alignment is picked. */
+html[data-bk-layout-about="stack"]:not([data-bk-layout-about-align]) :is(.classic-about-copy, .stonecut-about-copy),
+html[data-bk-layout-about="stack"]:not([data-bk-layout-about-align]) :is(.classic-about-copy, .stonecut-about-copy) :is(h2, p, div) {
+  text-align: center;
+}
+html[data-bk-layout-about="stack"]:not([data-bk-layout-about-align]) :is(.classic-about-copy, .stonecut-about-copy) p {
+  margin-left: auto;
+  margin-right: auto;
+}
+html[data-bk-layout-about="stack"]:not([data-bk-layout-about-align]) .classic-about-copy .classic-stats {
+  justify-content: center;
+}
+
+/* Over a photo the words stay readable: a soft dark layer between the photo and the text. */
+html[data-bk-layout-hero="overlay"] :is(.classic-hero-right, .blade-hero-right, .stonecut-hero-right, .s12-hero-img-col)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.32), rgba(0, 0, 0, 0.5));
+}
+
+/* Four across (the default) with only one, two or three products: they sit in the middle, not on the left. */
+html:not([data-bk-layout-shop="list"]):not([data-bk-layout-shop="two"]):not([data-bk-layout-shop="three"]) :is(.luxe-shop-grid, .stonecut-shop-grid):has(> .luxe-product-card:only-child) {
+  grid-template-columns: minmax(0, 300px) !important;
+  justify-content: center;
+}
+html:not([data-bk-layout-shop="list"]):not([data-bk-layout-shop="two"]):not([data-bk-layout-shop="three"]) :is(.luxe-shop-grid, .stonecut-shop-grid):has(> .luxe-product-card:nth-child(2):last-child) {
+  grid-template-columns: repeat(2, minmax(0, 300px)) !important;
+  justify-content: center;
+}
+html:not([data-bk-layout-shop="list"]):not([data-bk-layout-shop="two"]):not([data-bk-layout-shop="three"]) :is(.luxe-shop-grid, .stonecut-shop-grid):has(> .luxe-product-card:nth-child(3):last-child) {
+  grid-template-columns: repeat(3, minmax(0, 300px)) !important;
+  justify-content: center;
 }

@@ -83,6 +83,7 @@ const PUBLIC_SITE_KEYS = [
   "webPage",
   "webBlocks",
   "webHeaderBrand",
+  "webHeaderCart",
   "webTabIcon",
   // Set in the website editor (and by the AI assistant); the live site only reads this public copy.
   "seoTitle",
@@ -93,6 +94,7 @@ const PUBLIC_SITE_KEYS = [
   "webLogoHeight",
   "webSectionPhotos",
   "webFooter",
+  "webSurfaceGradients",
   "bookingFormStyleId",
   "bookingMode",
   "workflow",
@@ -118,6 +120,9 @@ const PUBLIC_SITE_KEYS = [
   "studio12BookCtaImageUrl",
   "studio12BookCtaImagePixelWidth",
   "studio12BookCtaImagePixelHeight",
+  "classicAboutImageUrl",
+  "classicAboutImagePixelWidth",
+  "classicAboutImagePixelHeight",
   "studio12ProcessSteps",
   "charterFaqs",
   "charterBoats",
@@ -219,7 +224,9 @@ async function syncPublicSiteForTenant(firestore, tenantId, data) {
     const snap = await tx.get(ref);
     const ownerId = snap.exists ? ((snap.data() || {}).tenantId || "").toString() : "";
     if (ownerId && ownerId !== String(tenantId)) return true;
-    tx.set(ref, payload, { merge: true });
+    // Replace each field we send, rather than merging into it: a plain merge keeps map entries the
+    // owner removed (a deleted text box or section would come back on the site).
+    tx.set(ref, payload, { mergeFields: Object.keys(payload) });
     return false;
   });
   if (taken) {

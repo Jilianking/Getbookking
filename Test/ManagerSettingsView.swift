@@ -166,7 +166,6 @@ struct TeamMemberRow: View {
     @ViewBuilder
     private var avatar: some View {
         AppAvatarView(
-            tenantLogoURL: nil,
             accountPhotoURL: member.profilePhotoUrl.isEmpty ? nil : member.profilePhotoUrl,
             displayNameFallback: member.displayName,
             size: 44

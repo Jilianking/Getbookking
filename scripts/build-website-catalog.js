@@ -76,6 +76,54 @@ function textSpots() {
   return Object.keys(spots).sort().reduce((out, k) => ((out[k] = spots[k]), out), {});
 }
 
+/** Each template's home page sections: renderPageSections(tenant, 'home', [{ id, label, html }, ...]). */
+function homeSections() {
+  const out = {};
+  for (const family of ["classic", "luxe", "blade", "stonecut", "studio12"]) {
+    const source = fs.readFileSync(path.join(SITE_SRC, "templates", family + ".js"), "utf8");
+    const start = source.search(/renderPageSections\(tenant, 'home', \[/);
+    if (start === -1) throw new Error(family + ".js has no home section list");
+    const end = source.indexOf("])", start);
+    const block = source.slice(start, end);
+    const list = [];
+    const re = /\{\s*id:\s*'([a-z0-9-]+)',\s*label:\s*'([^']*)'/g;
+    let m;
+    while ((m = re.exec(block))) list.push({ id: m[1], label: m[2] });
+    out[family] = list;
+  }
+  return out;
+}
+
+/** Every button that can take a look (solid, outline, pill, link): the data-cta-key values in the site code. */
+function buttonKeys() {
+  const keys = new Set();
+  for (const dir of [SITE_SRC, path.join(SITE_SRC, "templates")]) {
+    for (const f of fs.readdirSync(dir).sort()) {
+      if (!f.endsWith(".js")) continue;
+      const source = fs.readFileSync(path.join(dir, f), "utf8");
+      const re = /data-cta-key="(wc\.[A-Za-z0-9_.]+)"/g;
+      let m;
+      while ((m = re.exec(source))) keys.add(m[1]);
+    }
+  }
+  return Array.from(keys).sort();
+}
+
+/** Layout choices per section, keyed by template family where a template changes them. */
+function layouts(templates) {
+  const app = fs.readFileSync(DESIGN_APP, "utf8");
+  const options = literal(app, "LAYOUT_OPTIONS");
+  const familyOfTheme = {};
+  templates.forEach((t) => { if (t.id) familyOfTheme[t.id] = t.family; });
+  const byFamily = (map) => Object.keys(map).reduce((o, theme) => ((o[familyOfTheme[theme] || theme] = map[theme]), o), {});
+  return {
+    options: Object.keys(options).reduce((o, slot) => ((o[slot] = options[slot].map((x) => ({ id: x.id, label: x.label }))), o), {}),
+    hidden: byFamily(literal(app, "LAYOUT_OPTION_HIDDEN")),
+    unsupported: byFamily(literal(app, "LAYOUT_UNSUPPORTED")),
+    alignSlots: literal(app, "ALIGN_SLOTS"),
+  };
+}
+
 function build() {
   const app = fs.readFileSync(DESIGN_APP, "utf8");
   const sandbox = { window: {} };
@@ -97,6 +145,9 @@ function build() {
     templateColors: literal(app, "DEFAULT_PALETTES"),
     palettes: sandbox.window.BK_PALETTES,
     textSpots: textSpots(),
+    layouts: layouts(templates),
+    homeSections: homeSections(),
+    buttons: buttonKeys(),
   };
   return JSON.stringify(catalog, null, 1) + "\n";
 }

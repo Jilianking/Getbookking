@@ -393,8 +393,11 @@ function classicHomePage(tenant, services, opts) {
       ? ('<h2>' + siteTextSpanWithInlineEm('classicAboutHeading', aboutHeadingCustom) + '</h2>')
       : ('<h2>' + siteTextSpanWithInlineEm('classicAboutHeading', opts.aboutHeading) + '</h2>');
   }
-  var aboutPhotoHtml = tenant.classicAboutImageUrl
-    ? '<img class="classic-about-photo" data-edit-key="classicAboutImage" src="' + esc(tenant.classicAboutImageUrl) + '" alt="">'
+  // A photo added to About on another template (Photo left / right) shows here until one is chosen for this spot.
+  var aboutPhotoUrl = tenant.classicAboutImageUrl ||
+    (((tenant.webSectionPhotos || {}).about || {}).url || '');
+  var aboutPhotoHtml = /^https:\/\//.test(aboutPhotoUrl)
+    ? '<img class="classic-about-photo" data-edit-key="classicAboutImage" src="' + esc(aboutPhotoUrl) + '" alt="">'
     : '<div class="classic-about-photo classic-about-photo--empty" data-edit-key="classicAboutImage" role="button" aria-label="Add about photo"></div>';
   var aboutHtml = tenantShowAboutPage(tenant)
     ? '<section id="about" class="classic-about-section" data-bk-color-surface="about"' +
@@ -422,7 +425,8 @@ function classicHomePage(tenant, services, opts) {
     { id: 'about', label: 'About', html: aboutHtml },
     { id: 'team', label: 'Team', html: teamHtml }
   ]);
-  return '<div class="tattoo-page classic-home classic-home-page">' +
+  var brandVars = brandSizeVars(tenant);
+  return '<div class="tattoo-page classic-home classic-home-page"' + (brandVars ? ' style="' + brandVars + '"' : '') + '>' +
     nav + heroHtml + sections + footerHtml + galleryLightboxShellHtml() + sidebar +
     '</div>';
 }

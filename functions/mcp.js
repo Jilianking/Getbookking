@@ -445,6 +445,9 @@ async function toolWebsite(ctx) {
   const slug = String(t.slug || "");
   const custom = t.customDomainStatus === "active" && t.customDomain ? "https://www." + String(t.customDomain).replace(/^www\./, "") : "";
   return textResult({
+    website_editing_tools: ctx.websiteEditingOn
+      ? "on for this connection (get_website_design and the update_website_* tools)"
+      : "off for this connection. If the owner expects them, the account connected here isn't the one that was switched on.",
     name: String((t.webCopyOverrides && t.webCopyOverrides["wc.site.displayName"]) || t.displayName || t.businessName || ""),
     website: custom || (slug ? `https://${slug}.getbookking.com` : ""),
     template: String(t.webThemeId || ""),
@@ -709,7 +712,7 @@ async function handleRpc(msg, auth, deps) {
           "show the preview, wait for a clear yes, then call again with the code. Never approve on the owner's behalf. " +
           "Times are in the shop's time zone. Share client contact details only when the owner asks." +
           (websiteOn
-            ? " Website: read get_website_design before changing anything. Website changes (update_website_text, update_website_style, " +
+            ? " Website: read get_website_design before changing anything. Website changes (update_website_text, update_website_style, update_website_layout, update_website_sections, update_website_products, update_website_photos, " +
               "restore_website_version) follow the same preview-and-approve steps, and every change can be undone."
             : ""),
       });
@@ -733,6 +736,8 @@ async function handleRpc(msg, auth, deps) {
         return reply({ ...textResult("Only the shop owner can use the AI assistant right now."), isError: true });
       }
       const ctx = { uid: auth.uid, tenantId: auth.tenantId, tenantRef, tenant, db: db() };
+      // get_website_info says whether the website editing tools are on for this connection (a quick way to see why they're missing).
+      if (name === "get_website_info") ctx.websiteEditingOn = await websiteEditOn(auth);
       let result;
       try {
         result = isAction ? await handleAction(ctx, name, args, deps, auth) : await handler(ctx, args, deps);

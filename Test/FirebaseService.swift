@@ -1048,6 +1048,11 @@ class FirebaseService: ObservableObject {
         try await db.collection("tenants").document(tenantId).setData(updates, merge: true)
     }
 
+    /// Writes each field as given. `updateTenant` merges maps, so an entry removed from one would stay behind.
+    func replaceTenantFields(tenantId: String, updates: [String: Any]) async throws {
+        try await db.collection("tenants").document(tenantId).updateData(updates)
+    }
+
     func fetchTenantServices(tenantId: String) async throws -> [TenantService] {
         let snapshot = try await db.collection("tenants").document(tenantId).collection("services").getDocuments()
         let mapped = snapshot.documents.compactMap { doc -> TenantService? in
@@ -1250,6 +1255,37 @@ class FirebaseService: ObservableObject {
         return url.absoluteString
     }
 
+    /// Website logo from the builder: keeps a see-through PNG background (JPEG would turn it white),
+    /// sized to 1024 px max. Saved as `tenants/{id}/logo-{time}.png|jpg`, like the web editor.
+    func uploadTenantWebLogo(tenantId: String, imageData: Data) async throws -> String {
+        var payload = ImageUploadPreprocessor.prepareJPEGForUpload(imageData, maxLongEdge: 1024, compressionQuality: 0.9)
+        var ext = "jpg"
+        var contentType = "image/jpeg"
+        if let image = UIImage(data: imageData), let cg = image.cgImage,
+           [.first, .last, .premultipliedFirst, .premultipliedLast].contains(cg.alphaInfo) {
+            let longEdge = max(image.size.width, image.size.height)
+            let scale = longEdge > 1024 ? 1024 / longEdge : 1
+            let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            format.opaque = false
+            let resized = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+                image.draw(in: CGRect(origin: .zero, size: size))
+            }
+            if let png = resized.pngData() {
+                payload = png
+                ext = "png"
+                contentType = "image/png"
+            }
+        }
+        let stamp = String(Int(Date().timeIntervalSince1970), radix: 36)
+        let ref = Storage.storage().reference().child("tenants/\(tenantId)/logo-\(stamp).\(ext)")
+        let metadata = StorageMetadata()
+        metadata.contentType = contentType
+        _ = try await ref.putDataAsync(payload, metadata: metadata)
+        return try await ref.downloadURL().absoluteString
+    }
+
     func deleteTenantLogoFile(tenantId: String) async throws {
         let ref = Storage.storage().reference().child("tenants/\(tenantId)/logo.jpg")
         try await ref.delete()
@@ -1301,9 +1337,21 @@ class FirebaseService: ObservableObject {
                 weightOz: d["weightOz"] as? Double,
                 lengthIn: d["lengthIn"] as? Double,
                 widthIn: d["widthIn"] as? Double,
-                heightIn: d["heightIn"] as? Double
+                heightIn: d["heightIn"] as? Double,
+                sortOrder: d["sortOrder"] as? Int ?? Int.max
             )
         }
+        .sorted { $0.sortOrder < $1.sortOrder }
+    }
+
+    /// Saves a new shop order (same field the web editor and the live site use).
+    func setProductOrder(tenantId: String, orderedIds: [String]) async throws {
+        let batch = db.batch()
+        for (index, id) in orderedIds.enumerated() {
+            let ref = db.collection("tenants").document(tenantId).collection("products").document(id)
+            batch.setData(["sortOrder": index], forDocument: ref, merge: true)
+        }
+        try await batch.commit()
     }
 
     func createTenantProduct(
@@ -1318,7 +1366,8 @@ class FirebaseService: ObservableObject {
         weightOz: Double? = nil,
         lengthIn: Double? = nil,
         widthIn: Double? = nil,
-        heightIn: Double? = nil
+        heightIn: Double? = nil,
+        sortOrder: Int? = nil
     ) async throws -> String {
         var data: [String: Any] = [
             "name": name,
@@ -1327,6 +1376,7 @@ class FirebaseService: ObservableObject {
             "imageUrl": imageUrl,
             "isActive": isActive
         ]
+        if let sortOrder { data["sortOrder"] = sortOrder }
         let desc = description.trimmingCharacters(in: .whitespacesAndNewlines)
         if !desc.isEmpty { data["description"] = desc }
         if let sp = salePrice { data["salePrice"] = sp }

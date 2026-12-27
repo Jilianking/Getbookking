@@ -6,6 +6,14 @@
 
 import SwiftUI
 import UIKit
+import PhotosUI
+import UniformTypeIdentifiers
+
+/// Builder tools that open a small panel above the Edit toolbar (the preview stays visible and updates live).
+enum PreviewBuilderTool: String {
+    case logo
+    case sections
+}
 
 struct QuickEditInlineFocus: Equatable, Identifiable {
     var id: String { key }
@@ -43,6 +51,7 @@ struct PreviewQuickEditChrome: View {
     var bridge: WebViewQuickEditBridge
     @ObservedObject var history: QuickEditHistoryStore
     @Binding var inlineFocus: QuickEditInlineFocus?
+    @State private var textBoxToDelete: String?
     @Binding var colorsDirty: Bool
     /// Band paint tap from the WebView (role + optional `data-bk-surface-key` in one value).
     @Binding var selectedSurfacePaint: PreviewSurfacePaintRequest?
@@ -50,6 +59,11 @@ struct PreviewQuickEditChrome: View {
     /// Classic per-button key from the last CTA paint tap (`data-cta-key`).
     @Binding var selectedChromeCtaKey: String?
     @Binding var isChromeCollapsed: Bool
+    /// Page section tapped in the preview; while set, the bar shows that section's tools.
+    @Binding var selectedSection: PreviewSectionInfo?
+    @Binding var pageSections: PreviewSectionList?
+    /// Changes when help opens: close the panels above the toolbar.
+    var closePanelsRequest = 0
     /// `/book` preview — Background well can show the booking canvas fill (`*.bookingPage`).
     var isBookingCanvasPreview: Bool = false
     /// Booking canvas key for the active theme (`blade.bookingPage` / `luxe.bookingPage`).
@@ -58,6 +72,7 @@ struct PreviewQuickEditChrome: View {
     @AppStorage("quickEditFabPosY") private var storedFabPosY: Double = -1
     @State private var activeColorTarget: PreviewQuickEditColorTarget?
     @State private var activeColorSurface: PreviewColorSurface?
+    @State private var surfaceGradientSaveTask: Task<Void, Never>?
     @State private var activeSurfaceKey: String?
     @State private var focusedColorEdit: QuickEditInlineFocus?
     @State private var activeButtonColorKey: String?
@@ -69,6 +84,11 @@ struct PreviewQuickEditChrome: View {
     /// When true, preview color taps (bands + CTA chrome) work; text/sheet taps are ignored.
     @State private var isBackgroundPaintArmed = false
     @State private var isSidebarMenuExpanded = false
+    /// Logo (and later Sections / Add / Footer) panel shown above the toolbar.
+    @State private var activeBuilderTool: PreviewBuilderTool?
+    @State private var logoPickerItem: PhotosPickerItem?
+    @State private var showLogoFileImporter = false
+    @State private var showLogoPhotoPicker = false
     @State private var colorChangeBaseline: (tokens: WebColorPaletteTokens, hero: String, sidebar: String, sidebarText: String, sidebarIcon: String, sidebarClose: String)?
     @State private var fieldColorBaseline: (key: String, hex: String)?
     @State private var textColorSaveTask: Task<Void, Never>?
@@ -123,9 +143,13 @@ struct PreviewQuickEditChrome: View {
             PreviewQuickEditColorSheet(
                 title: surfaceSheetTitle(surface, key: activeSurfaceKey),
                 initialHex: resolvedSurfaceHex(surface: surface, key: activeSurfaceKey),
+                showsStyle: activeSurfaceKey.map { Self.canStyleSurface(key: $0) } ?? false,
+                initialGradient: activeSurfaceKey.flatMap { viewModel.surfaceGradient(forKey: $0) },
                 onChange: { applySurfaceColor(surface: surface, hex: $0) },
+                onGradientChange: { applySurfaceGradient($0) },
                 onDismiss: {
                     // Flush keyed save before clearing baseline / active key.
+                    flushSurfaceGradientSave()
                     flushSurfaceColorSave()
                     commitSurfaceColorBaselineIfNeeded()
                     activeColorSurface = nil
@@ -149,6 +173,10 @@ struct PreviewQuickEditChrome: View {
                 }
             )
         }
+        .onChange(of: closePanelsRequest) { _, _ in
+            activeBuilderTool = nil
+            isSidebarMenuExpanded = false
+        }
         .onChange(of: selectedSurfacePaint) { _, request in
             guard let request else { return }
             presentColorSurface(request.surface, surfaceKey: request.surfaceKey)
@@ -160,6 +188,32 @@ struct PreviewQuickEditChrome: View {
         .onChange(of: inlineFocus) { _, focus in
             if focus != nil {
                 isSidebarMenuExpanded = false
+                activeBuilderTool = nil
+            }
+        }
+        .onChange(of: isSidebarMenuExpanded) { _, expanded in
+            if expanded { activeBuilderTool = nil }
+        }
+        .photosPicker(isPresented: $showLogoPhotoPicker, selection: $logoPickerItem, matching: .images)
+        .onChange(of: logoPickerItem) { _, item in
+            guard let item else { return }
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self),
+                   await viewModel.uploadLogo(imageData: data) {
+                    await MainActor.run { pushHeaderBrandPreview(bustCache: true) }
+                }
+                logoPickerItem = nil
+            }
+        }
+        .fileImporter(isPresented: $showLogoFileImporter, allowedContentTypes: [.png, .jpeg, .heic, .webP, .image]) { result in
+            guard case let .success(url) = result else { return }
+            Task {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                if let data = try? Data(contentsOf: url),
+                   await viewModel.uploadLogo(imageData: data) {
+                    await MainActor.run { pushHeaderBrandPreview(bustCache: true) }
+                }
             }
         }
         .onChange(of: isChromeCollapsed) { _, collapsed in
@@ -167,9 +221,12 @@ struct PreviewQuickEditChrome: View {
                 draggingFabPosition = nil
                 fabDragStartPosition = nil
                 isSidebarMenuExpanded = false
+                activeBuilderTool = nil
             }
         }
         .onDisappear {
+            bridge.setNativeSections(false)
+            selectedSection = nil
             setBackgroundPaintArmed(false)
             flushSurfaceColorSave()
             flushButtonColorSave()
@@ -183,6 +240,7 @@ struct PreviewQuickEditChrome: View {
             Task { await viewModel.persistAllQuickEditStyleMaps() }
         }
         .onAppear {
+            bridge.setNativeSections(!isBackgroundPaintArmed)
             bridge.syncStyleMapsFromViewModel(
                 buttons: viewModel.webButtonColors,
                 surfaces: viewModel.webSurfaceColors,
@@ -199,10 +257,59 @@ struct PreviewQuickEditChrome: View {
                 Spacer(minLength: 0)
                 chromeCollapseButton
             }
-            if isSidebarMenuExpanded, !isBackgroundPaintArmed, inlineFocus == nil {
-                sidebarChromeChipRow
+            if let section = selectedSection, !isBackgroundPaintArmed, inlineFocus == nil {
+                PreviewSectionToolbar(
+                    viewModel: viewModel,
+                    bridge: bridge,
+                    info: section,
+                    onColor: {
+                        selectedSurfacePaint = PreviewSurfacePaintRequest(
+                            surface: PreviewColorSurface(surfaceId: section.surface) ?? .card,
+                            surfaceKey: section.surfaceKey
+                        )
+                    },
+                    onDone: clearSelectedSection,
+                    logoPanel: AnyView(logoToolPanel)
+                )
+            } else {
+                if isSidebarMenuExpanded, !isBackgroundPaintArmed, inlineFocus == nil {
+                    sidebarChromeChipRow
+                }
+                if activeBuilderTool == .sections, !isBackgroundPaintArmed, inlineFocus == nil {
+                    PreviewSectionsPanel(
+                        viewModel: viewModel,
+                        bridge: bridge,
+                        list: pageSections,
+                        history: history,
+                        onOpened: { withAnimation(.easeInOut(duration: 0.18)) { activeBuilderTool = nil } }
+                    )
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(Color(.systemBackground))
+                            .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
+                    )
+                }
+                if let focus = inlineFocus, !isBackgroundPaintArmed, let boxId = viewModel.textBoxId(forFieldKey: focus.key) {
+                    textBoxBar(boxId)
+                }
+                controlPill
             }
-            controlPill
+        }
+        .confirmationDialog("Delete this text box?", isPresented: Binding(
+            get: { textBoxToDelete != nil },
+            set: { if !$0 { textBoxToDelete = nil } }
+        ), titleVisibility: .visible) {
+            Button("Delete", role: .destructive) {
+                guard let id = textBoxToDelete else { return }
+                finishTextEditing()
+                Task {
+                    if let blocks = await viewModel.recordingTextBoxHistory(history, { await viewModel.deleteTextBox(id: id) }) {
+                        bridge.sendDesign("native-tbox-blocks", ["webBlocks": blocks])
+                    }
+                }
+            }
         }
         .padding(.horizontal, 12)
         .padding(.top, 6)
@@ -272,7 +379,7 @@ struct PreviewQuickEditChrome: View {
             VStack(spacing: 4) {
                 Image(systemName: "line.3.horizontal")
                     .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 40, height: 40)
+                    .frame(width: 34, height: 34)
                     .background(isSidebarMenuExpanded ? Color.accentColor.opacity(0.15) : Color(.systemGray6))
                     .clipShape(Circle())
                     .overlay {
@@ -281,13 +388,16 @@ struct PreviewQuickEditChrome: View {
                                 .strokeBorder(Color.accentColor, lineWidth: 2)
                         }
                     }
-                Text("Sidebar")
+                Text("Menu")
                     .font(.caption2.weight(.medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .foregroundStyle(isSidebarMenuExpanded ? Color.accentColor : Color.secondary)
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(isSidebarMenuExpanded ? "Hide sidebar color tools" : "Sidebar color tools")
+        .builderHelpSpot(.menu)
+        .accessibilityLabel(isSidebarMenuExpanded ? "Hide menu color tools" : "Menu color tools")
         .accessibilityAddTraits(isSidebarMenuExpanded ? .isSelected : [])
         .opacity(isBackgroundPaintArmed ? 0.45 : 1)
     }
@@ -304,13 +414,14 @@ struct PreviewQuickEditChrome: View {
                 .clipShape(Circle())
         }
         .buttonStyle(.plain)
+        .builderHelpSpot(.collapse)
         .accessibilityLabel("Hide edit tools")
     }
 
     private func collapsedFloatingFAB(in containerSize: CGSize) -> some View {
         let position = resolvedFabPosition(in: containerSize)
         return HStack(spacing: 8) {
-            undoRedoButtons
+            undoRedoButtons(size: 40)
             collapsedFabButton
         }
         .position(position)
@@ -341,22 +452,240 @@ struct PreviewQuickEditChrome: View {
     private var addTextButton: some View {
         Button {
             setBackgroundPaintArmed(false)
-            bridge.showEmptyTextSlots()
+            // The places a new text box can go ("+ Text here").
+            bridge.sendDesign("native-tbox-spots", [:])
         } label: {
             VStack(spacing: 4) {
                 Image(systemName: "text.badge.plus")
                     .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 40, height: 40)
+                    .frame(width: 34, height: 34)
                     .background(Color(.systemGray6))
                     .clipShape(Circle())
-                Text("Text")
+                Text("Add")
                     .font(.caption2.weight(.medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .foregroundStyle(.secondary)
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Show empty text slots")
+        .builderHelpSpot(.addText)
+        .accessibilityLabel("Add a text box")
         .opacity(isBackgroundPaintArmed ? 0.45 : 1)
+    }
+
+    // MARK: - Builder tools (panels above the toolbar)
+
+    private func clearSelectedSection() {
+        bridge.sendDesign("native-clear-section", [:])
+        selectedSection = nil
+    }
+
+    private func builderToolButton(_ tool: PreviewBuilderTool, title: String, systemImage: String) -> some View {
+        let isOn = activeBuilderTool == tool
+        return Button {
+            setBackgroundPaintArmed(false)
+            isSidebarMenuExpanded = false
+            withAnimation(.easeInOut(duration: 0.18)) {
+                activeBuilderTool = isOn ? nil : tool
+            }
+        } label: {
+            VStack(spacing: 4) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 16, weight: .semibold))
+                    .frame(width: 34, height: 34)
+                    .background(isOn ? Color.accentColor.opacity(0.15) : Color(.systemGray6))
+                    .clipShape(Circle())
+                    .overlay {
+                        if isOn { Circle().strokeBorder(Color.accentColor, lineWidth: 2) }
+                    }
+                Text(title)
+                    .font(.caption2.weight(.medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .foregroundStyle(isOn ? Color.accentColor : Color.secondary)
+            }
+        }
+        .buttonStyle(.plain)
+        .builderHelpSpot(tool == .logo ? .logo : .sections)
+        .accessibilityLabel(isOn ? "Hide \(title.lowercased()) tools" : "\(title) tools")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .opacity(isBackgroundPaintArmed ? 0.45 : 1)
+    }
+
+    private var hasLogo: Bool { !viewModel.logoUrl.isEmpty }
+
+    private func pushHeaderBrandPreview(bustCache: Bool = false) {
+        bridge.sendDesign("header-brand", viewModel.headerBrandPreviewPayload(bustCache: bustCache)) {
+            viewModel.invalidateWebPreview()
+        }
+    }
+
+    /// Where the logo comes from, plus Remove. "Add logo" until there is one, then three dots.
+    /// (Logos often live in Files, e.g. a PNG from a designer, so both sources are offered.)
+    private var logoSourceMenu: some View {
+        Menu {
+            Button {
+                showLogoPhotoPicker = true
+            } label: {
+                Label("Choose from Photos", systemImage: "photo")
+            }
+            Button {
+                showLogoFileImporter = true
+            } label: {
+                Label("Choose from Files", systemImage: "folder")
+            }
+            if hasLogo {
+                Button(role: .destructive) {
+                    Task {
+                        await viewModel.removeLogo()
+                        await MainActor.run { pushHeaderBrandPreview() }
+                    }
+                } label: {
+                    Label("Remove Logo", systemImage: "trash")
+                }
+            }
+        } label: {
+            if hasLogo {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .frame(width: 32, height: 32)
+                    .background(Color(.systemGray6))
+                    .clipShape(Circle())
+            } else {
+                Text("Add logo")
+                    .font(.subheadline.weight(.semibold))
+            }
+        }
+        // Keep Remove last even when the menu opens upward (iOS would otherwise flip it to the top).
+        .menuOrder(.fixed)
+        .accessibilityLabel(hasLogo ? "Logo options" : "Add logo")
+    }
+
+    /// Header shows name / logo / both, logo size, browser tab icon, change or remove the logo.
+    /// Header changes preview live; everything saves to the same fields as the web editor.
+    private func finishTextEditing() {
+        bridge.commitDirtyEdits()
+        inlineFocus = nil
+    }
+
+    /// Move, align and delete for the text box being typed in. Size and color are in the bar below.
+    private func textBoxBar(_ id: String) -> some View {
+        HStack(spacing: 14) {
+            Button("Move") {
+                finishTextEditing()
+                bridge.sendDesign("native-tbox-spots", ["moving": id])
+            }
+            Spacer(minLength: 0)
+            ForEach([("left", "text.alignleft"), ("center", "text.aligncenter"), ("right", "text.alignright")], id: \.0) { side, icon in
+                Button {
+                    finishTextEditing()
+                    Task {
+                        if let blocks = await viewModel.recordingTextBoxHistory(history, { await viewModel.setTextBoxAlign(id: id, side) }) {
+                            bridge.sendDesign("native-tbox-blocks", ["webBlocks": blocks])
+                        }
+                    }
+                } label: {
+                    Image(systemName: icon).frame(width: 30, height: 30)
+                }
+                .accessibilityLabel("Align \(side)")
+            }
+            Spacer(minLength: 0)
+            Button("Delete", role: .destructive) { textBoxToDelete = id }
+        }
+        .font(.subheadline.weight(.semibold))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color(.systemBackground))
+                .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
+        )
+    }
+
+    private var logoToolPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Header shows")
+                    .font(.subheadline.weight(.medium))
+                Spacer(minLength: 8)
+                if viewModel.isUploadingLogo {
+                    ProgressView().controlSize(.small)
+                } else {
+                    logoSourceMenu
+                }
+            }
+
+            Picker("Header shows", selection: Binding(
+                get: { viewModel.webHeaderBrand },
+                set: { next in
+                    viewModel.webHeaderBrand = next
+                    bridge.sendDesign("header-brand", viewModel.headerBrandPreviewPayload)
+                    viewModel.scheduleLogoToolSave()
+                }
+            )) {
+                Text("Name").tag("name")
+                Text("Logo").tag("logo")
+                Text("Both").tag("both")
+            }
+            .pickerStyle(.segmented)
+            .disabled(!hasLogo)
+
+            HStack(spacing: 10) {
+                Text("Size")
+                    .font(.subheadline)
+                Slider(
+                    value: Binding(
+                        get: { Double(viewModel.webLogoHeightForSlider) },
+                        set: { next in
+                            viewModel.webLogoHeight = Int((next / 2).rounded() * 2)
+                            bridge.sendDesign("header-brand", viewModel.headerBrandPreviewPayload)
+                            viewModel.scheduleLogoToolSave()
+                        }
+                    ),
+                    in: 24...64
+                )
+                .accessibilityLabel("Header size")
+                Text("\(viewModel.webLogoHeightForSlider)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .frame(width: 26, alignment: .trailing)
+            }
+
+            Toggle("Cart icon", isOn: Binding(
+                get: { viewModel.webHeaderCart },
+                set: { show in
+                    viewModel.webHeaderCart = show
+                    bridge.sendDesign("header-cart", ["show": show])
+                    Task { await viewModel.setHeaderCart(show) }
+                }
+            ))
+            .font(.subheadline)
+
+            HStack(spacing: 10) {
+                Text("Tab icon")
+                    .font(.subheadline)
+                Picker("Browser tab icon", selection: Binding(
+                    get: { hasLogo ? viewModel.webTabIcon : "letter" },
+                    set: { next in
+                        viewModel.webTabIcon = next
+                        viewModel.scheduleLogoToolSave()
+                    }
+                )) {
+                    Text("Logo").tag("logo")
+                    Text("First letter").tag("letter")
+                }
+                .pickerStyle(.segmented)
+                .disabled(!hasLogo)
+            }
+
+            if !hasLogo {
+                Text("Add a logo to show it in your header and browser tab. A PNG with a see-through background looks best.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 
     private var collapsedFabButton: some View {
@@ -436,13 +765,16 @@ struct PreviewQuickEditChrome: View {
             }
         } label: {
             VStack(spacing: 4) {
-                PreviewColorWellCircle(hex: swatchColorHex, diameter: 40)
+                PreviewColorWellCircle(hex: swatchColorHex, diameter: 34)
                 Text(PreviewQuickEditColorTarget.text.label)
                     .font(.caption2.weight(.medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .foregroundStyle(.secondary)
             }
         }
         .buttonStyle(.plain)
+        .builderHelpSpot(.textColor)
         .accessibilityLabel("Edit text color")
         .opacity(isBackgroundPaintArmed ? 0.45 : 1)
     }
@@ -452,19 +784,22 @@ struct PreviewQuickEditChrome: View {
             setBackgroundPaintArmed(!isBackgroundPaintArmed)
         } label: {
             VStack(spacing: 4) {
-                PreviewColorWellCircle(hex: backgroundWellHex, diameter: 40)
+                PreviewColorWellCircle(hex: backgroundWellHex, diameter: 34)
                     .overlay {
                         if isBackgroundPaintArmed {
                             Circle()
                                 .strokeBorder(Color.accentColor, lineWidth: 2.5)
                         }
                     }
-                Text("Background")
+                Text("Fill")
                     .font(.caption2.weight(.medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .foregroundStyle(isBackgroundPaintArmed ? Color.accentColor : Color.secondary)
             }
         }
         .buttonStyle(.plain)
+        .builderHelpSpot(.fill)
         .accessibilityLabel(isBackgroundPaintArmed ? "Background paint on, tap to turn off" : "Paint background colors")
         .accessibilityAddTraits(isBackgroundPaintArmed ? .isSelected : [])
     }
@@ -487,7 +822,10 @@ struct PreviewQuickEditChrome: View {
             return
         }
         isBackgroundPaintArmed = armed
+        // Painting backgrounds uses taps on sections too, so section selection pauses meanwhile.
+        bridge.setNativeSections(!armed)
         if armed {
+            selectedSection = nil
             isSidebarMenuExpanded = false
             if inlineFocus != nil {
                 bridge.commitDirtyEdits()
@@ -499,27 +837,28 @@ struct PreviewQuickEditChrome: View {
     }
 
     private var controlPill: some View {
-        HStack(alignment: .center, spacing: 10) {
-            // Hide Background while editing text so font size + undo fit on screen.
-            if isBackgroundPaintArmed || inlineFocus == nil {
-                compactBackgroundPaintWell
-            }
-            compactTextColorWell
-            addTextButton
-            if isBackgroundPaintArmed || inlineFocus == nil {
-                sidebarMenuButton
-            }
-
+        HStack(alignment: .center, spacing: 6) {
             if !isBackgroundPaintArmed, let focus = inlineFocus {
+                // Editing text: color + add text, then font size, so undo still fits.
+                compactTextColorWell
+                addTextButton
                 activeFieldEditor(focus: focus)
                     .frame(maxWidth: .infinity)
             } else {
-                Spacer(minLength: 0)
+                // All the tools share the width; undo / redo stay on the right.
+                HStack(alignment: .top, spacing: 0) {
+                    compactBackgroundPaintWell.frame(maxWidth: .infinity)
+                    compactTextColorWell.frame(maxWidth: .infinity)
+                    addTextButton.frame(maxWidth: .infinity)
+                    sidebarMenuButton.frame(maxWidth: .infinity)
+                    builderToolButton(.sections, title: "Sections", systemImage: "list.bullet")
+                        .frame(maxWidth: .infinity)
+                }
             }
 
-            undoRedoButtons
+            undoRedoButtons(size: 32)
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 6)
         .padding(.vertical, inlineFocus == nil || isBackgroundPaintArmed ? 8 : 10)
         .background(
             RoundedRectangle(cornerRadius: 20, style: .continuous)
@@ -535,15 +874,15 @@ struct PreviewQuickEditChrome: View {
         }
     }
 
-    private var undoRedoButtons: some View {
-        HStack(spacing: 6) {
+    private func undoRedoButtons(size: CGFloat) -> some View {
+        HStack(spacing: size < 40 ? 4 : 6) {
             Button {
                 Task { await performHistory(.undo) }
             } label: {
                 Image(systemName: "arrow.uturn.backward")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(history.canUndo ? Color.primary : Color.secondary.opacity(0.35))
-                    .frame(width: 40, height: 40)
+                    .frame(width: size, height: size)
                     .background(Color(.systemGray6))
                     .clipShape(Circle())
             }
@@ -557,7 +896,7 @@ struct PreviewQuickEditChrome: View {
                 Image(systemName: "arrow.uturn.forward")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(history.canRedo ? Color.primary : Color.secondary.opacity(0.35))
-                    .frame(width: 40, height: 40)
+                    .frame(width: size, height: size)
                     .background(Color(.systemGray6))
                     .clipShape(Circle())
             }
@@ -654,6 +993,20 @@ struct PreviewQuickEditChrome: View {
                 bridge.applySurfaceColors(viewModel.webSurfaceColors)
             }
             await viewModel.persistQuickEditSurfaceColor(fieldKey: key, hex: hex)
+        case let .textBoxes(before, after):
+            let snapshot = direction == .undo ? before : after
+            if let saved = await viewModel.applyTextBoxSnapshot(snapshot) {
+                await MainActor.run {
+                    bridge.sendDesign("native-tbox-blocks", ["webBlocks": saved.blocks, "webCopyOverrides": saved.copy])
+                }
+            }
+        case let .sections(page, before, after):
+            let snapshot = direction == .undo ? before : after
+            let payload = await viewModel.applyPageSectionsSnapshot(page: page, snapshot: snapshot)
+            await MainActor.run {
+                bridge.sendDesign("page-sections", payload)
+                bridge.sendDesign("native-list-sections", [:])
+            }
         }
     }
 
@@ -1019,6 +1372,33 @@ struct PreviewQuickEditChrome: View {
         pushPreviewColors(heroSlotOverride: heroOverride, fullBandPass: needsFullBandPass(surface))
     }
 
+    /// Areas that paint differently (a photo hero, the booking page root) stay on plain colors.
+    static func canStyleSurface(key: String) -> Bool {
+        let k = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        if k.isEmpty || k == "luxe.hero" || k == "charter.hero" || k.hasSuffix(".bookingPage") { return false }
+        return true
+    }
+
+    private func applySurfaceGradient(_ gradient: SurfaceGradient?) {
+        guard let key = activeSurfaceKey, !key.isEmpty else { return }
+        viewModel.setSurfaceGradientLocally(key: key, gradient)
+        bridge.sendDesign("surface-gradients", ["webSurfaceGradients": viewModel.webSurfaceGradients])
+        bridge.applySurfaceColors(viewModel.webSurfaceColors)
+        surfaceGradientSaveTask?.cancel()
+        surfaceGradientSaveTask = Task {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            guard !Task.isCancelled else { return }
+            await viewModel.persistSurfaceGradients(key: key)
+        }
+    }
+
+    private func flushSurfaceGradientSave() {
+        guard surfaceGradientSaveTask != nil, let key = activeSurfaceKey, !key.isEmpty else { return }
+        surfaceGradientSaveTask?.cancel()
+        surfaceGradientSaveTask = nil
+        Task { await viewModel.persistSurfaceGradients(key: key) }
+    }
+
     private func scheduleSurfaceColorSave(key: String, hex: String) {
         surfaceColorSaveTask?.cancel()
         surfaceColorSaveTask = Task {
@@ -1118,29 +1498,46 @@ private struct PreviewQuickEditColorSheet: View {
     let initialHex: String
     let onChange: (String) -> Void
     let onDismiss: () -> Void
+    /// Set for a section's own background: shows the Style tiles (Solid, Gradient, Fade out).
+    let showsStyle: Bool
+    let onGradientChange: (SurfaceGradient?) -> Void
 
     @State private var workingHex: String
     @State private var hexFieldText: String
+    @State private var gradient: SurfaceGradient?
+    @State private var editingTo = false
+    @State private var showDirectionPad = false
     @FocusState private var hexFieldFocused: Bool
 
     init(
         title: String,
         initialHex: String,
+        showsStyle: Bool = false,
+        initialGradient: SurfaceGradient? = nil,
         onChange: @escaping (String) -> Void,
+        onGradientChange: @escaping (SurfaceGradient?) -> Void = { _ in },
         onDismiss: @escaping () -> Void
     ) {
         self.title = title
         self.initialHex = initialHex
+        self.showsStyle = showsStyle
         self.onChange = onChange
+        self.onGradientChange = onGradientChange
         self.onDismiss = onDismiss
         let normalized = PreviewQuickEditHex.normalize(initialHex)
         _workingHex = State(initialValue: normalized)
         _hexFieldText = State(initialValue: PreviewQuickEditHex.digits(normalized))
+        _gradient = State(initialValue: initialGradient)
     }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                if showsStyle {
+                    styleSection
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                }
                 hexEditor
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
@@ -1209,7 +1606,165 @@ private struct PreviewQuickEditColorSheet: View {
         }
         guard canonical != workingHex else { return }
         workingHex = canonical
-        onChange(canonical)
+        guard var g = gradient else {
+            onChange(canonical)
+            return
+        }
+        // With a gradient, the picker edits whichever end is selected. The "from" color is also the plain color underneath.
+        if editingTo && !g.isFade {
+            g.to = canonical
+        } else {
+            g.from = canonical
+            onChange(canonical)
+        }
+        gradient = g
+        onGradientChange(g)
+    }
+
+    // MARK: Style (Solid, Gradient, Fade out)
+
+    private enum StyleChoice { case solid, gradient, fade }
+
+    private var styleChoice: StyleChoice {
+        guard let g = gradient else { return .solid }
+        return g.isFade ? .fade : .gradient
+    }
+
+    private func chooseStyle(_ choice: StyleChoice) {
+        let from = gradient?.from ?? workingHex
+        switch choice {
+        case .solid:
+            gradient = nil
+            editingTo = false
+            onGradientChange(nil)
+            return
+        case .gradient:
+            let to = (gradient.map { $0.isFade ? SurfaceGradient.darker(from) : $0.to }) ?? SurfaceGradient.darker(from)
+            gradient = SurfaceGradient(from: from, to: to, dir: gradient?.dir ?? "down")
+        case .fade:
+            gradient = SurfaceGradient(from: from, to: SurfaceGradient.transparent, dir: gradient?.dir ?? "down")
+            editingTo = false
+        }
+        showEnd(editingTo)
+        if let gradient { onGradientChange(gradient) }
+    }
+
+    private func showEnd(_ to: Bool) {
+        editingTo = to
+        guard let g = gradient else { return }
+        let hex = (to && !g.isFade) ? g.to : g.from
+        workingHex = PreviewQuickEditHex.normalize(hex)
+        hexFieldText = PreviewQuickEditHex.digits(workingHex)
+    }
+
+    private var styleSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                styleTile("Solid", .solid, AnyShapeStyle(Color(hex: gradient?.from ?? workingHex)))
+                styleTile("Gradient", .gradient, SurfaceGradient(from: gradient?.from ?? workingHex, to: (gradient.flatMap { $0.isFade ? nil : $0.to }) ?? SurfaceGradient.darker(gradient?.from ?? workingHex)).swiftUIGradient())
+                styleTile("Fade", .fade, SurfaceGradient(from: gradient?.from ?? workingHex, to: SurfaceGradient.transparent).swiftUIGradient())
+            }
+            if let g = gradient {
+                HStack(spacing: 10) {
+                    endChip("From", hex: g.from, isTo: false)
+                    if !g.isFade { endChip("To", hex: g.to, isTo: true) }
+                    directionChip(g)
+                }
+                if g.isFade {
+                    Text("Fades into the page")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    /// The chip that shows the current direction and opens the direction pad.
+    private func directionChip(_ g: SurfaceGradient) -> some View {
+        Button { showDirectionPad = true } label: {
+            HStack(spacing: 6) {
+                Text("Direction").font(.subheadline)
+                Spacer(minLength: 0)
+                Image(systemName: SurfaceGradient.arrowSymbol(for: g.dir)).font(.system(size: 13, weight: .semibold))
+            }
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.black.opacity(0.15), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Direction, \(SurfaceGradient.directionName(g.dir))")
+        .popover(isPresented: $showDirectionPad, arrowEdge: .top) {
+            directionPad(g)
+                .presentationCompactAdaptation(.popover)
+        }
+    }
+
+    /// 3 by 3 pad: eight directions around a round glow in the middle.
+    private func directionPad(_ g: SurfaceGradient) -> some View {
+        let current = SurfaceGradient.normalized(g.dir)
+        return VStack(spacing: 8) {
+            Text(g.isFade ? "Direction it fades" : "Direction")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(48), spacing: 6), count: 3), spacing: 6) {
+                ForEach(SurfaceGradient.padOrder, id: \.self) { dir in
+                    let on = current == dir
+                    Button {
+                        var next = g
+                        next.dir = dir
+                        gradient = next
+                        onGradientChange(next)
+                        showDirectionPad = false
+                    } label: {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(SurfaceGradient(from: "#E2E2E2", to: "#8E8E8E", dir: dir).swiftUIGradient())
+                            .frame(width: 48, height: 48)
+                            .overlay(
+                                Image(systemName: SurfaceGradient.arrowSymbol(for: dir))
+                                    .font(.system(size: dir == "radial" ? 8 : 16, weight: .bold))
+                                    .foregroundStyle(Color.black.opacity(0.6))
+                            )
+                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(on ? Color.primary : Color.black.opacity(0.15), lineWidth: on ? 2 : 1))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(SurfaceGradient.directionName(dir))
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            Text(SurfaceGradient.directionName(g.dir))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(14)
+    }
+
+    private func styleTile(_ label: String, _ choice: StyleChoice, _ fill: AnyShapeStyle) -> some View {
+        let on = styleChoice == choice
+        return Button { chooseStyle(choice) } label: {
+            VStack(spacing: 4) {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(fill)
+                    .frame(height: 38)
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(on ? Color.primary : Color.black.opacity(0.15), lineWidth: on ? 2 : 1))
+                Text(label).font(.caption.weight(on ? .semibold : .regular)).foregroundStyle(on ? Color.primary : Color.secondary)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func endChip(_ label: String, hex: String, isTo: Bool) -> some View {
+        let on = editingTo == isTo
+        return Button { showEnd(isTo) } label: {
+            HStack(spacing: 6) {
+                Circle().fill(Color(hex: hex)).frame(width: 18, height: 18).overlay(Circle().strokeBorder(Color.black.opacity(0.2), lineWidth: 1))
+                Text(label).font(.subheadline)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(on ? Color.primary : Color.black.opacity(0.15), lineWidth: on ? 2 : 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func commitHexFieldIfNeeded() {

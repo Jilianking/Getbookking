@@ -1149,12 +1149,15 @@ class SettingsViewModel: ObservableObject, BusinessHoursEditing {
             let currentStoredTheme = tenant?["webThemeId"] as? String
             let currentFamily = WebTheme(rawValue: currentStoredTheme ?? "")?.family ?? .classic
             let nextTheme = WebTheme.theme(for: currentFamily, industry: template.rawValue)
-            try await firebaseService.updateTenant(tenantId: tid, updates: [
+            var tenantUpdates: [String: Any] = [
                 "formSchema": schema,
                 "industry": template.rawValue,
                 "webThemeId": nextTheme.rawValue,
                 "guidedStepTitles": template.defaultGuidedStepTitles,
-            ])
+            ]
+            // A different template starts on its own layouts.
+            if nextTheme.rawValue != currentStoredTheme { tenantUpdates["webSectionLayouts"] = [String: String]() }
+            try await firebaseService.updateTenant(tenantId: tid, updates: tenantUpdates)
             await MainActor.run {
                 isSavingService = false
                 saveSuccess = true

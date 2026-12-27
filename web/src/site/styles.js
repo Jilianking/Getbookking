@@ -373,6 +373,62 @@ function tenantHasColorTokens(tenant) {
  * Per-band fills from tenant `webSurfaceColors` (`data-bk-surface-key`).
  * Unlisted bands keep the palette role (`data-bk-color-surface`).
  */
+/* Gradient and fade-out backgrounds (tenant.webSurfaceGradients): { surfaceKey: { from, to, dir } }.
+ * `to` is a #RRGGBB color or "transparent" (fade out into what's behind). Only these shapes are ever turned into CSS. */
+var SURFACE_GRADIENT_DIRS = {
+  down: 'to bottom', up: 'to top', right: 'to right', left: 'to left',
+  diagonal: '135deg', 'down-right': '135deg', 'down-left': '225deg', 'up-right': '45deg', 'up-left': '315deg',
+  radial: 'radial'
+};
+var SURFACE_GRADIENT_SKIP = { 'charter.hero': 1, 'luxe.hero': 1 };
+
+function surfaceGradientsFrom(raw) {
+  var out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  Object.keys(raw).forEach(function (key) {
+    var g = raw[key];
+    if (!g || typeof g !== 'object') return;
+    var from = String(g.from || '').trim();
+    var to = String(g.to || '').trim().toLowerCase() === 'transparent' ? 'transparent' : String(g.to || '').trim();
+    var dir = Object.prototype.hasOwnProperty.call(SURFACE_GRADIENT_DIRS, g.dir) ? g.dir : 'down';
+    if (!/^#[0-9a-fA-F]{6}$/.test(from)) return;
+    if (to !== 'transparent' && !/^#[0-9a-fA-F]{6}$/.test(to)) return;
+    out[key] = { from: from, to: to, dir: dir };
+  });
+  return out;
+}
+
+function surfaceGradientCss(g) {
+  if (g.dir === 'radial') return 'radial-gradient(circle at 50% 50%, ' + g.from + ', ' + g.to + ')';
+  return 'linear-gradient(' + SURFACE_GRADIENT_DIRS[g.dir] + ', ' + g.from + ', ' + g.to + ')';
+}
+
+/** Paints gradients over the plain colors set just before. Elements with no gradient are left alone. */
+function applyWebSurfaceGradients(tenant) {
+  var raw;
+  if (tenant && Object.prototype.hasOwnProperty.call(tenant, 'webSurfaceGradients')) raw = tenant.webSurfaceGradients;
+  else if (window.__bkNativeSurfaceGradients != null) raw = window.__bkNativeSurfaceGradients;
+  else raw = window.__bkCachedWebSurfaceGradients;
+  var grads = surfaceGradientsFrom(raw);
+  window.__bkCachedWebSurfaceGradients = grads;
+  [].forEach.call(document.querySelectorAll('[data-bk-surface-key]'), function (el) {
+    var key = (el.getAttribute('data-bk-surface-key') || '').trim();
+    var g = grads[key];
+    if (!g || SURFACE_GRADIENT_SKIP[key] || el.tagName === 'NAV' || /bookingPage$/.test(key)) {
+      el.removeAttribute('data-bk-gradient');
+      return;
+    }
+    el.style.setProperty('background', surfaceGradientCss(g), 'important');
+    el.setAttribute('data-bk-gradient', '1');
+  });
+}
+
+/** Web editor and iPhone preview: gradients from unsaved changes. */
+window.__bkPreviewSurfaceGradients = function (map) {
+  window.__bkCachedWebSurfaceGradients = map || {};
+  applyWebSurfaceColors({ webSurfaceColors: window.__bkCachedWebSurfaceColors || {}, webSurfaceGradients: map || {} });
+};
+
 function applyWebSurfaceColors(tenant) {
   if (!tenant) return;
   var colors;
@@ -481,6 +537,7 @@ function applyWebSurfaceColors(tenant) {
       }
     }
   });
+  applyWebSurfaceGradients(tenant);
 }
 
 var BUTTON_LOOKS = { solid: 1, outline: 1, pill: 1, link: 1 };
@@ -688,6 +745,8 @@ function applySectionLayouts(tenant) {
       else document.documentElement.removeAttribute(attr);
     });
   });
+  // A layout or alignment change can move the text a box sits by.
+  if (typeof alignTextBoxes === 'function') requestAnimationFrame(alignTextBoxes);
 }
 
 function coerceStyleMap(raw) {
@@ -777,9 +836,11 @@ function applyWebTextStyles(tenant) {
  * to no smaller than the target's minimum; if a word is still too wide at that size, it breaks onto the next
  * line (a header name shows "…" instead). */
 // [what to fit, smallest size in px]. Header names (Classic, Blade) can go smaller than headlines before they get "…".
+// Header names are fitted separately (fitClassicHeaderName): the size chosen in the editor is kept up to what the bar holds.
 var FIT_TARGETS = [
   ['.classic-hero-name, .luxe-hero-text h1, .blade-hero-title, .stonecut-title', 18],
-  ['.tattoo-nav .tattoo-brand, .blade-topnav .blade-nav-logo', 14]
+  // Stonecut's phone header is its big name lockup, so the name shrinks to fit the width like a headline.
+  ['.stonecut-nav .stonecut-logo-stack .bk-nav-name', 18]
 ];
 var fitQueued = false;
 var fitBound = false;
@@ -813,6 +874,7 @@ function scheduleFitHeadlines() {
   requestAnimationFrame(function() {
     fitQueued = false;
     fitHeadlines();
+    if (typeof alignTextBoxes === 'function') alignTextBoxes();
   });
 }
 
@@ -826,6 +888,45 @@ function fitsWidth(el) {
 
 function fitHeadlines() {
   FIT_TARGETS.forEach(function(t) { fitTarget(t[0], t[1]); });
+  fitClassicHeaderName();
+}
+
+/**
+ * Header names and logos stay inside the bar's own height, whatever size is chosen. Each template's CSS says how
+ * much room the brand has (--bk-brand-max, in px); the name is capped at 26px on phones (36px beyond) and shrinks
+ * until it fits, down to 12px. The Size slider and the Text size stepper can ask for more; the header stops at what fits.
+ */
+function fitClassicHeaderName() {
+  var phone = !!(window.matchMedia && window.matchMedia('(max-width: 768px)').matches);
+  [].forEach.call(document.querySelectorAll('[data-bk-nav-brand] .bk-nav-name'), function(box) {
+    if (fitWatcher && !box.bkFitWatched) {
+      box.bkFitWatched = true;
+      fitWatcher.observe(box);
+    }
+    box.style.zoom = '';
+    var maxH = parseFloat(getComputedStyle(box).getPropertyValue('--bk-brand-max'));
+    var brand = box.closest('.bk-nav-brand');
+    var inner = box.querySelector('[data-edit-key]') || box;
+    var size = parseFloat(getComputedStyle(inner).fontSize) || 0;
+    if (!maxH || !size || (brand && brand.getAttribute('data-mode') === 'logo') || !box.getClientRects().length) return;
+    box.classList.add('bk-measure');
+    var cap = phone ? 26 : 36;
+    var floor = Math.min(1, 12 / size);
+    var z = Math.max(Math.min(1, cap / size), floor);
+    box.style.zoom = String(z);
+    while (box.getBoundingClientRect().height > maxH + 0.5 && z > floor + 0.001) {
+      z = Math.max(z - 0.04, floor);
+      box.style.zoom = String(z);
+    }
+    box.classList.remove('bk-measure');
+    // Check it again as drawn (clamping can differ from the measuring pass) and keep shrinking if it still doesn't fit.
+    box.style.zoom = String(z);
+    while (box.getBoundingClientRect().height > maxH + 0.5 && z > floor + 0.001) {
+      z = Math.max(z - 0.04, floor);
+      box.style.zoom = String(z);
+    }
+    box.style.zoom = z < 1 ? String(z) : '';
+  });
 }
 
 function fitTarget(selector, minPx) {

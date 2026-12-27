@@ -216,7 +216,7 @@
     'siteAnnouncementEnabled', 'siteAnnouncementText', 'seoTitle', 'seoDescription',
     'webThemeId', 'webCopyOverrides', 'webSurfaceColors', 'webButtonColors', 'webTextColors', 'webTextFontSizes',
     'bookingFormStyleId', 'formSchema', 'guidedStepTitles', 'guidedStepOrder', 'reviews',
-    'webSectionLayouts', 'webPage', 'webFooter', 'instagramHandle', 'webBlocks', 'webHeaderBrand', 'webHeaderCart', 'webTabIcon', 'webLogoHeight', 'logoUrl', 'webSectionPhotos', 'webButtonStyles', 'studio12ProcessSteps',
+    'webSectionLayouts', 'webSurfaceGradients', 'webPage', 'webFooter', 'instagramHandle', 'webBlocks', 'webHeaderBrand', 'webHeaderCart', 'webTabIcon', 'webLogoHeight', 'logoUrl', 'webSectionPhotos', 'webButtonStyles', 'studio12ProcessSteps',
     'heroImageUrl', 'heroImagePixelWidth', 'heroImagePixelHeight',
     'featuredWorkImages', 'galleryImages',
     'studio12PhilosophyImageUrl', 'studio12PhilosophyImagePixelWidth', 'studio12PhilosophyImagePixelHeight',
@@ -333,6 +333,8 @@
   }
 
   /** Current colors for the preview link, so it paints them from the first frame (no flash). */
+  var MAX_COLORS_IN_URL = 2500;
+
   function colorsParam() {
     var t = state.tenant;
     if (!t) return '';
@@ -342,10 +344,14 @@
       'sidebarCloseIconColor', 'sidebarIconColorHome', 'sidebarIconColorBooking'];
     var out = {};
     keys.forEach(function (k) { if (t[k]) out[k] = t[k]; });
-    ['webSurfaceColors', 'webButtonColors', 'webTextColors', 'webTextFontSizes'].forEach(function (k) {
+    ['webSurfaceColors', 'webSurfaceGradients', 'webButtonColors', 'webTextColors', 'webTextFontSizes'].forEach(function (k) {
       out[k] = t[k] && typeof t[k] === 'object' ? t[k] : {};
     });
-    return '&bk_colors=' + encodeURIComponent(JSON.stringify(out));
+    var encoded = encodeURIComponent(JSON.stringify(out));
+    // The site's address goes through a server that refuses very long addresses ("URI Too Long").
+    // Past this size the colors are not put in the link; the editor sends them right after the page loads.
+    if (encoded.length > MAX_COLORS_IN_URL) return '';
+    return '&bk_colors=' + encoded;
   }
 
   function previewSrc() {
@@ -454,13 +460,14 @@
     aboutSectionBackgroundColor: 1, aboutSectionTextColor: 1,
     sidebarBackgroundColor: 1, sidebarTextColor: 1, sidebarCloseIconColor: 1,
     sidebarIconColorHome: 1, sidebarIconColorBooking: 1,
-    webSurfaceColors: 1, webTextColors: 1, webTextFontSizes: 1,
+    webSurfaceColors: 1, webSurfaceGradients: 1, webTextColors: 1, webTextFontSizes: 1,
     webSectionLayouts: 1, webFooter: 1, instagramHandle: 1, webHeaderCart: 1
   };
 
   function refreshAfterHistory(changedKeys) {
     fillBrandKit();
     fillContentForm();
+    renderSeo();
     renderPhotos();
     renderTemplates();
     renderHealth();
@@ -623,6 +630,7 @@
     postBlocks();
     postSectionPhotos();
     postToFrame('button-styles', { webButtonStyles: state.tenant.webButtonStyles || {} });
+    postToFrame('surface-gradients', { webSurfaceGradients: state.tenant.webSurfaceGradients || {} });
     postHeaderBrand();
     // The preview loads layouts from publicSites, which can lag the tenant; send ours so it always matches.
     postToFrame('layouts', (state.tenant && state.tenant.webSectionLayouts) || {});
@@ -685,6 +693,7 @@
     if (panel === 'pages') applyPageListForPlan();
     if (panel === 'photos') renderPhotos();
     if (panel === 'content') fillContentForm();
+    if (panel === 'settings') { renderAddress(); renderSeo(); }
     if (panel === 'booking') renderBookingPanel();
     if (panel === 'section' && state.section) {
       if ($('panelTitle')) $('panelTitle').textContent = state.section.label || 'Section';
@@ -1341,28 +1350,120 @@
     }
     var del = host.querySelector('[data-block-delete]');
     if (del) {
-      del.addEventListener('click', function () {
-        openConfirmModal({
-          title: 'Delete section',
-          body: 'Remove this ' + (BLOCK_CHOICES.filter(function (c) { return c.type === block.type; })[0] || { label: 'section' }).label + ' section and its text? You can undo this until you publish.',
-          confirmLabel: 'Delete',
-          onConfirm: function () {
-            var blocks = currentBlocks();
-            delete blocks[sec.id];
-            // Text boxes inside the section go with it (Undo brings both back).
-            var copy = withoutBlockCopy(sec.id);
-            Object.keys(blocks).forEach(function (k) {
-              if (blocks[k].type !== 'inline' || blocks[k].section !== sec.id) return;
-              delete blocks[k];
-              delete copy['wc.block.' + k + '.body'];
-            });
-            var order = sec.order.filter(function (id) { return id !== sec.id; });
-            savePageOrder(sec, order, blocks, { webCopyOverrides: copy });
-            setPanel('pages');
-          }
-        });
-      });
+      del.addEventListener('click', function () { confirmDeleteBlock(payload, sec.id); });
     }
+  }
+
+  /** Deletes an added section (and any text boxes inside it) after a confirmation. Works on any row of the page order. */
+  function confirmDeleteBlock(payload, id) {
+    var sec = payload.section;
+    var block = (state.tenant.webBlocks || {})[id];
+    if (!sec || !block) return;
+    openConfirmModal({
+      title: 'Delete section',
+      body: 'Remove this ' + (BLOCK_CHOICES.filter(function (c) { return c.type === block.type; })[0] || { label: 'section' }).label + ' section and its text? You can undo this until you publish.',
+      confirmLabel: 'Delete',
+      onConfirm: function () {
+        var blocks = currentBlocks();
+        delete blocks[id];
+        // Text boxes inside the section go with it (Undo brings both back).
+        var copy = withoutBlockCopy(id);
+        Object.keys(blocks).forEach(function (k) {
+          if (blocks[k].type !== 'inline' || blocks[k].section !== id) return;
+          delete blocks[k];
+          delete copy['wc.block.' + k + '.body'];
+        });
+        var order = sec.order.filter(function (o) { return o !== id; });
+        savePageOrder(sec, order, blocks, { webCopyOverrides: copy });
+        if (id === sec.id) {
+          setPanel('pages');
+          return;
+        }
+        sec.order = order;
+        if (sec.items) sec.items = sec.items.filter(function (it) { return it.id !== id; });
+        renderSectionBody(payload);
+      }
+    });
+  }
+
+  /** The "..." menu on each row of the page order: show or hide, move up or down, delete (added sections only). */
+  function wireRowMenus(host, payload) {
+    var sec = payload.section;
+    if (!sec) return;
+    var closeMenu = function () {
+      var open = host.querySelector('.design-row-menu');
+      if (open && open.parentNode) {
+        var btn = open.parentNode.querySelector('[data-row-more]');
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+        open.parentNode.removeChild(open);
+      }
+    };
+    var moveRow = function (from, to) {
+      sec.order = movedTo(sec.order, from, to);
+      if (sec.items) sec.items = movedTo(sec.items, from, to);
+      savePageSections(sec, sec.order, '');
+      renderSectionBody(payload);
+    };
+    var setHidden = function (id, hidden) {
+      savePageSections(sec, sec.order, id, hidden);
+      (sec.items || []).forEach(function (it) { if (it.id === id) it.hidden = hidden; });
+      if (id === sec.id) sec.hidden = hidden;
+      renderSectionBody(payload);
+    };
+    host.querySelectorAll('[data-row-more]').forEach(function (btn) {
+      btn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        var row = btn.closest('[data-sort-row]');
+        var wasOpen = !!(row && row.querySelector('.design-row-menu'));
+        closeMenu();
+        if (!row || wasOpen) return;
+        var id = btn.getAttribute('data-row-more');
+        var index = sec.order.indexOf(id);
+        var item = (sec.items || []).filter(function (it) { return it.id === id; })[0] || {};
+        var canDelete = !!(state.tenant.webBlocks || {})[id];
+        var menu = document.createElement('div');
+        menu.className = 'design-row-menu';
+        menu.setAttribute('role', 'menu');
+        var entries = [
+          { key: 'toggle', label: item.hidden ? 'Show section' : 'Hide section' },
+          { key: 'up', label: 'Move up', disabled: index <= 0 },
+          { key: 'down', label: 'Move down', disabled: index === -1 || index >= sec.order.length - 1 }
+        ];
+        if (canDelete) entries.push({ key: 'delete', label: 'Delete section', danger: true });
+        entries.forEach(function (e) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.setAttribute('role', 'menuitem');
+          b.textContent = e.label;
+          if (e.danger) b.className = 'is-danger';
+          if (e.disabled) b.disabled = true;
+          b.addEventListener('click', function (clickEv) {
+            clickEv.stopPropagation();
+            closeMenu();
+            if (e.key === 'toggle') setHidden(id, !item.hidden);
+            else if (e.key === 'up') moveRow(index, index - 1);
+            else if (e.key === 'down') moveRow(index, index + 1);
+            else if (e.key === 'delete') confirmDeleteBlock(payload, id);
+          });
+          menu.appendChild(b);
+        });
+        row.appendChild(menu);
+        btn.setAttribute('aria-expanded', 'true');
+        var first = menu.querySelector('button:not(:disabled)');
+        if (first) first.focus();
+      });
+    });
+    var onDocClick = function (ev) {
+      if (!document.body.contains(host)) {
+        document.removeEventListener('click', onDocClick);
+        document.removeEventListener('keydown', onKey);
+        return;
+      }
+      if (!ev.target.closest || !ev.target.closest('.design-row-menu')) closeMenu();
+    };
+    var onKey = function (ev) { if (ev.key === 'Escape') closeMenu(); };
+    document.addEventListener('click', onDocClick);
+    document.addEventListener('keydown', onKey);
   }
 
   /* ── Logo, header brand, and browser tab icon ── */
@@ -1529,6 +1630,7 @@
           dragHandleHtml(item.label) +
           '<span>' + escHtml(item.label) + '</span>' +
           (item.hidden ? '<em>Hidden</em>' : '') +
+          '<button type="button" class="design-row-more" data-row-more="' + escHtml(item.id) + '" aria-haspopup="menu" aria-expanded="false" aria-label="More options for ' + escHtml(item.label) + '">\u22EF</button>' +
           '</div>';
       }).join('') +
       '</div>' +
@@ -1539,11 +1641,11 @@
   }
 
   /** Saves the home page's section order and visibility. The preview applies it live and reports the new state back. */
-  function savePageSections(sec, order, toggleHiddenId) {
+  function savePageSections(sec, order, toggleHiddenId, forceHidden) {
     var home = (state.tenant.webPage && state.tenant.webPage.home) || {};
     var sections = cloneValue(home.sections || {});
     if (toggleHiddenId) {
-      sections[toggleHiddenId] = Object.assign({}, sections[toggleHiddenId], { hidden: !sec.hidden });
+      sections[toggleHiddenId] = Object.assign({}, sections[toggleHiddenId], { hidden: typeof forceHidden === 'boolean' ? forceHidden : !sec.hidden });
     }
     var webPage = Object.assign({}, state.tenant.webPage || {});
     webPage[sec.page || 'home'] = { order: order, sections: sections };
@@ -1770,6 +1872,7 @@
         renderSectionBody(payload);
       });
     }
+    wireRowMenus(host, payload);
     wireBlockControls(host, payload);
     wireSectionPhotoControls(host, payload);
     wireButtonStyles(host, payload);
@@ -1989,24 +2092,167 @@
     return { key: '', field: SURFACE_TO_FIELD[p.surface], hex: p.hex };
   }
 
+  /* Background style: Solid, Gradient, or Fade out, per section (webSurfaceGradients[key] = { from, to, dir }). */
+  // The direction pad, row by row: [id, CSS direction]. The middle one is the round glow.
+  var GRADIENT_PAD = [
+    ['up-left', '315deg'], ['up', 'to top'], ['up-right', '45deg'],
+    ['left', 'to left'], ['radial', 'radial'], ['right', 'to right'],
+    ['down-left', '225deg'], ['down', 'to bottom'], ['down-right', '135deg']
+  ];
+  var GRADIENT_NAMES = {
+    down: 'Top to bottom', up: 'Bottom to top', right: 'Left to right', left: 'Right to left',
+    'down-right': 'Top-left to bottom-right', 'down-left': 'Top-right to bottom-left',
+    'up-right': 'Bottom-left to top-right', 'up-left': 'Bottom-right to top-left', radial: 'Glow from the center'
+  };
+  var GRADIENT_ARROWS = {
+    down: '\u2193', up: '\u2191', right: '\u2192', left: '\u2190',
+    'down-right': '\u2198', 'down-left': '\u2199', 'up-right': '\u2197', 'up-left': '\u2196', radial: '\u25CF'
+  };
+  /** Older saves say "diagonal", which is the same as down-right. */
+  function normDir(d) { return d === 'diagonal' ? 'down-right' : (d || 'down'); }
+
+  function sectionGradient(target) {
+    var g = target && target.key && state.tenant.webSurfaceGradients ? state.tenant.webSurfaceGradients[target.key] : null;
+    return g && /^#[0-9a-fA-F]{6}$/.test(String(g.from || '')) ? g : null;
+  }
+
+  /** Which end of a gradient the color picker is editing: 'from' or 'to'. A fade has only 'from'. */
+  function gradientEnd(g) {
+    return g && g.to !== 'transparent' && state.gradEnd === 'to' ? 'to' : 'from';
+  }
+
   function sectionBackgroundHex(target) {
+    var g = sectionGradient(target);
+    if (g) return normalizeHex(g[gradientEnd(g)], '#FFFFFF');
     var keyed = target.key && state.tenant.webSurfaceColors ? state.tenant.webSurfaceColors[target.key] : '';
     return normalizeHex(keyed || (target.field && state.tenant[target.field]) || target.hex, '#FFFFFF');
+  }
+
+  /** The color a bit darker, for a gradient's second color. */
+  function darkerHex(hex, amount) {
+    var h = normalizeHex(hex, '#7A1F2B');
+    var out = '#';
+    for (var i = 1; i <= 5; i += 2) {
+      out += ('0' + Math.round(parseInt(h.slice(i, i + 2), 16) * (1 - amount)).toString(16)).slice(-2);
+    }
+    return out.toUpperCase();
+  }
+
+  function saveSectionGradient(target, g) {
+    var grads = Object.assign({}, state.tenant.webSurfaceGradients || {});
+    var update = {};
+    if (g) {
+      grads[target.key] = g;
+      // The plain color under it is the "from" color, so text colors and color wells stay in step.
+      var colors = Object.assign({}, state.tenant.webSurfaceColors || {});
+      colors[target.key] = g.from;
+      update.webSurfaceColors = colors;
+    } else {
+      delete grads[target.key];
+    }
+    update.webSurfaceGradients = grads;
+    queueUpdate(update);
+    pushLivePreview();
+  }
+
+  function setSectionStyle(style) {
+    var target = sectionBackgroundTarget();
+    if (!target || !target.key) return;
+    var g = sectionGradient(target);
+    var from = normalizeHex((g && g.from) || (state.tenant.webSurfaceColors || {})[target.key] || sectionBackgroundHex(target), '#7A1F2B');
+    if (style === 'solid') {
+      if (g) saveSectionGradient(target, null);
+      return;
+    }
+    state.gradEnd = 'from';
+    saveSectionGradient(target, {
+      from: from,
+      to: style === 'fade' ? 'transparent' : (g && g.to !== 'transparent' ? g.to : darkerHex(from, 0.4)),
+      dir: (g && g.dir) || 'down'
+    });
+  }
+
+  function setSectionGradientDir(dir) {
+    var target = sectionBackgroundTarget();
+    var g = sectionGradient(target);
+    if (!g) return;
+    saveSectionGradient(target, { from: g.from, to: g.to, dir: dir });
   }
 
   function setSectionBackground(hex) {
     var target = sectionBackgroundTarget();
     if (!target) return;
+    var g = sectionGradient(target);
+    if (g && hex) {
+      var end = gradientEnd(g);
+      saveSectionGradient(target, { from: end === 'from' ? hex : g.from, to: end === 'to' ? hex : g.to, dir: g.dir });
+      return;
+    }
     if (target.key) {
       var map = Object.assign({}, state.tenant.webSurfaceColors || {});
       map[target.key] = hex || '';
-      queueUpdate({ webSurfaceColors: map });
+      var update = { webSurfaceColors: map };
+      // Resetting the background also clears a gradient on it.
+      if (!hex && g) {
+        var grads = Object.assign({}, state.tenant.webSurfaceGradients || {});
+        delete grads[target.key];
+        update.webSurfaceGradients = grads;
+      }
+      queueUpdate(update);
     } else if (hex) {
       var patch = {};
       patch[target.field] = hex;
       queueUpdate(patch);
     }
     pushLivePreview();
+  }
+
+  /** The Style row at the top of the Background pop-over: Solid, Gradient, Fade out, then the two ends and the direction. */
+  function syncStyleRow() {
+    var host = $('editBarStyle');
+    if (!host) return;
+    var ctx = editBarContext();
+    var target = state.colorPop === 'bg' && ctx.background && ctx.background.key ? ctx.background : null;
+    host.hidden = !target;
+    if (!target) return;
+    var g = sectionGradient(target);
+    var style = !g ? 'solid' : (g.to === 'transparent' ? 'fade' : 'gradient');
+    var base = normalizeHex((state.tenant.webSurfaceColors || {})[target.key] || sectionBackgroundHex(target), '#7A1F2B');
+    var from = g ? g.from : base;
+    var to = g && g.to !== 'transparent' ? g.to : darkerHex(from, 0.4);
+    var tiles = [
+      ['solid', 'Solid', from],
+      ['gradient', 'Gradient', 'linear-gradient(to bottom,' + from + ',' + to + ')'],
+      ['fade', 'Fade', 'linear-gradient(to bottom,' + from + ',rgba(255,255,255,0))']
+    ];
+    $('editBarStyleTiles').innerHTML = tiles.map(function (t) {
+      return '<button type="button" class="design-style-tile' + (style === t[0] ? ' is-on' : '') + '" data-style="' + t[0] + '" role="radio" aria-checked="' + (style === t[0]) + '">' +
+        '<span class="design-style-swatch" style="background:' + t[2] + '"></span>' + t[1] + '</button>';
+    }).join('');
+    var ends = $('editBarStyleEnds');
+    var dirs = $('editBarStyleDirs');
+    ends.hidden = style === 'solid';
+    dirs.hidden = true;
+    if (style === 'solid') { state.dirPadOpen = false; return; }
+    var end = gradientEnd(g);
+    var dir = normDir(g.dir);
+    var chips = ['from'].concat(style === 'gradient' ? ['to'] : []).map(function (e) {
+      return '<button type="button" class="design-style-end' + (end === e ? ' is-on' : '') + '" data-end="' + e + '"><i style="background:' + g[e] + '"></i>' + (e === 'from' ? 'From' : 'To') + '</button>';
+    }).join('');
+    chips += '<button type="button" class="design-style-end design-style-dirbtn' + (state.dirPadOpen ? ' is-on' : '') + '" data-dir-open aria-haspopup="true" aria-expanded="' + !!state.dirPadOpen + '">Direction <b aria-hidden="true">' + GRADIENT_ARROWS[dir] + '</b></button>';
+    var pad = '';
+    if (state.dirPadOpen) {
+      pad = '<div class="design-style-pad" role="dialog" aria-label="Direction">' +
+        '<p class="design-style-label">' + (style === 'fade' ? 'Direction it fades' : 'Direction') + '</p><div class="design-style-padgrid">' +
+        GRADIENT_PAD.map(function (d) {
+          var css = d[0] === 'radial' ? 'radial-gradient(circle,#e2e2e2,#8e8e8e)' : 'linear-gradient(' + d[1] + ',#e2e2e2,#8e8e8e)';
+          return '<button type="button" class="design-style-dir' + (dir === d[0] ? ' is-on' : '') + '" data-dir="' + d[0] + '" aria-label="' + escHtml(GRADIENT_NAMES[d[0]]) + '" title="' + escHtml(GRADIENT_NAMES[d[0]]) + '" style="background:' + css + '"><span aria-hidden="true">' + GRADIENT_ARROWS[d[0]] + '</span></button>';
+        }).join('') + '</div><p class="design-style-note">' + escHtml(GRADIENT_NAMES[dir]) + '</p></div>';
+    }
+    ends.innerHTML = chips + pad;
+    if (style === 'fade') ends.insertAdjacentHTML('afterend', '');
+    dirs.innerHTML = style === 'fade' ? '<p class="design-style-note">Fades into the page</p>' : '';
+    dirs.hidden = style !== 'fade';
   }
 
   function textLabelFor(key) {
@@ -2148,9 +2394,10 @@
     pop.hidden = !open;
     $('editBarTextColorBtn').setAttribute('aria-expanded', String(state.colorPop === 'text'));
     $('editBarBgBtn').setAttribute('aria-expanded', String(state.colorPop === 'bg'));
-    if (!open) return;
+    if (!open) { state.dirPadOpen = false; var sr = $('editBarStyle'); if (sr) sr.hidden = true; return; }
     var current = colorPopCurrent();
     $('editBarColorPopTitle').textContent = state.colorPop === 'text' ? 'Text color' : 'Background';
+    syncStyleRow();
     $('editBarSiteColors').innerHTML = swatchButtonsHtml(siteColors(), current);
     var recent = recentColors();
     $('editBarRecentLabel').hidden = !recent.length;
@@ -2633,6 +2880,56 @@
     $('addressStatus').textContent = has ? (labels[status] || status.charAt(0).toUpperCase() + status.slice(1)) : '';
     $('addressStatus').className = 'design-address-status' + (has ? ' is-' + (status === 'active' ? 'ok' : status === 'failed' || status === 'expired' ? 'bad' : 'wait') : ' hidden');
     $('addressManage').textContent = has ? 'Manage domain' : 'Get a domain';
+  }
+
+  /** Settings → Search and sharing: the Google title and description (same fields as the iPhone Site tab). */
+  var SEO_TITLE_MAX = 120;
+  var SEO_DESC_MAX = 300;
+
+  function renderSeo() {
+    if (!$('seoTitleInput')) return;
+    var t = state.tenant || {};
+    var copy = t.webCopyOverrides || {};
+    var title = String(t.seoTitle || '');
+    var desc = String(t.seoDescription || '');
+    if ($('seoTitleInput') !== document.activeElement) $('seoTitleInput').value = title;
+    if ($('seoDescInput') !== document.activeElement) $('seoDescInput').value = desc;
+    var name = String(copy['wc.site.displayName'] || t.displayName || t.businessName || '').trim();
+    var slug = String(t.slug || '').trim().toLowerCase();
+    var domain = String(t.canonicalDomain || '').trim();
+    $('seoPreviewUrl').textContent = domain || (slug ? slug + '.getbookking.com' : '');
+    $('seoPreviewTitle').textContent = title.trim() || name || 'Your business name';
+    $('seoPreviewDesc').textContent = desc.trim() || 'Add a description so people know what to expect.';
+    $('seoTitleCount').textContent = title.length + ' / ' + SEO_TITLE_MAX;
+    $('seoDescCount').textContent = desc.length + ' / ' + SEO_DESC_MAX;
+  }
+
+  function bindSeo() {
+    if (!$('seoTitleInput')) return;
+    function commit() {
+      var title = $('seoTitleInput').value.slice(0, SEO_TITLE_MAX);
+      var desc = $('seoDescInput').value.slice(0, SEO_DESC_MAX);
+      if (title === String(state.tenant.seoTitle || '') && desc === String(state.tenant.seoDescription || '')) return;
+      queueUpdate({ seoTitle: title.trim(), seoDescription: desc.trim() });
+      postToFrame('seo', { title: title.trim() || state.tenant.displayName || '', description: desc.trim() });
+    }
+    ['seoTitleInput', 'seoDescInput'].forEach(function (id) {
+      $(id).addEventListener('input', function () {
+        // Count and preview follow every keystroke; the edit is recorded once, when the field is left.
+        var t = Object.assign({}, state.tenant, {
+          seoTitle: $('seoTitleInput').value,
+          seoDescription: $('seoDescInput').value
+        });
+        var keep = state.tenant;
+        state.tenant = t;
+        renderSeo();
+        state.tenant = keep;
+      });
+      $(id).addEventListener('change', function () {
+        commit();
+        renderSeo();
+      });
+    });
   }
 
   function bindAddress() {
@@ -4583,6 +4880,7 @@
     fillContentForm();
     renderHealth();
     renderAddress();
+    renderSeo();
     renderPaletteDots();
     renderPhotos();
     renderTemplates();
@@ -4596,6 +4894,7 @@
 
   function wireUi() {
     bindAddress();
+    bindSeo();
     bindPalettes();
     bindTextBoxButton();
     bindBookingPanel();
@@ -4744,6 +5043,15 @@
         if (/^#?[0-9a-fA-F]{6}$/.test(raw)) applyPopColor(raw.charAt(0) === '#' ? raw : '#' + raw, true);
         else syncColorPop();
       });
+      $('editBarStyle').addEventListener('click', function (ev) {
+        var btn = ev.target.closest('[data-style],[data-end],[data-dir],[data-dir-open]');
+        if (!btn) return;
+        if (btn.hasAttribute('data-dir-open')) state.dirPadOpen = !state.dirPadOpen;
+        else if (btn.hasAttribute('data-style')) setSectionStyle(btn.getAttribute('data-style'));
+        else if (btn.hasAttribute('data-end')) state.gradEnd = btn.getAttribute('data-end');
+        else { setSectionGradientDir(btn.getAttribute('data-dir')); state.dirPadOpen = false; }
+        syncEditBar();
+      });
       $('editBarColorReset').addEventListener('click', function () {
         var ctx = editBarContext();
         if (state.colorPop === 'text' && ctx.text) setTextColor(ctx.text.key, '');
@@ -4751,6 +5059,7 @@
         syncEditBar();
       });
       document.addEventListener('pointerdown', function (ev) {
+        if (state.dirPadOpen && !ev.target.closest('.design-style-pad, [data-dir-open]')) { state.dirPadOpen = false; syncStyleRow(); }
         if (!state.colorPop) return;
         if (ev.target.closest('#editBarColorPop, #editBarTextColorBtn, #editBarBgBtn')) return;
         state.colorPop = null;

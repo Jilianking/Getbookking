@@ -1,7 +1,11 @@
 /* Shop, cart, and checkout. */
 
 function tenantShowShopPage(tenant) {
-  return tenant.shopEnabled === true;
+  if (tenant.shopEnabled !== true) return false;
+  // A shop with no products is hidden from visitors (the owner still sees it in the editor).
+  // Products load before the page is drawn; until then the shop is assumed to have some.
+  if (!isTemplatePreview() && Array.isArray(tenant._products) && tenant._products.length === 0) return false;
+  return true;
 }
 
 function tenantHasShopProducts(tenant) {

@@ -94,6 +94,7 @@ const PUBLIC_SITE_KEYS = [
   "webLogoHeight",
   "webSectionPhotos",
   "webFooter",
+  "webSurfaceGradients",
   "bookingFormStyleId",
   "bookingMode",
   "workflow",

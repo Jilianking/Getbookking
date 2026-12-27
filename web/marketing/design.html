@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,300;6..72,400;6..72,500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="assets/design.css?v=54" />
+  <link rel="stylesheet" href="assets/design.css?v=60" />
 </head>
 <body>
   <div id="gateLoading" class="design-gate">
@@ -342,6 +342,25 @@
             <a class="design-btn design-btn--ghost design-address-manage" id="addressManage" href="/billing#domain" target="_blank" rel="noopener">Get a domain</a>
             <p class="design-hint">Domains are bought and managed in Plan &amp; billing. It opens in a new tab so your editor stays open.</p>
           </div>
+          <div class="design-divider"></div>
+          <h2>Search and sharing</h2>
+          <p class="design-hint">How your site looks in Google and in link previews.</p>
+          <div class="design-seo-preview" aria-hidden="true">
+            <div class="design-seo-url" id="seoPreviewUrl"></div>
+            <div class="design-seo-title" id="seoPreviewTitle"></div>
+            <div class="design-seo-desc" id="seoPreviewDesc"></div>
+          </div>
+          <div class="design-field">
+            <label for="seoTitleInput">Title</label>
+            <input type="text" id="seoTitleInput" maxlength="120" />
+            <div class="design-seo-meta"><span>Shows in Google and the browser tab.</span><span id="seoTitleCount">0 / 120</span></div>
+          </div>
+          <div class="design-field">
+            <label for="seoDescInput">Description</label>
+            <textarea id="seoDescInput" rows="4" maxlength="300"></textarea>
+            <div class="design-seo-meta"><span>The line under the title. Google may use its own words.</span><span id="seoDescCount">0 / 300</span></div>
+          </div>
+          <p class="design-hint">Leave the title empty to use your business name. Changes save with the Save button at the top.</p>
         </div>
       </aside>
 
@@ -386,6 +405,11 @@
             <button type="button" class="design-edit-bar-chevron" id="editBarChevron" aria-expanded="true" aria-label="Collapse toolbar">⌄</button>
             <div class="design-color-pop" id="editBarColorPop" role="dialog" aria-labelledby="editBarColorPopTitle" hidden>
               <p class="design-color-pop-title" id="editBarColorPopTitle">Background</p>
+              <div class="design-style" id="editBarStyle" hidden>
+                <div class="design-style-tiles" id="editBarStyleTiles" role="radiogroup" aria-label="Background style"></div>
+                <div class="design-style-ends" id="editBarStyleEnds" hidden></div>
+                <div class="design-style-dirs" id="editBarStyleDirs" hidden></div>
+              </div>
               <p class="design-color-pop-sub">Your site’s colors</p>
               <div class="design-color-row" id="editBarSiteColors"></div>
               <p class="design-color-pop-sub" id="editBarRecentLabel" hidden>Recent</p>
@@ -479,6 +503,6 @@
   <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-storage-compat.js"></script>
   <script src="js/firebase-config.js"></script>
   <script src="assets/design-palettes.js?v=1"></script>
-  <script src="assets/design-app.js?v=110"></script>
+  <script src="assets/design-app.js?v=117"></script>
 </body>
 </html>

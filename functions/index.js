@@ -17677,6 +17677,8 @@ const { assertPlatformAdmin } = require("./platformAdmin");
 
 const { registerPublicSiteFunctions } = require("./publicSite");
 registerPublicSiteFunctions(exports, { assertPlatformAdmin });
+// Shop pages that already carry their title, description and text (see shopPage.js).
+require("./shopPage").registerShopPage(exports);
 
 const { registerTapToPayLaunchEmailFunctions } = require("./tapToPayLaunchEmail");
 registerTapToPayLaunchEmailFunctions(exports);

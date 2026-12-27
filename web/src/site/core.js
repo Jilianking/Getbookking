@@ -684,6 +684,7 @@ function applyPreviewThemeOverride(tenant) {
         if (ov[k] !== undefined && ov[k] !== '') tenant[k] = ov[k];
       }
       if (ov.webSurfaceColors !== undefined) tenant.webSurfaceColors = ov.webSurfaceColors;
+      if (ov.webSurfaceGradients !== undefined) tenant.webSurfaceGradients = ov.webSurfaceGradients;
       if (ov.webButtonColors !== undefined) tenant.webButtonColors = ov.webButtonColors;
       if (ov.webTextColors !== undefined) tenant.webTextColors = ov.webTextColors;
       if (ov.webTextFontSizes !== undefined) tenant.webTextFontSizes = ov.webTextFontSizes;
@@ -1269,6 +1270,7 @@ function resolvedWebThemeId(tenant) {
 
 function mapLoadedTenant(id, data, slug) {
       var row = { id: id, slug: data.slug || slug, displayName: data.displayName, businessName: data.businessName || '', logoUrl: data.logoUrl, tagline: data.tagline,
+        seoTitle: data.seoTitle || '', seoDescription: data.seoDescription || '',
         canonicalDomain: (data.canonicalDomain || '').toString().trim().toLowerCase(),
         smsEnabled: data.smsEnabled === true,
         smsStatus: (data.smsStatus || '').toString(),
@@ -1309,6 +1311,7 @@ function mapLoadedTenant(id, data, slug) {
         webTextColors: coerceStyleMap(data.webTextColors),
         webTextFontSizes: coerceStyleMap(data.webTextFontSizes),
         webSurfaceColors: coerceStyleMap(data.webSurfaceColors),
+        webSurfaceGradients: data.webSurfaceGradients && typeof data.webSurfaceGradients === 'object' ? data.webSurfaceGradients : {},
         webButtonColors: coerceStyleMap(data.webButtonColors),
         webButtonStyles: data.webButtonStyles && typeof data.webButtonStyles === 'object' ? data.webButtonStyles : {},
         webSectionLayouts: coerceStyleMap(data.webSectionLayouts),
@@ -1715,9 +1718,9 @@ function init() {
         return;
       }
       if (isShop) {
-        if (!tenant.shopEnabled) {
-          var shopBase = tenantBaseUrl(tenant);
-          document.getElementById('root').innerHTML = '<div class="container"><div class="card"><p>Shop is not enabled.</p><p><a href="' + esc(shopBase + '/home') + '">Back to home</a></p></div></div>';
+        if (!tenantShowShopPage(tenant)) {
+          // Off, or on with nothing in it yet.
+          document.getElementById('root').innerHTML = publicSitePageUnavailableHtml(tenant);
           applyBranding(tenant);
           return;
         }

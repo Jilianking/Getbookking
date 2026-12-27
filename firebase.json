@@ -12,7 +12,7 @@
         { "source": "/pay/balance", "destination": "/pay-balance.html" },
         { "source": "/*/pay", "destination": "/pay.html" },
         { "source": "/*/pay/balance", "destination": "/pay-balance.html" },
-        { "source": "**", "destination": "/index.html" }
+        { "source": "**", "function": "shopPage" }
       ],
       "headers": [
         {

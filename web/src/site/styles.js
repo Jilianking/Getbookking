@@ -373,6 +373,62 @@ function tenantHasColorTokens(tenant) {
  * Per-band fills from tenant `webSurfaceColors` (`data-bk-surface-key`).
  * Unlisted bands keep the palette role (`data-bk-color-surface`).
  */
+/* Gradient and fade-out backgrounds (tenant.webSurfaceGradients): { surfaceKey: { from, to, dir } }.
+ * `to` is a #RRGGBB color or "transparent" (fade out into what's behind). Only these shapes are ever turned into CSS. */
+var SURFACE_GRADIENT_DIRS = {
+  down: 'to bottom', up: 'to top', right: 'to right', left: 'to left',
+  diagonal: '135deg', 'down-right': '135deg', 'down-left': '225deg', 'up-right': '45deg', 'up-left': '315deg',
+  radial: 'radial'
+};
+var SURFACE_GRADIENT_SKIP = { 'charter.hero': 1, 'luxe.hero': 1 };
+
+function surfaceGradientsFrom(raw) {
+  var out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  Object.keys(raw).forEach(function (key) {
+    var g = raw[key];
+    if (!g || typeof g !== 'object') return;
+    var from = String(g.from || '').trim();
+    var to = String(g.to || '').trim().toLowerCase() === 'transparent' ? 'transparent' : String(g.to || '').trim();
+    var dir = Object.prototype.hasOwnProperty.call(SURFACE_GRADIENT_DIRS, g.dir) ? g.dir : 'down';
+    if (!/^#[0-9a-fA-F]{6}$/.test(from)) return;
+    if (to !== 'transparent' && !/^#[0-9a-fA-F]{6}$/.test(to)) return;
+    out[key] = { from: from, to: to, dir: dir };
+  });
+  return out;
+}
+
+function surfaceGradientCss(g) {
+  if (g.dir === 'radial') return 'radial-gradient(circle at 50% 50%, ' + g.from + ', ' + g.to + ')';
+  return 'linear-gradient(' + SURFACE_GRADIENT_DIRS[g.dir] + ', ' + g.from + ', ' + g.to + ')';
+}
+
+/** Paints gradients over the plain colors set just before. Elements with no gradient are left alone. */
+function applyWebSurfaceGradients(tenant) {
+  var raw;
+  if (tenant && Object.prototype.hasOwnProperty.call(tenant, 'webSurfaceGradients')) raw = tenant.webSurfaceGradients;
+  else if (window.__bkNativeSurfaceGradients != null) raw = window.__bkNativeSurfaceGradients;
+  else raw = window.__bkCachedWebSurfaceGradients;
+  var grads = surfaceGradientsFrom(raw);
+  window.__bkCachedWebSurfaceGradients = grads;
+  [].forEach.call(document.querySelectorAll('[data-bk-surface-key]'), function (el) {
+    var key = (el.getAttribute('data-bk-surface-key') || '').trim();
+    var g = grads[key];
+    if (!g || SURFACE_GRADIENT_SKIP[key] || el.tagName === 'NAV' || /bookingPage$/.test(key)) {
+      el.removeAttribute('data-bk-gradient');
+      return;
+    }
+    el.style.setProperty('background', surfaceGradientCss(g), 'important');
+    el.setAttribute('data-bk-gradient', '1');
+  });
+}
+
+/** Web editor and iPhone preview: gradients from unsaved changes. */
+window.__bkPreviewSurfaceGradients = function (map) {
+  window.__bkCachedWebSurfaceGradients = map || {};
+  applyWebSurfaceColors({ webSurfaceColors: window.__bkCachedWebSurfaceColors || {}, webSurfaceGradients: map || {} });
+};
+
 function applyWebSurfaceColors(tenant) {
   if (!tenant) return;
   var colors;
@@ -481,6 +537,7 @@ function applyWebSurfaceColors(tenant) {
       }
     }
   });
+  applyWebSurfaceGradients(tenant);
 }
 
 var BUTTON_LOOKS = { solid: 1, outline: 1, pill: 1, link: 1 };

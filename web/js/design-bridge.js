@@ -1022,6 +1022,8 @@
       // Buttons inside a smaller box still belong here, unless that box is its own page section.
       var ownerSection = node.closest('[data-bk-section]');
       if (ownerSection && ownerSection !== el && el.contains(ownerSection)) return;
+      // A button the current layout or screen size hides (e.g. Stonecut's header Book on a phone) isn't listed.
+      if (!node.getClientRects().length) return;
       if (buttons.length >= 6) return;
       buttons.push({
         key: node.getAttribute('data-cta-key'),
@@ -1607,6 +1609,9 @@
           stampEditableMarks();
           syncFrames();
         }
+        break;
+      case 'surface-gradients':
+        if (typeof window.__bkPreviewSurfaceGradients === 'function') window.__bkPreviewSurfaceGradients((data.payload || {}).webSurfaceGradients || {});
         break;
       case 'button-styles':
         if (typeof window.__bkPreviewButtonStyles === 'function') window.__bkPreviewButtonStyles((data.payload || {}).webButtonStyles || {});

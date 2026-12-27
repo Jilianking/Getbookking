@@ -21,6 +21,19 @@
 }
 .blade-page .bk-block-title { font-family: 'Bebas Neue', sans-serif; letter-spacing: 0.02em; font-size: clamp(2.2rem, 4.4vw, 3.2rem); }
 .studio12-page .bk-block-title { font-family: "Cormorant Garamond", serif; }
+/* Text section extras (from the AI assistant): a small icon, a label above the heading, and a button. */
+.bk-block-icon { margin: 0 0 14px; line-height: 0; }
+.bk-block--center .bk-block-icon { display: flex; justify-content: center; }
+.bk-block-kicker {
+  margin: 0 0 10px; font-size: 0.74rem; font-weight: 600; letter-spacing: 0.22em; text-transform: uppercase; opacity: 0.8;
+}
+.bk-block-cta-wrap { margin: 22px 0 0; }
+.bk-block-cta {
+  display: inline-block; padding: 14px 28px; border-radius: var(--bk-radius, 4px);
+  background: var(--bk-accent, #111); color: var(--bk-accent-fg, #fff);
+  font-size: 0.8rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; text-decoration: none;
+}
+.bk-block-cta:hover { filter: brightness(1.08); }
 .bk-block-body,
 .bk-block-a {
   font-size: 1.02rem;
@@ -167,14 +180,15 @@
 }
 
 /* Button looks (webButtonStyles), set per button in the web editor. Solid is each template's own style. */
-[data-cta-key][data-bk-btn-style="pill"] { border-radius: 999px !important; }
-[data-cta-key][data-bk-btn-style="outline"] {
+/* The :not(#bk-look) raises specificity so a chosen look also beats a template's own !important button rules (e.g. Studio 12 and Blade booking forms). */
+[data-cta-key][data-bk-btn-style="pill"]:not(#bk-look) { border-radius: 999px !important; }
+[data-cta-key][data-bk-btn-style="outline"]:not(#bk-look) {
   background: transparent !important;
   border: 1.5px solid currentColor !important;
   box-shadow: none !important;
 }
-[data-cta-key][data-bk-btn-style="outline"]:not([style*="color"]) { color: var(--bk-accent, currentColor) !important; }
-[data-cta-key][data-bk-btn-style="link"] {
+[data-cta-key][data-bk-btn-style="outline"]:not(#bk-look):not([style*="color"]) { color: var(--bk-accent, currentColor) !important; }
+[data-cta-key][data-bk-btn-style="link"]:not(#bk-look) {
   background: transparent !important;
   border: 0 !important;
   box-shadow: none !important;
@@ -184,7 +198,7 @@
   text-decoration: underline !important;
   text-underline-offset: 4px;
 }
-[data-cta-key][data-bk-btn-style="link"]:not([style*="color"]) { color: inherit !important; }
+[data-cta-key][data-bk-btn-style="link"]:not(#bk-look):not([style*="color"]) { color: inherit !important; }
 
 /* Text boxes placed inside a section. */
 .bk-tbox {
@@ -223,3 +237,48 @@ html body div.bk-tbox.bk-tbox--right { margin-left: auto; margin-right: 0; }
 .bk-tbox[data-bk-tbox-side="left"] { margin-left: 0; margin-right: auto; text-align: left; }
 .bk-tbox[data-bk-tbox-side="center"] { margin-left: auto; margin-right: auto; text-align: center; }
 .bk-tbox[data-bk-tbox-side="right"] { margin-left: auto; margin-right: 0; text-align: right; }
+
+/* Custom sections: layouts column, banner, cards, steps (a photo from the editor makes any of them a split). */
+.bk-block--custom { --bk-card-r: 12px; --bk-block-pad: clamp(40px, 5vw, 64px); padding-block: var(--bk-block-pad); }
+/* Custom sections keep their own space above, even right after another section (they can have their own background). */
+.bk-block.bk-block--custom { padding-top: var(--bk-block-pad); }
+.bk-block--custom[data-bk-radius="square"] { --bk-card-r: 0px; }
+.bk-block--custom[data-bk-radius="round"] { --bk-card-r: 24px; }
+.bk-block--custom[data-bk-space="tight"] { --bk-block-pad: clamp(24px, 3vw, 36px); }
+.bk-block--custom[data-bk-space="roomy"] { --bk-block-pad: clamp(64px, 8vw, 104px); }
+.bk-block--custom .bk-block-icon { color: var(--bk-block-accent, inherit); }
+.bk-block--custom .bk-block-cta { background: var(--bk-block-accent, var(--bk-accent, #111)); border-radius: min(var(--bk-card-r), 999px); }
+.bk-block--custom .bk-block-cta-wrap { margin-top: 28px; }
+.bk-block--custom .bk-block-title + .bk-block-pieces,
+.bk-block--custom .bk-block-body + .bk-block-pieces { margin-top: 32px; }
+.bk-block--custom .bk-block-title:last-child { margin-bottom: 0; }
+
+.bk-layout-banner .bk-block-inner { max-width: 760px; }
+.bk-layout-banner .bk-block-title { font-size: clamp(2rem, 4.6vw, 3.1rem); }
+.bk-layout-banner .bk-block-body { font-size: 1.1rem; max-width: 56ch; margin-inline: auto; }
+
+.bk-layout-cards .bk-block-inner,
+.bk-layout-steps .bk-block-inner { max-width: 1080px; }
+.bk-block-pieces { display: grid; gap: 18px; text-align: left; }
+.bk-block-pieces--cards { grid-template-columns: repeat(var(--bk-cols, 3), minmax(0, 1fr)); }
+.bk-block-pieces--steps { grid-template-columns: 1fr; gap: 22px; max-width: 680px; }
+.bk-block--center .bk-block-pieces--steps { margin-inline: auto; }
+.bk-layout-cards .bk-block-piece {
+  padding: 24px 22px; border-radius: var(--bk-card-r);
+  border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  background: color-mix(in srgb, currentColor 5%, transparent);
+}
+.bk-layout-cards .bk-block-icon { margin-bottom: 12px; }
+.bk-layout-cards .bk-block--center .bk-block-icon,
+.bk-layout-cards.bk-block--center .bk-block-icon { justify-content: flex-start; }
+.bk-block-piece-title { margin: 0 0 6px; font-size: 1.12rem; font-weight: 600; color: inherit; }
+.bk-block-piece-text { margin: 0; font-size: 0.98rem; line-height: 1.6; opacity: 0.85; }
+.bk-layout-steps .bk-block-piece { position: relative; padding-left: 58px; min-height: 42px; }
+.bk-block-step-num {
+  position: absolute; left: 0; top: 0; width: 42px; height: 42px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 600; font-size: 1rem;
+  border: 1.5px solid var(--bk-block-accent, currentColor); color: var(--bk-block-accent, inherit);
+}
+@media (max-width: 900px) { .bk-block-pieces--cards { grid-template-columns: repeat(min(var(--bk-cols, 3), 2), minmax(0, 1fr)); } }
+@media (max-width: 560px) { .bk-block-pieces--cards { grid-template-columns: 1fr; } }

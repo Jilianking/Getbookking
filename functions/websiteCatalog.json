@@ -92,6 +92,7 @@
   "guidedStepOrder",
   "reviews",
   "webSectionLayouts",
+  "webSurfaceGradients",
   "webPage",
   "webFooter",
   "instagramHandle",
@@ -8623,5 +8624,352 @@
   "wc.stonecut.shopLead": {
    "default": "Studio retail, curated for clients—see everything on the full shop."
   }
- }
+ },
+ "layouts": {
+  "options": {
+   "header": [
+    {
+     "id": "links",
+     "label": "Name and links"
+    },
+    {
+     "id": "center",
+     "label": "Centered"
+    },
+    {
+     "id": "book",
+     "label": "Name and Book"
+    }
+   ],
+   "hero": [
+    {
+     "id": "split",
+     "label": "Text left"
+    },
+    {
+     "id": "splitFlip",
+     "label": "Photo left"
+    },
+    {
+     "id": "overlay",
+     "label": "Text over photo"
+    },
+    {
+     "id": "card",
+     "label": "Text card on photo"
+    },
+    {
+     "id": "stack",
+     "label": "Stacked"
+    },
+    {
+     "id": "text",
+     "label": "Text only"
+    }
+   ],
+   "gallery": [
+    {
+     "id": "two",
+     "label": "Two across"
+    },
+    {
+     "id": "three",
+     "label": "Three across"
+    },
+    {
+     "id": "four",
+     "label": "Four across"
+    },
+    {
+     "id": "feature",
+     "label": "Featured first"
+    },
+    {
+     "id": "strip",
+     "label": "Scrolling strip"
+    }
+   ],
+   "services": [
+    {
+     "id": "list",
+     "label": "List"
+    },
+    {
+     "id": "cards",
+     "label": "Cards"
+    }
+   ],
+   "shop": [
+    {
+     "id": "two",
+     "label": "Two across"
+    },
+    {
+     "id": "three",
+     "label": "Three across"
+    },
+    {
+     "id": "cards",
+     "label": "Four across"
+    },
+    {
+     "id": "list",
+     "label": "List"
+    }
+   ],
+   "about": [
+    {
+     "id": "split",
+     "label": "Side by side"
+    },
+    {
+     "id": "splitFlip",
+     "label": "Side by side, flipped"
+    },
+    {
+     "id": "stack",
+     "label": "Stacked"
+    }
+   ],
+   "team": [
+    {
+     "id": "cards",
+     "label": "Cards"
+    },
+    {
+     "id": "list",
+     "label": "List"
+    }
+   ],
+   "promo": [
+    {
+     "id": "stack",
+     "label": "Stacked"
+    },
+    {
+     "id": "split",
+     "label": "Button on the side"
+    }
+   ],
+   "footer": [
+    {
+     "id": "center",
+     "label": "Centered"
+    },
+    {
+     "id": "split",
+     "label": "Name and links"
+    }
+   ]
+  },
+  "hidden": {
+   "luxe": {
+    "about": [
+     "splitFlip"
+    ],
+    "footer": [
+     "split"
+    ]
+   },
+   "stonecut": {
+    "header": [
+     "book"
+    ]
+   },
+   "blade": {
+    "footer": [
+     "split"
+    ]
+   },
+   "studio12": {
+    "header": [
+     "center"
+    ]
+   }
+  },
+  "unsupported": {
+   "studio12": [
+    "gallery"
+   ]
+  },
+  "alignSlots": [
+   "hero",
+   "gallery",
+   "services",
+   "about",
+   "team",
+   "shop",
+   "promo"
+  ]
+ },
+ "homeSections": {
+  "classic": [
+   {
+    "id": "featured",
+    "label": "Featured"
+   },
+   {
+    "id": "services",
+    "label": "Services"
+   },
+   {
+    "id": "shop",
+    "label": "Shop"
+   },
+   {
+    "id": "about",
+    "label": "About"
+   },
+   {
+    "id": "team",
+    "label": "Team"
+   }
+  ],
+  "luxe": [
+   {
+    "id": "featured",
+    "label": "Featured"
+   },
+   {
+    "id": "shop",
+    "label": "Shop"
+   },
+   {
+    "id": "services",
+    "label": "Services"
+   },
+   {
+    "id": "promo",
+    "label": "Promo"
+   },
+   {
+    "id": "about",
+    "label": "About"
+   },
+   {
+    "id": "team",
+    "label": "Team"
+   }
+  ],
+  "blade": [
+   {
+    "id": "services",
+    "label": "Services"
+   },
+   {
+    "id": "shop",
+    "label": "Shop"
+   },
+   {
+    "id": "gallery",
+    "label": "Gallery"
+   },
+   {
+    "id": "book",
+    "label": "Booking"
+   },
+   {
+    "id": "reviews",
+    "label": "Reviews"
+   },
+   {
+    "id": "info",
+    "label": "Hours and location"
+   },
+   {
+    "id": "team",
+    "label": "Team"
+   }
+  ],
+  "stonecut": [
+   {
+    "id": "services",
+    "label": "Services"
+   },
+   {
+    "id": "shop",
+    "label": "Shop"
+   },
+   {
+    "id": "about",
+    "label": "About"
+   },
+   {
+    "id": "location",
+    "label": "Hours and location"
+   },
+   {
+    "id": "team",
+    "label": "Team"
+   }
+  ],
+  "studio12": [
+   {
+    "id": "philosophy",
+    "label": "Philosophy"
+   },
+   {
+    "id": "services",
+    "label": "Services"
+   },
+   {
+    "id": "gallery",
+    "label": "Gallery"
+   },
+   {
+    "id": "process",
+    "label": "Process"
+   },
+   {
+    "id": "reviews",
+    "label": "Reviews"
+   },
+   {
+    "id": "shop",
+    "label": "Shop"
+   },
+   {
+    "id": "team",
+    "label": "Team"
+   },
+   {
+    "id": "info",
+    "label": "Hours and location"
+   }
+  ]
+ },
+ "buttons": [
+  "wc.blade.bookPanelPrimary",
+  "wc.blade.heroBook",
+  "wc.blade.heroViewServices",
+  "wc.blade.navBook",
+  "wc.blade.shopViewAll",
+  "wc.blade.viewServices",
+  "wc.book.submit",
+  "wc.charter.addToCart",
+  "wc.charter.browseMore",
+  "wc.charter.checkoutConfirm",
+  "wc.charter.contactCaptainCta",
+  "wc.charter.continueBook",
+  "wc.charter.heroSearch",
+  "wc.charter.howCta",
+  "wc.charter.navBook",
+  "wc.classic.heroBook",
+  "wc.classic.heroGallery",
+  "wc.classic.navBook",
+  "wc.classic.shopViewAll",
+  "wc.footer.book",
+  "wc.luxe.heroCta",
+  "wc.luxe.navBook",
+  "wc.luxe.promoCta",
+  "wc.luxe.shopViewAll",
+  "wc.s12.bookSectionCta",
+  "wc.s12.exploreCta",
+  "wc.s12.heroReserve",
+  "wc.s12.navBook",
+  "wc.s12.shopViewAll",
+  "wc.stonecut.heroBook",
+  "wc.stonecut.navBook",
+  "wc.stonecut.shopFull"
+ ]
 }

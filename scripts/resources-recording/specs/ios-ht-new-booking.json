@@ -1,0 +1,33 @@
+{
+ "input": "../work/raw/ios-cal.mov",
+ "output": "../work/out/ios-ht-new-booking.mp4",
+ "poster": "../work/out/ios-ht-new-booking.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  {
+   "start": 30.5,
+   "end": 33
+  },
+  {
+   "start": 33,
+   "end": 40.5,
+   "speed": 4
+  },
+  {
+   "start": 40.5,
+   "end": 42.5,
+   "hold": 0.8
+  }
+ ],
+ "posterAt": 3,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

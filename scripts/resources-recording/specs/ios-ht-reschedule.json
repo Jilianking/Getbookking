@@ -1,0 +1,40 @@
+{
+ "input": "../work/raw/ios-resched.mov",
+ "output": "../work/out/ios-ht-reschedule.mp4",
+ "poster": "../work/out/ios-ht-reschedule.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  {
+   "start": 2.5,
+   "end": 5.5
+  },
+  {
+   "start": 11,
+   "end": 14.5
+  },
+  {
+   "start": 20.5,
+   "end": 23.5
+  },
+  {
+   "start": 29.5,
+   "end": 32
+  },
+  {
+   "start": 42.5,
+   "end": 46,
+   "hold": 1.0
+  }
+ ],
+ "posterAt": 7,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

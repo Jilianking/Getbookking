@@ -1,0 +1,24 @@
+{
+ "input": "../work/rawweb/ios-ht-seen-raw",
+ "output": "../work/out/ios-ht-seen.mp4",
+ "poster": "../work/out/ios-ht-seen.jpg",
+ "width": 780,
+ "height": 1688,
+ "bitrate": 1400000,
+ "segments": [
+  {
+   "start": 0.4,
+   "end": 8.2,
+   "hold": 0.8
+  }
+ ],
+ "posterAt": 6.5,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

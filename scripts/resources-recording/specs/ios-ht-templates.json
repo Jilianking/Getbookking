@@ -1,0 +1,42 @@
+{
+ "input": "../work/raw/ios-site.mov",
+ "output": "../work/out/ios-ht-templates.mp4",
+ "poster": "../work/out/ios-ht-templates.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  {
+   "start": 0.3,
+   "end": 3
+  },
+  {
+   "start": 3,
+   "end": 17.5,
+   "speed": 4
+  },
+  {
+   "start": 17.5,
+   "end": 19
+  },
+  {
+   "start": 24,
+   "end": 26
+  },
+  {
+   "start": 26,
+   "end": 37,
+   "speed": 5,
+   "hold": 0.6
+  }
+ ],
+ "posterAt": 4,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

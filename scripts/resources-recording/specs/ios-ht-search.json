@@ -1,0 +1,33 @@
+{
+ "input": "../work/raw/ios-msg2.mov",
+ "output": "../work/out/ios-ht-search.mp4",
+ "poster": "../work/out/ios-ht-search.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  {
+   "start": 3.5,
+   "end": 7.5
+  },
+  {
+   "start": 7.5,
+   "end": 12.5,
+   "speed": 2
+  },
+  {
+   "start": 12.5,
+   "end": 15,
+   "hold": 1.0
+  }
+ ],
+ "posterAt": 1.5,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

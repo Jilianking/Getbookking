@@ -1,0 +1,38 @@
+{
+ "input": "../work/raw/ios-msg2.mov",
+ "output": "../work/out/ios-ht-book-session.mp4",
+ "poster": "../work/out/ios-ht-book-session.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  {
+   "start": 195,
+   "end": 197
+  },
+  {
+   "start": 197,
+   "end": 202.5,
+   "speed": 3
+  },
+  {
+   "start": 202.5,
+   "end": 207
+  },
+  {
+   "start": 207,
+   "end": 215,
+   "speed": 4,
+   "hold": 1.0
+  }
+ ],
+ "posterAt": 7,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

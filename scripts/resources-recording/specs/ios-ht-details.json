@@ -1,0 +1,24 @@
+{
+ "input": "../work/raw/ios-pay2.mov",
+ "output": "../work/out/ios-ht-details.mp4",
+ "poster": "../work/out/ios-ht-details.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  {
+   "start": 73,
+   "end": 77,
+   "hold": 1.5
+  }
+ ],
+ "posterAt": 3,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

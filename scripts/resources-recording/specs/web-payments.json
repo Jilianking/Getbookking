@@ -1,0 +1,16 @@
+{
+ "input": "../work/rawweb/web-payments",
+ "output": "../work/out/web-payments.mp4",
+ "poster": "../work/out/web-payments.jpg",
+ "width": 1600,
+ "height": 1000,
+ "bitrate": 2400000,
+ "segments": [
+  {
+   "start": 0.4,
+   "end": 8.3,
+   "hold": 0.5
+  }
+ ],
+ "posterAt": 0.2
+}

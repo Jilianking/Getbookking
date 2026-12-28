@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=390" />
+  <meta name="robots" content="noindex" />
+  <title>Instagram DMs — iPhone demo</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/assets/resources-ios.css?v=2" />
+</head>
+<body class="ios">
+  <div class="ios-status"><span>9:41</span><span class="ios-status-icons"><svg class="i"><use href="#i-signal"/></svg><svg class="i"><use href="#i-wifi"/></svg><span class="ios-battery"></span></span></div>
+
+  <div class="ios-thread">
+    <div class="ios-thread-head">
+      <span class="back"><svg class="i"><use href="#i-chev-left"/></svg></span>
+      <span class="ios-thread-who"><strong>@sloane.reed</strong><span>Instagram</span></span>
+      <span class="info"><svg class="i"><use href="#i-info"/></svg></span>
+    </div>
+    <div class="ios-msgs">
+      <div class="ios-msg"><div class="ios-bubble">Hi! Are you taking new clients for gel nails?</div><time>9:10 AM</time></div>
+      <div class="ios-msg gbd-hidden" id="photo"><div class="ios-media"><img src="/assets/nails/02-lavender-glitter.jpg" alt="" /></div></div>
+      <div class="ios-msg gbd-hidden" id="photoText"><div class="ios-bubble">Sending a photo of what I want</div><time>9:12 AM</time></div>
+      <div class="ios-msg out gbd-hidden" id="sent"><div class="ios-bubble">Can you share your preferred date and time?</div><time>9:41 AM</time></div>
+    </div>
+    <div class="ios-composer">
+      <div class="ios-tray gbd-hidden" id="tray">
+        <div class="ios-tray-item" id="trayQuick"><span class="ios-tray-icon" id="trayQuickIcon" style="background:rgb(184,184,184);color:rgba(0,0,0,.75)"><svg class="i"><use href="#i-bolt"/></svg></span>Quick reply</div>
+      </div>
+      <div class="ios-composer-row">
+        <span class="ios-plus" id="plus"><svg class="i" id="plusIcon"><use href="#i-plus"/></svg></span>
+        <div class="ios-composer-col">
+          <div class="ios-qr gbd-hidden" id="qr">
+            <div class="ios-qr-label">Quick replies</div>
+            <div class="ios-qr-item">Thanks for reaching out! We'll get back to you shortly.</div>
+            <div class="ios-qr-item">See you at your appointment!</div>
+            <div class="ios-qr-item" id="qrPick">Can you share your preferred date and time?</div>
+          </div>
+          <div class="ios-field">
+            <div class="ios-field-text" id="field" data-placeholder="Type a message..."></div>
+            <span class="ios-send" id="send"><svg class="i"><use href="#i-paperplane"/></svg></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="ios-home"></div>
+
+  <script src="/assets/resources-demo.js?v=1"></script>
+  <script>
+    (function () {
+      var D = GBDemo;
+      var $ = function (id) { return document.getElementById(id); };
+      var pick = "Can you share your preferred date and time?";
+      function tray(open) {
+        $("tray").classList.toggle("gbd-hidden", !open);
+        $("plusIcon").querySelector("use").setAttribute("href", open ? "#i-xmark" : "#i-plus");
+        if (!open) { $("qr").classList.add("gbd-hidden"); $("trayQuickIcon").classList.remove("is-selected"); }
+      }
+      D.scene({
+        reset: function () {
+          ["photo", "photoText", "sent"].forEach(function (id) { D.hide("#" + id); });
+          $("field").textContent = ""; $("send").classList.remove("is-on");
+          tray(false);
+        },
+        steps: [
+          [800, function (i) { D.show("#photo", i); }],
+          [700, function (i) { D.show("#photoText", i); }],
+          [1600, function (i) { D.tap("#plus", i); }],
+          [250, function (i) { tray(true); D.show("#tray", i); }],
+          [900, function (i) { D.tap("#trayQuick", i); }],
+          [250, function (i) { $("trayQuickIcon").classList.add("is-selected"); D.show("#qr", i); }],
+          [1200, function (i) { D.tap("#qrPick", i); }],
+          [300, function () { tray(false); $("field").textContent = pick; $("send").classList.add("is-on"); }],
+          [1200, function (i) { D.tap("#send", i); }],
+          [250, function (i) { $("field").textContent = ""; $("send").classList.remove("is-on"); D.show("#sent", i); }]
+        ],
+        hold: 3400
+      });
+    })();
+  </script>
+</body>
+</html>

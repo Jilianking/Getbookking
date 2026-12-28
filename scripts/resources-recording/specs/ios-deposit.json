@@ -1,0 +1,54 @@
+{
+ "input": "../work/raw/ios-paylink.mov",
+ "output": "../work/out/ios-deposit.mp4",
+ "poster": "../work/out/ios-deposit.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1800000,
+ "segments": [
+  {
+   "start": 0.0,
+   "end": 1.6
+  },
+  {
+   "start": 6.6,
+   "end": 8.8
+  },
+  {
+   "start": 13.7,
+   "end": 14.3,
+   "hold": 1.8
+  }
+ ],
+ "posterAt": 1.2,
+ "zoom_page": [
+  {
+   "t": 0,
+   "y": 0,
+   "w": 1
+  },
+  {
+   "t": 3.5,
+   "y": 0,
+   "w": 1
+  },
+  {
+   "t": 4.3,
+   "y": 0.04,
+   "w": 0.8
+  },
+  {
+   "t": 6.2,
+   "y": 0.04,
+   "w": 0.8
+  }
+ ],
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

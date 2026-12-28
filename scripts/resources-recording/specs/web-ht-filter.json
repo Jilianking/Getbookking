@@ -1,0 +1,24 @@
+{
+ "input": "../work/rawweb/web-ht-filter",
+ "output": "../work/out/web-ht-filter.mp4",
+ "poster": "../work/out/web-ht-filter.jpg",
+ "width": 1600,
+ "height": 1000,
+ "bitrate": 2200000,
+ "segments": [
+  {
+   "start": 0.3,
+   "end": 9.99,
+   "hold": 0.6
+  }
+ ],
+ "zoom": [
+  {
+   "x": 0.18,
+   "y": 0.1,
+   "w": 0.82,
+   "t": 0
+  }
+ ],
+ "posterAt": 7.57
+}

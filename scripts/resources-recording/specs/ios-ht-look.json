@@ -1,0 +1,19 @@
+{
+ "input": "../work/raw/ios-look.mov",
+ "output": "../work/out/ios-ht-look.mp4",
+ "poster": "../work/out/ios-ht-look.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  { "start": 6.5, "end": 9.8 },
+  { "start": 16.3, "end": 18.6 },
+  { "start": 20.8, "end": 24.0 },
+  { "start": 29.5, "end": 32.5 },
+  { "start": 39.5, "end": 42.0 },
+  { "start": 52.8, "end": 57.5 },
+  { "start": 69.5, "end": 74.5, "hold": 0.8 }
+ ],
+ "posterAt": 16.5,
+ "zoom": [ { "t": 0, "x": 0, "y": 0, "w": 1 } ]
+}

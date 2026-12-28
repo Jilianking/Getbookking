@@ -1,0 +1,15 @@
+{
+ "input": "../work/rawweb/web-form",
+ "output": "../work/out/web-ht-form.mp4",
+ "poster": "../work/out/web-ht-form.jpg",
+ "width": 1600,
+ "height": 1000,
+ "bitrate": 2200000,
+ "segments": [ { "start": 0.3, "end": 12.9, "hold": 1.0 } ],
+ "zoom": [
+  { "t": 0, "x": 0, "y": 0.02, "w": 0.5 },
+  { "t": 5.0, "x": 0, "y": 0.02, "w": 0.5 },
+  { "t": 6.3, "x": 0, "y": 0.42, "w": 0.5 }
+ ],
+ "posterAt": 3.5
+}

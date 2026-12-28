@@ -1,0 +1,32 @@
+/*
+ * Extra rules for web demos. The look itself comes from the real /assets/app.css;
+ * this only fixes the frame size and adds the demo cursor and entrance effects.
+ */
+html, body { width: 1280px; height: 800px; overflow: hidden; }
+body.gbw { position: relative; user-select: none; cursor: default; }
+body.gbw .app-shell { height: 800px; }
+body.gbw a, body.gbw button { cursor: default; }
+
+.gbd-hidden { display: none !important; }
+.gbd-in { animation: gbd-in .38s cubic-bezier(.2,.9,.25,1) both; }
+@keyframes gbd-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.app-sheet:not(.app-msg-panel).gbd-in { animation: gbd-sheet .32s cubic-bezier(.2,.9,.25,1) both; }
+@keyframes gbd-sheet { from { opacity: 0; transform: translate(-50%, -46%); } to { opacity: 1; transform: translate(-50%, -50%); } }
+.gbd-pressed { filter: brightness(.9); }
+
+.gbd-pointer {
+  position: absolute; left: -2px; top: -2px; z-index: 200; pointer-events: none;
+  opacity: 0; transform: translate(1100px, 700px);
+  transition: transform .6s cubic-bezier(.45,.05,.25,1), opacity .25s;
+  filter: drop-shadow(0 2px 3px rgba(0,0,0,0.25));
+}
+.gbd-pointer.is-on { opacity: 1; }
+.gbd-pointer svg { display: block; transition: transform .12s; transform-origin: 2px 2px; }
+.gbd-pointer.is-click svg { transform: scale(.85); }
+
+/* Caret while the demo is "typing" */
+.gbd-typing::after { content: ""; display: inline-block; width: 1.5px; height: 1.1em; background: var(--ink); vertical-align: -2px; margin-left: 1px; animation: gbd-caret 1s steps(1) infinite; }
+@keyframes gbd-caret { 50% { opacity: 0; } }
+.gbd-field { min-height: 40px; border: 1px solid var(--line); border-radius: 20px; padding: 9px 14px; font-size: 14px; line-height: 1.4; flex: 1; background: #fff; color: var(--text); }
+.gbd-field:empty::before { content: attr(data-placeholder); color: var(--faint); }
+.app-msg-row.is-flash { background: color-mix(in srgb, var(--cream) 80%, transparent); transition: background 1.2s; }

@@ -1,0 +1,36 @@
+{
+ "input": "../work/rawweb/web-ht-block-time",
+ "output": "../work/out/web-ht-block-time.mp4",
+ "poster": "../work/out/web-ht-block-time.jpg",
+ "width": 1600,
+ "height": 1000,
+ "bitrate": 2200000,
+ "segments": [
+  {
+   "start": 0.3,
+   "end": 14.8,
+   "hold": 0.8
+  }
+ ],
+ "zoom": [
+  {
+   "x": 0,
+   "y": 0,
+   "w": 1,
+   "t": 0
+  },
+  {
+   "x": 0,
+   "y": 0,
+   "w": 1,
+   "t": 4.9
+  },
+  {
+   "x": 0.25,
+   "y": 0.2,
+   "w": 0.6,
+   "t": 5.7
+  }
+ ],
+ "posterAt": 13.5
+}

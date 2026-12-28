@@ -1,0 +1,24 @@
+{
+ "input": "../work/rawweb/web-ht-search",
+ "output": "../work/out/web-ht-search.mp4",
+ "poster": "../work/out/web-ht-search.jpg",
+ "width": 1600,
+ "height": 1000,
+ "bitrate": 2200000,
+ "segments": [
+  {
+   "start": 0.3,
+   "end": 6.97,
+   "hold": 0.6
+  }
+ ],
+ "zoom": [
+  {
+   "x": 0.18,
+   "y": 0.08,
+   "w": 0.82,
+   "t": 0
+  }
+ ],
+ "posterAt": 4.95
+}

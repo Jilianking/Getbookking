@@ -1,0 +1,36 @@
+{
+ "input": "../work/raw/ios-block.mov",
+ "output": "../work/out/ios-ht-block-time.mp4",
+ "poster": "../work/out/ios-ht-block-time.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  {
+   "start": 2.5,
+   "end": 6.6
+  },
+  {
+   "start": 10.5,
+   "end": 12.5
+  },
+  {
+   "start": 55.5,
+   "end": 59
+  },
+  {
+   "start": 67.5,
+   "end": 71.3,
+   "hold": 1.2
+  }
+ ],
+ "posterAt": 9,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

@@ -1,0 +1,37 @@
+{
+ "input": "../work/raw/ios-takepay.mov",
+ "output": "../work/out/ios-ht-tip.mp4",
+ "poster": "../work/out/ios-ht-tip.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  {
+   "start": 49,
+   "end": 51
+  },
+  {
+   "start": 51,
+   "end": 68,
+   "speed": 10
+  },
+  {
+   "start": 68,
+   "end": 71
+  },
+  {
+   "start": 71,
+   "end": 75.5,
+   "hold": 0.5
+  }
+ ],
+ "posterAt": 6.5,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

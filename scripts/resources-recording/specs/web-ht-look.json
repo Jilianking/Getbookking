@@ -1,0 +1,28 @@
+{
+ "input": "../work/rawweb/web-look",
+ "output": "../work/out/web-ht-look.mp4",
+ "poster": "../work/out/web-ht-look.jpg",
+ "width": 1600,
+ "height": 1000,
+ "bitrate": 2200000,
+ "segments": [
+  {
+   "start": 0.3,
+   "end": 5.6
+  },
+  {
+   "start": 9.9,
+   "end": 22.8,
+   "hold": 1.0
+  }
+ ],
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ],
+ "posterAt": 16
+}

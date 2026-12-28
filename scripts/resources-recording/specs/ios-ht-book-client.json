@@ -1,0 +1,29 @@
+{
+ "input": "../work/raw/ios-clients.mov",
+ "output": "../work/out/ios-ht-book-client.mp4",
+ "poster": "../work/out/ios-ht-book-client.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  {
+   "start": 66.5,
+   "end": 71
+  },
+  {
+   "start": 71,
+   "end": 81,
+   "speed": 6,
+   "hold": 0.8
+  }
+ ],
+ "posterAt": 5,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

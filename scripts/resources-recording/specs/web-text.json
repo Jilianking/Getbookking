@@ -1,0 +1,42 @@
+{
+ "input": "../work/rawweb/web-text",
+ "output": "../work/out/web-text.mp4",
+ "poster": "../work/out/web-text.jpg",
+ "width": 1600,
+ "height": 1000,
+ "bitrate": 2400000,
+ "segments": [
+  {
+   "start": 0.4,
+   "end": 11.0,
+   "hold": 0.6
+  }
+ ],
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  },
+  {
+   "t": 3.9,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  },
+  {
+   "t": 4.8,
+   "x": 0.5,
+   "y": 0.46,
+   "w": 0.5
+  },
+  {
+   "t": 11.2,
+   "x": 0.5,
+   "y": 0.46,
+   "w": 0.5
+  }
+ ],
+ "posterAt": 0.2
+}

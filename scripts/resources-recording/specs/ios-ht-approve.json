@@ -1,0 +1,28 @@
+{
+ "input": "../work/raw/ios-req.mov",
+ "output": "../work/out/ios-ht-approve.mp4",
+ "poster": "../work/out/ios-ht-approve.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  {
+   "start": 0.5,
+   "end": 9.5
+  },
+  {
+   "start": 9.5,
+   "end": 12.5,
+   "hold": 1.0
+  }
+ ],
+ "posterAt": 8,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

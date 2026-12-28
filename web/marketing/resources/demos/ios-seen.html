@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=390" />
+  <meta name="robots" content="noindex" />
+  <title>Seen and unsent — iPhone demo</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/assets/resources-ios.css?v=2" />
+<style>
+.ios-seen{font-size:11px;color:rgba(60,60,67,.6);font-weight:500}
+.ios-unsent{border:1.5px dashed rgba(60,60,67,.3);background:transparent!important;color:rgba(60,60,67,.6)!important;font-style:italic}
+</style>
+</head>
+<body class="ios">
+  <div class="ios-status"><span>9:41</span><span class="ios-status-icons"><svg class="i"><use href="#i-signal"/></svg><svg class="i"><use href="#i-wifi"/></svg><span class="ios-battery"></span></span></div>
+  <div class="ios-thread">
+    <div class="ios-thread-head">
+      <span class="back"><svg class="i"><use href="#i-chev-left"/></svg></span>
+      <span class="ios-thread-who"><strong>@sloane.reed</strong><span>Instagram</span></span>
+      <span class="info"><svg class="i"><use href="#i-info"/></svg></span>
+    </div>
+    <div class="ios-msgs">
+      <div class="ios-msg"><div class="ios-bubble">Hi! Do you have anything open Thursday?</div><time>2:02 PM</time></div>
+      <div class="ios-msg out"><div class="ios-bubble">Yes! Thursday at 4:00 works. Want me to hold it?</div><time id="outTime">2:10 PM</time><span class="ios-seen gbd-hidden" id="seen">Seen 2:14 PM</span></div>
+      <div class="ios-msg gbd-hidden" id="in2"><div class="ios-bubble" id="in2b">Actually can we do 5 instead?</div><time>2:15 PM</time></div>
+      <div class="ios-msg gbd-hidden" id="in3"><div class="ios-bubble">Never mind, 4 is perfect!</div><time>2:16 PM</time></div>
+    </div>
+    <div class="ios-composer">
+      <div class="ios-composer-row">
+        <span class="ios-plus"><svg class="i"><use href="#i-plus"/></svg></span>
+        <div class="ios-composer-col"><div class="ios-field"><div class="ios-field-text" data-placeholder="Type a message..."></div><span class="ios-send"><svg class="i"><use href="#i-paperplane"/></svg></span></div></div>
+      </div>
+    </div>
+  </div>
+  <div class="ios-home"></div>
+  <script src="/assets/resources-demo.js?v=1"></script>
+  <script>
+    (function () {
+      var D = GBDemo, $ = function (id) { return document.getElementById(id); };
+      D.scene({
+        reset: function () {
+          ["seen","in2","in3"].forEach(function (id) { D.hide("#" + id); });
+          $("in2b").textContent = "Actually can we do 5 instead?"; $("in2b").classList.remove("ios-unsent");
+          $("outTime").style.display = "";
+        },
+        steps: [
+          [1400, function (i) { $("outTime").style.display = "none"; D.show("#seen", i); }],
+          [1600, function (i) { D.show("#in2", i); }],
+          [1900, function () { $("in2b").textContent = "Message unsent"; $("in2b").classList.add("ios-unsent"); }],
+          [1500, function (i) { D.show("#in3", i); }]
+        ],
+        hold: 3000
+      });
+    })();
+  </script>
+</body>
+</html>

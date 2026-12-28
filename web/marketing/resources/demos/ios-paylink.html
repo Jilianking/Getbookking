@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=390" />
+  <meta name="robots" content="noindex" />
+  <title>Deposit link by text — iPhone demo</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/assets/resources-ios.css?v=2" />
+</head>
+<body class="ios">
+  <div class="ios-status"><span>9:41</span><span class="ios-status-icons"><svg class="i"><use href="#i-signal"/></svg><svg class="i"><use href="#i-wifi"/></svg><span class="ios-battery"></span></span></div>
+
+  <div class="ios-thread">
+    <div class="ios-thread-head">
+      <span class="back"><svg class="i"><use href="#i-chev-left"/></svg></span>
+      <span class="ios-thread-who"><strong>Maya Chen</strong><span>(737) 555-0192</span></span>
+      <span class="info"><svg class="i"><use href="#i-info"/></svg></span>
+    </div>
+    <div class="ios-msgs">
+      <div class="ios-msg"><div class="ios-bubble">Hi! Do you have anything open Friday afternoon?</div><time>9:30 AM</time></div>
+      <div class="ios-msg out"><div class="ios-bubble">I can do 3:00 for a full balayage. A $50 deposit holds it.</div><time>9:34 AM</time></div>
+      <div class="ios-msg"><div class="ios-bubble">Yes please!</div><time>9:36 AM</time></div>
+      <div class="ios-msg out gbd-hidden" id="pay">
+        <div class="ios-paybubble">
+          <div class="ios-paybubble-kind"><svg class="i"><use href="#i-card"/></svg>Deposit</div>
+          <div class="ios-paybubble-amt">$50.00</div>
+          <div class="ios-paybubble-btn">Pay</div>
+        </div>
+        <time>9:41 AM</time>
+      </div>
+    </div>
+    <div class="ios-composer">
+      <div class="ios-tray gbd-hidden" id="tray">
+        <div class="ios-tray-item"><span class="ios-tray-icon" style="background:rgb(89,184,115)"><svg class="i"><use href="#i-photo"/></svg></span>Photo</div>
+        <div class="ios-tray-item"><span class="ios-tray-icon" style="background:rgb(59,122,242)"><svg class="i"><use href="#i-card"/></svg></span>Request payment</div>
+        <div class="ios-tray-item" id="trayDeposit"><span class="ios-tray-icon" style="background:rgb(51,140,242)"><svg class="i"><use href="#i-deposit"/></svg></span>Request deposit</div>
+        <div class="ios-tray-item"><span class="ios-tray-icon" style="background:rgb(242,140,51)"><svg class="i"><use href="#i-calendar"/></svg></span>Book session</div>
+        <div class="ios-tray-item"><span class="ios-tray-icon" style="background:rgb(140,102,71)"><svg class="i"><use href="#i-link"/></svg></span>Booking link</div>
+        <div class="ios-tray-item"><span class="ios-tray-icon" style="background:rgb(184,184,184);color:rgba(0,0,0,.75)"><svg class="i"><use href="#i-bolt"/></svg></span>Quick reply</div>
+      </div>
+      <div class="ios-composer-row">
+        <span class="ios-plus" id="plus"><svg class="i" id="plusIcon"><use href="#i-plus"/></svg></span>
+        <div class="ios-field">
+          <div class="ios-field-text" data-placeholder="Type a message..."></div>
+          <span class="ios-send"><svg class="i"><use href="#i-paperplane"/></svg></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="ios-dim" id="dim"></div>
+  <div class="ios-sheet" id="sheet">
+    <div class="ios-sheet-nav"><span class="l">Cancel</span><span class="c">Request deposit</span><span></span></div>
+    <div class="ios-sheet-body">
+      <div class="ios-prompt">Enter deposit amount</div>
+      <div class="ios-amount-field" id="amount"></div>
+      <div id="createWrap" style="display:contents">
+        <div class="ios-btn-wide" id="create">Create link</div>
+        <div class="ios-suggest">
+          <span>$25</span><span id="chip50">$50</span><span>$100</span><span>$200</span>
+        </div>
+      </div>
+      <div class="ios-ready gbd-hidden" id="ready">
+        <strong>Link ready</strong>
+        <span class="ios-btn-prominent" id="sendLink">Send</span>
+      </div>
+    </div>
+  </div>
+  <div class="ios-home"></div>
+
+  <script src="/assets/resources-demo.js?v=1"></script>
+  <script>
+    (function () {
+      var D = GBDemo;
+      var $ = function (id) { return document.getElementById(id); };
+      function tray(open) {
+        $("tray").classList.toggle("gbd-hidden", !open);
+        $("plusIcon").querySelector("use").setAttribute("href", open ? "#i-xmark" : "#i-plus");
+      }
+      function sheet(open) {
+        $("dim").classList.toggle("is-on", open);
+        $("sheet").classList.toggle("is-on", open);
+      }
+      D.scene({
+        reset: function () {
+          tray(false); sheet(false); D.hide("#pay"); D.hide("#ready");
+          $("createWrap").style.display = "contents";
+          $("amount").textContent = ""; $("create").classList.remove("is-ready");
+        },
+        steps: [
+          [900, function (i) { D.tap("#plus", i); }],
+          [250, function (i) { tray(true); D.show("#tray", i); }],
+          [1000, function (i) { D.tap("#trayDeposit", i); }],
+          [250, function () { sheet(true); }],
+          [900, function (i) { D.tap("#chip50", i); }],
+          [200, function () { $("amount").textContent = "50.00"; $("create").classList.add("is-ready"); }],
+          [900, function (i) { D.tap("#create", i); }],
+          [700, function (i) { $("createWrap").style.display = "none"; D.show("#ready", i); }],
+          [1000, function (i) { D.tap("#sendLink", i); }],
+          [250, function () { sheet(false); tray(false); }],
+          [450, function (i) { D.show("#pay", i); }]
+        ],
+        hold: 3400
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+{
+ "input": "../work/raw/ios-pay2.mov",
+ "output": "../work/out/ios-ht-withdraw.mp4",
+ "poster": "../work/out/ios-ht-withdraw.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  {
+   "start": 2.5,
+   "end": 8
+  },
+  {
+   "start": 8,
+   "end": 22.5,
+   "speed": 5
+  },
+  {
+   "start": 22.5,
+   "end": 25
+  },
+  {
+   "start": 25,
+   "end": 31,
+   "speed": 3,
+   "hold": 1.0
+  }
+ ],
+ "posterAt": 10,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

@@ -1,0 +1,55 @@
+{
+ "input": "../work/raw/ios-clients.mov",
+ "output": "../work/out/ios-ht-client-profile.mp4",
+ "poster": "../work/out/ios-ht-client-profile.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  {
+   "start": 11,
+   "end": 14
+  },
+  {
+   "start": 14,
+   "end": 20.5,
+   "speed": 5
+  },
+  {
+   "start": 20.5,
+   "end": 23
+  },
+  {
+   "start": 23.5,
+   "end": 24.5
+  },
+  {
+   "start": 24.5,
+   "end": 33,
+   "speed": 6
+  },
+  {
+   "start": 33,
+   "end": 35.5
+  },
+  {
+   "start": 35.5,
+   "end": 43,
+   "speed": 6
+  },
+  {
+   "start": 43,
+   "end": 46,
+   "hold": 0.8
+  }
+ ],
+ "posterAt": 5,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

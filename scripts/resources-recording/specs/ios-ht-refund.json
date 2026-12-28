@@ -1,0 +1,51 @@
+{
+ "input": "../work/raw/ios-refund.mov",
+ "output": "../work/out/ios-ht-refund.mp4",
+ "poster": "../work/out/ios-ht-refund.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  {
+   "start": 7,
+   "end": 9.5
+  },
+  {
+   "start": 9.5,
+   "end": 16.5,
+   "speed": 5
+  },
+  {
+   "start": 16.5,
+   "end": 19
+  },
+  {
+   "start": 19,
+   "end": 33.5,
+   "speed": 8
+  },
+  {
+   "start": 33.5,
+   "end": 35.5
+  },
+  {
+   "start": 35.5,
+   "end": 40.5,
+   "speed": 4
+  },
+  {
+   "start": 40.5,
+   "end": 44,
+   "hold": 0.8
+  }
+ ],
+ "posterAt": 8,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

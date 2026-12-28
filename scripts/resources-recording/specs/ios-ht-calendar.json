@@ -1,0 +1,32 @@
+{
+ "input": "../work/raw/ios-cal.mov",
+ "output": "../work/out/ios-ht-calendar.mp4",
+ "poster": "../work/out/ios-ht-calendar.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  {
+   "start": 0.5,
+   "end": 4
+  },
+  {
+   "start": 13.5,
+   "end": 17
+  },
+  {
+   "start": 18.5,
+   "end": 22,
+   "hold": 0.8
+  }
+ ],
+ "posterAt": 2,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

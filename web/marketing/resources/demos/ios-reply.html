@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=390" />
+  <meta name="robots" content="noindex" />
+  <title>Text a client — iPhone demo</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/assets/resources-ios.css?v=2" />
+</head>
+<body class="ios">
+  <div class="ios-status"><span>9:41</span><span class="ios-status-icons"><svg class="i"><use href="#i-signal"/></svg><svg class="i"><use href="#i-wifi"/></svg><span class="ios-battery"></span></span></div>
+
+  <div class="ios-thread">
+    <div class="ios-thread-head">
+      <span class="back"><svg class="i"><use href="#i-chev-left"/></svg></span>
+      <span class="ios-thread-who"><strong>Nina Patel</strong><span>(512) 555-0148</span></span>
+      <span class="info"><svg class="i"><use href="#i-info"/></svg></span>
+    </div>
+    <div class="ios-msgs" id="msgs">
+      <div class="ios-msg out"><div class="ios-bubble">Hi Nina! You're booked for a blowout Saturday at 2:00 PM.</div><time>3:02 PM</time></div>
+      <div class="ios-msg"><div class="ios-bubble">Perfect, thank you!</div><time>3:05 PM</time></div>
+      <div class="ios-msg"><div class="ios-bubble">Can I add a second person to Saturday?</div><time>8:30 AM</time></div>
+      <div class="ios-msg out gbd-hidden" id="sent"><div class="ios-bubble">Yes! I have 2:00 open next to you. What's their name?</div><time>9:41 AM</time></div>
+      <div class="ios-msg gbd-hidden" id="reply"><div class="ios-bubble">Amazing, it's my sister Priya 💛</div><time>9:42 AM</time></div>
+    </div>
+    <div class="ios-composer">
+      <div class="ios-composer-row">
+        <span class="ios-plus"><svg class="i"><use href="#i-plus"/></svg></span>
+        <div class="ios-field">
+          <div class="ios-field-text" id="field" data-placeholder="Type a message..."></div>
+          <span class="ios-send" id="send"><svg class="i"><use href="#i-paperplane"/></svg></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="ios-home"></div>
+
+  <script src="/assets/resources-demo.js?v=1"></script>
+  <script>
+    (function () {
+      var D = GBDemo;
+      var field = document.getElementById("field");
+      var send = document.getElementById("send");
+      var text = "Yes! I have 2:00 open next to you. What's their name?";
+      D.scene({
+        reset: function () {
+          field.textContent = ""; field.classList.remove("is-typing"); send.classList.remove("is-on");
+          D.hide("#sent"); D.hide("#reply");
+        },
+        steps: [
+          [900, function (i) { D.tap(field, i); if (!i) field.classList.add("is-typing"); }],
+          [400, function (i) { D.type(field, text, i, 38); if (!i) D.later(400, function () { send.classList.add("is-on"); }); }],
+          [text.length * 38 + 500, function (i) { D.tap(send, i); }],
+          [250, function (i) { field.textContent = ""; field.classList.remove("is-typing"); send.classList.remove("is-on"); D.show("#sent", i); }],
+          [2000, function (i) { D.show("#reply", i); }]
+        ],
+        hold: 3200
+      });
+    })();
+  </script>
+</body>
+</html>

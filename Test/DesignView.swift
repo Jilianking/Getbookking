@@ -37,7 +37,16 @@ struct DesignView: View {
     @State private var selectedPreviewSection: PreviewSectionInfo?
     @State private var pageSectionList: PreviewSectionList?
     /// The View button: draw the preview as a phone, or as a laptop-width page shrunk to fit.
-    @State private var previewViewport: PreviewViewport = .phone
+    /// New users start on Desktop so layout taps visibly change the page; the last choice is remembered.
+    @AppStorage("designPreviewViewport") private var previewViewportRaw = PreviewViewport.desktop.rawValue
+    /// The "Previewing on a computer" badge shows for a few seconds, then fades.
+    @State private var showDesktopBadge = true
+    private var previewViewport: PreviewViewport {
+        PreviewViewport(rawValue: previewViewportRaw) ?? .desktop
+    }
+    private var previewViewportBinding: Binding<PreviewViewport> {
+        Binding(get: { previewViewport }, set: { previewViewportRaw = $0.rawValue })
+    }
     /// Compact height means the phone is turned sideways.
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var quickEditSheet: QuickEditSheetPayload?
@@ -112,6 +121,7 @@ struct DesignView: View {
                                 HStack(spacing: 8) {
                                     Text("Edit")
                                         .font(.caption.weight(.semibold))
+                                        .fixedSize()
                                         .foregroundStyle(
                                             isQuickEditEnabled ? AppDesign.textSecondary : AppDesign.textPrimary
                                         )
@@ -136,12 +146,16 @@ struct DesignView: View {
                             )
                             if viewModel.hasTenant {
                                 Menu {
-                                    Picker("View", selection: $previewViewport) {
+                                    Picker("View", selection: previewViewportBinding) {
                                         Label("Phone", systemImage: "iphone").tag(PreviewViewport.phone)
                                         Label("Desktop", systemImage: "desktopcomputer").tag(PreviewViewport.desktop)
                                     }
                                 } label: {
-                                    Text("View")
+                                    // The icon names the current preview: a computer or a phone.
+                                    HStack(spacing: 4) {
+                                        Text("View")
+                                        Image(systemName: previewViewport == .desktop ? "desktopcomputer" : "iphone")
+                                    }
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(AppDesign.textPrimary)
                                         .fixedSize()
@@ -149,7 +163,7 @@ struct DesignView: View {
                                 }
                                 .accessibilityValue(previewViewport == .desktop ? "Desktop" : "Phone")
                                 // Sets the preview controls apart from the Edit / Manage switch.
-                                .padding(.leading, 12)
+                                .padding(.leading, 2)
                             }
                             if viewModel.hasTenant, URL(string: viewModel.safariSiteUrl) != nil {
                                 Button(action: openInSafari) {
@@ -1069,6 +1083,26 @@ struct DesignView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .builderHelpSpot(.preview)
+            .overlay(alignment: .bottom) {
+                // Names the preview so it's clear the page is the computer version, shrunk to fit.
+                if previewViewport == .desktop && showDesktopBadge {
+                    Text("Previewing on a computer")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Color.black.opacity(0.78), in: Capsule())
+                        .padding(.bottom, 10)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
+                }
+            }
+            .task(id: previewViewportRaw) {
+                showDesktopBadge = true
+                do { try await Task.sleep(nanoseconds: 3_500_000_000) } catch { return }
+                withAnimation(.easeOut(duration: 0.6)) { showDesktopBadge = false }
+            }
 
                 if isQuickEditEnabled && viewModel.hasTenant && !authViewModel.isDemoMode {
                     PreviewQuickEditChrome(
@@ -5305,7 +5339,7 @@ struct IconFieldRow: View {
 }
 
 /// How wide the builder preview lays the page out.
-enum PreviewViewport {
+enum PreviewViewport: String {
     case phone, desktop
 
     /// A typical laptop browser width, so Desktop shows the layouts a laptop visitor sees.

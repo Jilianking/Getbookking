@@ -1,0 +1,44 @@
+{
+ "input": "../work/raw/ios-ins-dates.mov",
+ "output": "../work/out/ios-ins-dates.mp4",
+ "poster": "../work/out/ios-ins-dates.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  {
+   "start": 1.5,
+   "end": 3.6
+  },
+  {
+   "start": 3.6,
+   "end": 6.6
+  },
+  {
+   "start": 6.6,
+   "end": 8.0
+  },
+  {
+   "start": 10.0,
+   "end": 11.9
+  },
+  {
+   "start": 24.6,
+   "end": 27.6
+  },
+  {
+   "start": 27.6,
+   "end": 31.0,
+   "hold": 0.8
+  }
+ ],
+ "posterAt": 13.0,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

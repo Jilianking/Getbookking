@@ -1,0 +1,24 @@
+{
+ "input": "../work/rawweb/web-ht-booking-type",
+ "output": "../work/out/web-ht-booking-type.mp4",
+ "poster": "../work/out/web-ht-booking-type.jpg",
+ "width": 1600,
+ "height": 1000,
+ "bitrate": 2200000,
+ "segments": [
+  {
+   "start": 0.3,
+   "end": 12.6,
+   "hold": 0.8
+  }
+ ],
+ "zoom": [
+  {
+   "x": 0.27,
+   "y": 0.0,
+   "w": 0.6,
+   "t": 0
+  }
+ ],
+ "posterAt": 11.5
+}

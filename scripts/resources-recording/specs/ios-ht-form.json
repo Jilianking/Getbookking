@@ -1,0 +1,48 @@
+{
+ "input": "../work/raw/ios-formstyle.mov",
+ "output": "../work/out/ios-ht-form.mp4",
+ "poster": "../work/out/ios-ht-form.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  {
+   "start": 6.0,
+   "end": 10.5
+  },
+  {
+   "start": 19.5,
+   "end": 25.5
+  },
+  {
+   "start": 44.5,
+   "end": 47.2
+  },
+  {
+   "start": 80.5,
+   "end": 86.0
+  },
+  {
+   "start": 96.5,
+   "end": 99.5
+  },
+  {
+   "start": 118.5,
+   "end": 120.8
+  },
+  {
+   "start": 126.5,
+   "end": 133.0,
+   "hold": 0.8
+  }
+ ],
+ "posterAt": 2.5,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

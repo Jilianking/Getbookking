@@ -1,0 +1,36 @@
+{
+ "input": "../work/raw/ios-booktype.mov",
+ "output": "../work/out/ios-ht-calendar-deposit.mp4",
+ "poster": "../work/out/ios-ht-calendar-deposit.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  {
+   "start": 59,
+   "end": 62
+  },
+  {
+   "start": 69.5,
+   "end": 72.5
+  },
+  {
+   "start": 79,
+   "end": 82
+  },
+  {
+   "start": 91.5,
+   "end": 94.5,
+   "hold": 1.0
+  }
+ ],
+ "posterAt": 10,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

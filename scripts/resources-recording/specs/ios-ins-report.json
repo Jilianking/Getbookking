@@ -1,0 +1,15 @@
+{
+ "input": "../work/raw/ios-ins-report.mov",
+ "output": "../work/out/ios-ins-report.mp4",
+ "poster": "../work/out/ios-ins-report.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  { "start": 2.5, "end": 6.5 },
+  { "start": 13.6, "end": 16.6 },
+  { "start": 17.2, "end": 22.0, "hold": 1.2 }
+ ],
+ "posterAt": 4.5,
+ "zoom": [ { "t": 0, "x": 0, "y": 0, "w": 1 } ]
+}

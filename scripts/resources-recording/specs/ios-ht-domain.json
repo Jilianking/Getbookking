@@ -1,0 +1,19 @@
+{
+ "input": "../work/raw/ios-domain.mov",
+ "output": "../work/out/ios-ht-domain.mp4",
+ "poster": "../work/out/ios-ht-domain.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  { "start": 33.0, "end": 35.0 },
+  { "start": 38.0, "end": 40.0 },
+  { "start": 47.5, "end": 48.8 },
+  { "start": 57.0, "end": 59.0 },
+  { "start": 68.0, "end": 70.5 },
+  { "start": 95.0, "end": 97.0 },
+  { "start": 101.0, "end": 108.0, "hold": 1.0 }
+ ],
+ "posterAt": 15,
+ "zoom": [ { "t": 0, "x": 0, "y": 0, "w": 1 } ]
+}

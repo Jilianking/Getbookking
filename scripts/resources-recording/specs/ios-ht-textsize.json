@@ -1,0 +1,19 @@
+{
+ "input": "../work/raw/ios-textsize.mov",
+ "output": "../work/out/ios-ht-textsize.mp4",
+ "poster": "../work/out/ios-ht-textsize.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  { "start": 4.5, "end": 9.0 },
+  { "start": 21.0, "end": 24.0 },
+  { "start": 26.5, "end": 29.5 },
+  { "start": 32.5, "end": 35.5 },
+  { "start": 38.5, "end": 43.0 },
+  { "start": 54.0, "end": 57.5 },
+  { "start": 66.0, "end": 70.4, "hold": 0.6 }
+ ],
+ "posterAt": 19,
+ "zoom": [ { "t": 0, "x": 0, "y": 0, "w": 1 } ]
+}

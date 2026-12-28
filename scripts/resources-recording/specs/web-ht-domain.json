@@ -1,0 +1,28 @@
+{
+ "input": "../work/rawweb/web-domain",
+ "output": "../work/out/web-ht-domain.mp4",
+ "poster": "../work/out/web-ht-domain.jpg",
+ "width": 1600,
+ "height": 1000,
+ "bitrate": 2200000,
+ "segments": [
+  {
+   "start": 0.3,
+   "end": 7.6
+  },
+  {
+   "start": 12.4,
+   "end": 16.4,
+   "hold": 1.2
+  }
+ ],
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0.18,
+   "y": 0.0,
+   "w": 0.82
+  }
+ ],
+ "posterAt": 10.5
+}

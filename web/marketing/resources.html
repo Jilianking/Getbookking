@@ -26,8 +26,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/assets/legal.css" />
   <link rel="stylesheet" href="/assets/footer.css?v=5" />
-  <link rel="stylesheet" href="/assets/nav.css?v=26" />
-  <link rel="stylesheet" href="/assets/resources.css?v=9" />
+  <link rel="stylesheet" href="/assets/nav.css?v=31" />
+  <link rel="stylesheet" href="/assets/resources.css?v=24" />
 </head>
 <body>
 
@@ -41,7 +41,6 @@
       <li><a href="/templates">Templates</a></li>
       <li><a href="/teams">Teams</a></li>
       <li><a href="/pricing">Pricing</a></li>
-      <li><a href="/#faq">FAQ</a></li>
     </ul>
     <div class="nav-actions">
       <a href="https://calendar.app.google/fkwfFsgPNhmG3C2a9" class="nav-cta nav-cta--desktop nav-cta--text nav-demo nav-auth-login" target="_blank" rel="noopener">Book a demo</a>
@@ -87,17 +86,34 @@
   <div class="nav-backdrop" hidden aria-hidden="true"></div>
 
 
-<main class="rs" data-platform="ios">
+<main class="rs rs-docs" data-platform="ios" data-guide="hub">
+    <aside class="rs-side" id="rsSide" aria-label="All guides">
+      <div class="rs-side-head"><span>Resources</span><button type="button" class="rs-side-close" aria-label="Close menu"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+      <label class="rs-side-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20 20"/></svg><input type="search" id="rsSideSearch" placeholder="Search guides" aria-label="Search guides" autocomplete="off" /></label>
+      <nav class="rs-side-nav">
+        <a class="rs-side-link rs-side-home" href="/resources" aria-current="page"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/></svg><span>All resources</span></a>
+        <p class="rs-side-lbl">Guides</p>
+        <div class="rs-side-guide" data-guide="messages"><div class="rs-side-row"><a class="rs-side-link" href="/resources/messages"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 15a2 2 0 0 1-2 2H8l-4 4V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/></svg><span>Messages</span></a><button type="button" class="rs-side-tog" aria-expanded="false" aria-label="Show sections in Messages"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></div><ul class="rs-side-secs"><li><a href="/resources/messages#number">Get your texting number</a></li><li><a href="/resources/messages#connect-instagram">Connect Instagram</a></li><li><a href="/resources/messages#deposits">Ask for a deposit right in the chat</a></li></ul></div><div class="rs-side-guide" data-guide="payments"><div class="rs-side-row"><a class="rs-side-link" href="/resources/payments"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h3"/></svg><span>Payments</span></a><button type="button" class="rs-side-tog" aria-expanded="false" aria-label="Show sections in Payments"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></div><ul class="rs-side-secs"><li><a href="/resources/payments#withdraw">Withdraw to your bank</a></li><li><a href="/resources/payments#refund">Refund a payment</a></li><li><a href="/resources/payments#tap">Tap to Pay on iPhone</a></li><li><a href="/resources/payments#fees">Fees</a></li><li><a href="/resources/payments#stripe">Questions about Stripe</a></li></ul></div><div class="rs-side-guide" data-guide="bookings"><div class="rs-side-row"><a class="rs-side-link" href="/resources/bookings"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/></svg><span>Bookings &amp; calendar</span></a><button type="button" class="rs-side-tog" aria-expanded="false" aria-label="Show sections in Bookings and calendar"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></div><ul class="rs-side-secs"><li><a href="/resources/bookings#types">Pick how clients book you</a></li><li><a href="/resources/bookings#change-type">Change your booking type</a></li><li><a href="/resources/bookings#requests">Approve a new request</a></li><li><a href="/resources/bookings#calendar">Block off a day</a></li><li><a href="/resources/bookings#hours">Set the hours clients can book</a></li></ul></div><div class="rs-side-guide" data-guide="website"><div class="rs-side-row"><a class="rs-side-link" href="/resources/website"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 3.5 5.4 3.5 8.5s-1 5.9-3.5 8.5c-2.5-2.6-3.5-5.4-3.5-8.5s1-5.9 3.5-8.5z"/></svg><span>Website builder</span></a><button type="button" class="rs-side-tog" aria-expanded="false" aria-label="Show sections in Website builder"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></div><ul class="rs-side-secs"><li><a href="/resources/website#look">Change your template and colors</a></li><li><a href="/resources/website#form">Get the details you need on every request</a></li><li><a href="/resources/website#quick">Prices and new sections</a></li><li><a href="/resources/website#domain">Get your own web address</a></li></ul></div><div class="rs-side-guide" data-guide="team"><div class="rs-side-row"><a class="rs-side-link" href="/resources/team"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8.5" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="9.5" r="2.4"/><path d="M15.5 14.2A4.5 4.5 0 0 1 21 18.5"/></svg><span>Team &amp; payouts</span></a><button type="button" class="rs-side-tog" aria-expanded="false" aria-label="Show sections in Team and payouts"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></div><ul class="rs-side-secs"><li><a href="/resources/team#settings">Team settings, explained</a></li></ul></div>
+        <p class="rs-side-empty">No guides match.</p>
+        
+        <p class="rs-side-lbl">Help</p>
+        <a class="rs-side-link" href="https://calendar.app.google/fkwfFsgPNhmG3C2a9" target="_blank" rel="noopener"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M8 3v4M16 3v4M9 14.5l2 2 4-4"/></svg><span>Book a demo</span></a>
+        <a class="rs-side-link" href="/contact"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="m4 7 8 6 8-6"/></svg><span>Contact support</span></a>
+      </nav>
+    </aside>
+    <div class="rs-side-scrim" hidden></div>
+    <div class="rs-docs-main">
     <section class="rs-hero">
       <div class="rs-wrap">
         <p class="rs-eyebrow">Resources</p>
         <h1>Learn <em>Get Bookking</em></h1>
-        <p class="rs-hero-lead">Short guides with real screen recordings for every part of the app. Each one shows the steps on iPhone and on the web.</p>
+        <p class="rs-hero-lead">Everything you need to run your shop in Get Bookking.</p>
       </div>
     </section>
 
     <div class="rs-bar">
       <div class="rs-bar-inner">
+        <button type="button" class="rs-side-open" aria-controls="rsSide" aria-expanded="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span class="rs-side-open-t">All guides</span></button>
         <div class="rs-pills" role="group" aria-label="Filter guides"><span class="rs-pill-glow" aria-hidden="true"></span>
           <button type="button" class="rs-pill is-on" data-cat="all" aria-pressed="true">All</button>
           <button type="button" class="rs-pill" data-cat="messages" aria-pressed="false">Messages</button>
@@ -114,47 +130,29 @@
       <div class="rs-wrap">
         <div class="rs-section-head">
           <h2>Feature guides</h2>
-          <p>Pick a feature to see how it works, step by step, with a recording of the real app.</p>
+          <p>Pick a feature to see how it works.</p>
         </div>
         <div class="rs-grid">
-          <a class="rs-card rs-reveal" href="/resources/messages" data-card="messages" data-keywords="text texting sms instagram dm deposit quick reply inbox number">
+          <a class="rs-card rs-reveal" href="/resources/messages" data-card="messages" data-keywords="text texting sms instagram dm deposit inbox number opt in opt out stop consent client">
             <div class="rs-card-art"><img class="art-web" src="/assets/resources/web-text.jpg" alt="" loading="lazy" width="330" height="206" /><img class="art-phone" src="/assets/resources/ios-text.jpg" alt="" loading="lazy" width="128" height="278" /></div>
-            <div class="rs-card-body"><p class="rs-eyebrow" style="margin:0">Messages</p><h3>Text clients from your shop</h3><p>Reply to texts and Instagram DMs, send quick replies and request deposits in the chat.</p><span class="rs-card-link">Read the guide &rarr;</span></div>
+            <div class="rs-card-body"><p class="rs-eyebrow" style="margin:0">Messages</p><h3>Text clients from your shop</h3><p>Get your number, connect Instagram, know who you can text and request deposits in the chat.</p><span class="rs-card-link">Read the guide &rarr;</span></div>
           </a>
-          <a class="rs-card rs-reveal" href="/resources/payments" data-card="payments" data-keywords="payment pay card tap to pay balance payout withdraw deposit link stripe fees refund">
+          <a class="rs-card rs-reveal" href="/resources/payments" data-card="payments" data-keywords="payment pay card tap to pay balance payout withdraw stripe fees refund tip">
             <div class="rs-card-art"><img class="art-web" src="/assets/resources/web-payments.jpg" alt="" loading="lazy" width="330" height="206" /><img class="art-phone" src="/assets/resources/ios-payments.jpg" alt="" loading="lazy" width="128" height="278" /></div>
-            <div class="rs-card-body"><p class="rs-eyebrow" style="margin:0">Payments</p><h3>Get paid your way</h3><p>Check your balance, take a card, use Tap to Pay on iPhone and send pay links by text.</p><span class="rs-card-link">Read the guide &rarr;</span></div>
+            <div class="rs-card-body"><p class="rs-eyebrow" style="margin:0">Payments</p><h3>Get paid your way</h3><p>Withdraw to your bank, refund a client, use Tap to Pay on iPhone and check the fees.</p><span class="rs-card-link">Read the guide &rarr;</span></div>
           </a>
-          <div class="rs-card rs-card--soon rs-reveal" data-card="bookings" data-keywords="requests calendar appointment schedule confirm decline">
-            <span class="rs-card-tag">Coming soon</span>
-            <div class="rs-card-art"><span class="rs-card-icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/></svg></span></div>
-            <div class="rs-card-body"><h3>Bookings &amp; calendar</h3><p>Approve requests, add appointments and manage your day.</p></div>
-          </div>
-          <div class="rs-card rs-card--soon rs-reveal" data-card="website" data-keywords="site template domain design">
-            <span class="rs-card-tag">Coming soon</span>
-            <div class="rs-card-art"><span class="rs-card-icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 8.5h18M7 6.2h.01M9.5 6.2h.01"/></svg></span></div>
-            <div class="rs-card-body"><h3>Website builder</h3><p>Pick a template, edit sections and share your booking page.</p></div>
-          </div>
-          <div class="rs-card rs-card--soon rs-reveal" data-card="team" data-keywords="staff roles split payouts">
-            <span class="rs-card-tag">Coming soon</span>
-            <div class="rs-card-art"><span class="rs-card-icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8.5" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="9.5" r="2.4"/><path d="M15.5 14.2A4.5 4.5 0 0 1 21 18.5"/></svg></span></div>
-            <div class="rs-card-body"><h3>Team &amp; payouts</h3><p>Invite your team, set roles and split pay.</p></div>
-          </div>
-          <div class="rs-card rs-card--soon rs-reveal" data-card="bookings" data-keywords="client profile notes history">
-            <span class="rs-card-tag">Coming soon</span>
-            <div class="rs-card-art"><span class="rs-card-icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3.5" width="16" height="17" rx="2.5"/><circle cx="12" cy="10" r="2.8"/><path d="M7.5 17a4.5 4.5 0 0 1 9 0"/></svg></span></div>
-            <div class="rs-card-body"><h3>Clients</h3><p>Client profiles, notes and booking history.</p></div>
-          </div>
-          <div class="rs-card rs-card--soon rs-reveal" data-card="all" data-keywords="setup start trial plan stripe">
-            <span class="rs-card-tag">Coming soon</span>
-            <div class="rs-card-art"><span class="rs-card-icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5v4M12 16.5v4M3.5 12h4M16.5 12h4"/><circle cx="12" cy="12" r="3.5"/></svg></span></div>
-            <div class="rs-card-body"><h3>Getting started</h3><p>Set up your shop on day one, on iPhone or desktop.</p></div>
-          </div>
-          <div class="rs-card rs-card--soon rs-reveal" data-card="payments" data-keywords="insights revenue reports">
-            <span class="rs-card-tag">Coming soon</span>
-            <div class="rs-card-art"><span class="rs-card-icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span></div>
-            <div class="rs-card-body"><h3>Insights</h3><p>See revenue, bookings and what&rsquo;s coming up.</p></div>
-          </div>
+          <a class="rs-card rs-reveal" href="/resources/bookings" data-card="bookings" data-keywords="booking type requests calendar appointment schedule confirm decline deposit block time day off reschedule hours instant book approve consultation">
+            <div class="rs-card-art"><img class="art-phone" src="/assets/resources/ios-ht-booking-type.jpg" alt="" loading="lazy" width="128" height="278" /><img class="art-phone art-phone--2" src="/assets/resources/ios-ht-block-time.jpg" alt="" loading="lazy" width="128" height="278" /></div>
+            <div class="rs-card-body"><p class="rs-eyebrow" style="margin:0">Bookings</p><h3>Fill your calendar</h3><p>Pick a booking type, approve requests, block off days and set your hours.</p><span class="rs-card-link">Read the guide &rarr;</span></div>
+          </a>
+          <a class="rs-card rs-reveal" href="/resources/website" data-card="website" data-keywords="website site template colors palette services prices booking form guided standard required section faq domain publish design">
+            <div class="rs-card-art"><img class="art-phone" src="/assets/resources/ios-ht-look.jpg" alt="" loading="lazy" width="128" height="278" /><img class="art-phone art-phone--2" src="/assets/resources/ios-ht-form.jpg" alt="" loading="lazy" width="128" height="278" /></div>
+            <div class="rs-card-body"><p class="rs-eyebrow" style="margin:0">Website</p><h3>A site that looks like your shop</h3><p>Change your look, set up your booking form, and get your own domain.</p><span class="rs-card-link">Read the guide &rarr;</span></div>
+          </a>
+          <a class="rs-card rs-reveal" href="/resources/team" data-card="team" data-keywords="team staff member roles manager split payouts payout mode stripe texting line bookable bio portfolio remove">
+            <div class="rs-card-art"><img class="art-phone" src="/assets/resources/ios-team-list.jpg" alt="" loading="lazy" width="128" height="278" /><img class="art-phone art-phone--2" src="/assets/resources/ios-team-member.jpg" alt="" loading="lazy" width="128" height="278" /></div>
+            <div class="rs-card-body"><p class="rs-eyebrow" style="margin:0">Team</p><h3>Team &amp; payouts</h3><p>Who can be booked, who can take payments and how the money is split.</p><span class="rs-card-link">Read the guide &rarr;</span></div>
+          </a>
         </div>
         <p class="rs-empty">No guides match that yet. Try another word, or <a href="/contact">ask us</a>.</p>
       </div>
@@ -170,6 +168,7 @@
         </div>
       </div>
     </section>
+      </div>
   </main>
 
   <footer>
@@ -245,8 +244,8 @@
   <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
   <script src="/js/firebase-config.js"></script>
-  <script src="/assets/nav.js"></script>
+  <script src="/assets/nav.js?v=11"></script>
   <script src="/assets/nav-auth.js?v=5"></script>
-  <script src="/assets/resources.js?v=5"></script>
+  <script src="/assets/resources.js?v=11"></script>
 </body>
 </html>

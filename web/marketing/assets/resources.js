@@ -239,3 +239,164 @@
 
   applyPlatform(platform, false);
 })();
+
+/* ---------- Docs sidebar: expand guides, search, current section, phone drawer ---------- */
+(function () {
+  var side = document.getElementById("rsSide");
+  if (!side) return;
+  var root = side.closest(".rs");
+  var scrim = root.querySelector(".rs-side-scrim");
+  var openBtns = Array.prototype.slice.call(root.querySelectorAll(".rs-side-open"));
+  var reduce = false;
+  try { reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) {}
+
+  function setOpen(guide, open) {
+    guide.classList.toggle("is-open", open);
+    var t = guide.querySelector(".rs-side-tog");
+    if (t) t.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+  side.addEventListener("click", function (e) {
+    var tog = e.target.closest(".rs-side-tog");
+    if (tog) { var g = tog.closest(".rs-side-guide"); setOpen(g, !g.classList.contains("is-open")); return; }
+    if (e.target.closest(".rs-side-close")) { drawer(false); return; }
+    if (e.target.closest("a")) drawer(false);
+  });
+
+  /* Search: show guides and sections whose names match. */
+  var search = document.getElementById("rsSideSearch");
+  var guides = Array.prototype.slice.call(side.querySelectorAll(".rs-side-guide"));
+  var empty = side.querySelector(".rs-side-empty");
+  var wasOpen = guides.map(function (g) { return g.classList.contains("is-open"); });
+  if (search) search.addEventListener("input", function () {
+    var q = search.value.trim().toLowerCase();
+    side.classList.toggle("is-searching", !!q);
+    var shown = 0;
+    guides.forEach(function (g, i) {
+      var name = (g.querySelector(".rs-side-link").textContent || "").toLowerCase();
+      var nameHit = !q || name.indexOf(q) !== -1;
+      var anySec = false;
+      g.querySelectorAll(".rs-side-secs li").forEach(function (li) {
+        var hit = !q || nameHit || li.textContent.toLowerCase().indexOf(q) !== -1;
+        li.hidden = !hit;
+        if (hit && q && !nameHit) anySec = true;
+      });
+      var show = nameHit || anySec;
+      g.hidden = !show;
+      if (show) shown++;
+      setOpen(g, q ? anySec || (nameHit && wasOpen[i]) : wasOpen[i]);
+    });
+    if (empty) empty.classList.toggle("is-on", shown === 0);
+  });
+
+  /* Current section: highlight it in the sidebar and in the phone menu button. */
+  var cur = side.querySelector(".rs-side-guide.is-cur");
+  var guideName = cur ? cur.querySelector(".rs-side-link span").textContent : "All guides";
+  var links = {};
+  side.querySelectorAll("a[data-sec]").forEach(function (a) { links[a.getAttribute("data-sec")] = a; });
+  var sections = Array.prototype.slice.call(root.querySelectorAll(".rs-step[id]")).filter(function (s) { return links[s.id]; });
+  var onId = null;
+  function label(text) { openBtns.forEach(function (b) { var t = b.querySelector(".rs-side-open-t"); if (t) t.textContent = text; }); }
+  function spy() {
+    var y = window.innerHeight * 0.35, current = null;
+    sections.forEach(function (s) { if (s.getBoundingClientRect().top <= y) current = s; });
+    var id = current ? current.id : null;
+    if (id === onId) return;
+    onId = id;
+    Object.keys(links).forEach(function (k) { links[k].classList.toggle("is-on", k === id); });
+    label(id ? guideName + " › " + links[id].textContent : guideName);
+    var a = id && links[id];
+    if (a && side.scrollHeight > side.clientHeight && !side.classList.contains("is-searching")) {
+      var r = a.getBoundingClientRect(), sr = side.getBoundingClientRect();
+      if (r.top < sr.top + 60 || r.bottom > sr.bottom - 40) side.scrollTo({ top: side.scrollTop + r.top - sr.top - sr.height / 3, behavior: reduce ? "auto" : "smooth" });
+    }
+  }
+  if (sections.length) { window.addEventListener("scroll", spy, { passive: true }); spy(); } else { label(guideName); }
+
+  /* Phone: the sidebar opens as a drawer. */
+  function drawer(open) {
+    if (!side.classList.contains("is-open") && !open) return;
+    side.classList.toggle("is-open", open);
+    if (scrim) scrim.hidden = !open;
+    openBtns.forEach(function (b) { b.setAttribute("aria-expanded", open ? "true" : "false"); });
+    document.documentElement.style.overflow = open ? "hidden" : "";
+    if (open) { var f = side.querySelector("a[aria-current], .rs-side-link"); if (f) f.focus({ preventScroll: true }); }
+  }
+  openBtns.forEach(function (b) { b.addEventListener("click", function () { drawer(true); }); });
+  if (scrim) scrim.addEventListener("click", function () { drawer(false); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") drawer(false); });
+  window.addEventListener("resize", function () { if (window.innerWidth >= 1100) drawer(false); });
+})();
+
+/* ---------- Insights guide: animated sample numbers and chart ---------- */
+(function () {
+  var demo = document.querySelector("[data-ins-demo]");
+  if (!demo) return;
+  var reduce = false;
+  try { reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) {}
+  // Sample data only (labeled "Sample numbers" on the page).
+  var D = {
+    d30: { t: [["Revenue", 7920, "$", 9], ["Visits", 99, "", 6], ["Avg ticket", 80, "$", 2], ["No-shows", 5, "%", 1, 1], ["Booked time", 64, "%", -2, 1], ["Returning", 58, "%", 2, 1], ["Upcoming \u00b7 7 days", 1520, "$", 0]],
+      x: ["Week 1", "Week 2", "Week 3", "Week 4"], v: [1840, 2010, 1950, 2120], c: [1700, 1880, 1990, 1690] },
+    d90: { t: [["Revenue", 22860, "$", 7], ["Visits", 286, "", 5], ["Avg ticket", 80, "$", 1], ["No-shows", 4, "%", -1, 1], ["Booked time", 65, "%", 3, 1], ["Returning", 59, "%", 4, 1], ["Upcoming \u00b7 7 days", 1520, "$", 0]],
+      x: ["Month 1", "Month 2", "Month 3"], v: [7400, 7540, 7920], c: [6900, 7100, 7300] },
+    d365: { t: [["Revenue", 88400, "$", 14], ["Visits", 1104, "", 11], ["Avg ticket", 80, "$", 3], ["No-shows", 5, "%", -1, 1], ["Booked time", 66, "%", 4, 1], ["Returning", 60, "%", 5, 1], ["Upcoming \u00b7 7 days", 1520, "$", 0]],
+      x: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], v: [6200, 6500, 7100, 7300, 7600, 7200, 7800, 7900, 7400, 7700, 8100, 7900], c: [5400, 5600, 6300, 6400, 6900, 6600, 6900, 7100, 6800, 7000, 7300, 6900] }
+  };
+  var tiles = demo.querySelector(".rs-ins-tiles"), chart = demo.querySelector(".rs-ins-chart");
+  function fmt(n, u) { var s = Math.round(n).toLocaleString("en-US"); return u === "$" ? "$" + s : u === "%" ? s + "%" : s; }
+  function count(el, to, u) {
+    if (reduce) { el.textContent = fmt(to, u); return; }
+    var t0 = null;
+    function f(t) { if (!t0) t0 = t; var p = Math.min(1, (t - t0) / 750); p = 1 - Math.pow(1 - p, 3); el.textContent = fmt(to * p, u); if (p < 1) requestAnimationFrame(f); }
+    requestAnimationFrame(f);
+  }
+  function render(k) {
+    var d = D[k];
+    tiles.innerHTML = "";
+    d.t.forEach(function (r) {
+      var ch = r[3], pts = !!r[4], good = r[0] === "No-shows" ? ch < 0 : ch > 0;
+      var el = document.createElement("div");
+      el.className = "rs-ins-tile";
+      el.innerHTML = '<div class="rs-ins-tl">' + r[0] + '</div><div class="rs-ins-tv">' + fmt(0, r[2]) + '</div><div class="rs-ins-tc' +
+        (ch === 0 ? "" : good ? " is-up" : " is-down") + '">' + (ch === 0 ? "Same" : (ch > 0 ? "▲ " : "▼ ") + Math.abs(ch) + (pts ? (Math.abs(ch) === 1 ? " pt" : " pts") : "%")) + "</div>";
+      tiles.appendChild(el);
+      count(el.querySelector(".rs-ins-tv"), r[1], r[2]);
+    });
+    var max = Math.max.apply(null, d.v.concat(d.c));
+    chart.innerHTML = "";
+    d.x.forEach(function (lbl, i) {
+      var col = document.createElement("div");
+      col.className = "rs-ins-col";
+      col.innerHTML = '<div class="rs-ins-bars"><div class="rs-ins-bar"></div><div class="rs-ins-bar is-now"></div></div><div class="rs-ins-x">' + lbl + "</div>";
+      chart.appendChild(col);
+      var b = col.querySelectorAll(".rs-ins-bar");
+      var go = function () { b[0].style.height = (d.c[i] / max * 100) + "%"; b[1].style.height = (d.v[i] / max * 100) + "%"; };
+      if (reduce) go(); else setTimeout(go, 60 + i * 50);
+    });
+  }
+  demo.querySelector(".rs-ins-seg").addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-r]");
+    if (!b) return;
+    this.querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+    render(b.getAttribute("data-r"));
+  });
+  // Start when it scrolls into view so the count-up is seen.
+  var started = false;
+  function start() { if (!started) { started = true; render("d30"); } }
+  if ("IntersectionObserver" in window && !reduce) {
+    var io = new IntersectionObserver(function (es) { if (es[0].isIntersecting) { start(); io.disconnect(); } }, { threshold: 0.3 });
+    io.observe(demo);
+  } else { start(); }
+})();
+
+// Messages: plan switch on "Get your texting number".
+document.querySelectorAll(".rs-num").forEach(function (card) {
+  var seg = card.querySelector(".rs-num-seg");
+  if (!seg) return;
+  seg.addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-plan]");
+    if (!b) return;
+    this.querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+    card.setAttribute("data-num-plan", b.getAttribute("data-plan"));
+  });
+});

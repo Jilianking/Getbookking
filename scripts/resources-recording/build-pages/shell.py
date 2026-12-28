@@ -45,8 +45,8 @@ def page(path, title, desc, canonical, body, extra_head=""):
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/assets/legal.css" />
   <link rel="stylesheet" href="/assets/footer.css?v=5" />
-  <link rel="stylesheet" href="/assets/nav.css?v=26" />
-  <link rel="stylesheet" href="/assets/resources.css?v=9" />{extra_head}
+  <link rel="stylesheet" href="/assets/nav.css?v=31" />
+  <link rel="stylesheet" href="/assets/resources.css?v=24" />{extra_head}
 </head>
 <body>
 
@@ -55,7 +55,7 @@ def page(path, title, desc, canonical, body, extra_head=""):
 
 {footer}
 
-{scripts}  <script src="/assets/resources.js?v=5"></script>
+{scripts}  <script src="/assets/resources.js?v=11"></script>
 </body>
 </html>
 '''

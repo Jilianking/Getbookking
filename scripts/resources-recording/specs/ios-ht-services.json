@@ -1,0 +1,16 @@
+{
+ "input": "../work/raw/ios-services.mov",
+ "output": "../work/out/ios-ht-services.mp4",
+ "poster": "../work/out/ios-ht-services.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  { "start": 5.5, "end": 9.5 },
+  { "start": 12.5, "end": 14.0 },
+  { "start": 24.5, "end": 27.5 },
+  { "start": 41.5, "end": 47.5, "hold": 0.8 }
+ ],
+ "posterAt": 6.5,
+ "zoom": [ { "t": 0, "x": 0, "y": 0, "w": 1 } ]
+}

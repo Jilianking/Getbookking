@@ -1,0 +1,36 @@
+{
+ "input": "../work/raw/ios-hours.mov",
+ "output": "../work/out/ios-ht-hours.mp4",
+ "poster": "../work/out/ios-ht-hours.jpg",
+ "width": 786,
+ "height": 1706,
+ "bitrate": 1600000,
+ "segments": [
+  {
+   "start": 6.5,
+   "end": 10
+  },
+  {
+   "start": 17.5,
+   "end": 20.5
+  },
+  {
+   "start": 31,
+   "end": 36.8
+  },
+  {
+   "start": 47,
+   "end": 51.4,
+   "hold": 0.8
+  }
+ ],
+ "posterAt": 12,
+ "zoom": [
+  {
+   "t": 0,
+   "x": 0,
+   "y": 0,
+   "w": 1
+  }
+ ]
+}

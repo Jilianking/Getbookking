@@ -24,6 +24,8 @@ const SRC_DIR = path.join(ROOT, "web", "src", "site");
 const OUT_FILE = path.join(ROOT, "web", "js", "site.js");
 const INDEX_FILE = path.join(ROOT, "web", "index.html");
 const MANIFEST = path.join(SRC_DIR, "manifest.json");
+// Copy of the page for the shopPage function (functions/shopPage.js), which fills in each shop's title and text.
+const SHELL_COPY = path.join(ROOT, "functions", "siteShell.html");
 
 // Same page as index.html, served at a path with its own title (firebase.json rewrites). Messages and other
 // apps read the title for the link preview before any script runs, so the pay link shouldn't say "Book".
@@ -91,7 +93,10 @@ function build() {
   if (current !== source) fs.writeFileSync(OUT_FILE, source);
   if (index.html !== index.stamped) fs.writeFileSync(INDEX_FILE, index.stamped);
   const titledChanged = writeTitledPages(index.stamped);
-  return { changed: changed || titledChanged, version: versionOf(source), bytes: source.length };
+  const shellCurrent = fs.existsSync(SHELL_COPY) ? fs.readFileSync(SHELL_COPY, "utf8") : "";
+  const shellChanged = shellCurrent !== index.stamped;
+  if (shellChanged) fs.writeFileSync(SHELL_COPY, index.stamped);
+  return { changed: changed || titledChanged || shellChanged, version: versionOf(source), bytes: source.length };
 }
 
 function check() {
@@ -100,7 +105,8 @@ function check() {
   const current = fs.existsSync(OUT_FILE) ? fs.readFileSync(OUT_FILE, "utf8") : "";
   const titledOk = TITLED_PAGES.every((page) =>
     fs.existsSync(page.file) && fs.readFileSync(page.file, "utf8") === titledPage(index.stamped, page));
-  return current === source && index.html === index.stamped && titledOk;
+  const shellOk = fs.existsSync(SHELL_COPY) && fs.readFileSync(SHELL_COPY, "utf8") === index.stamped;
+  return current === source && index.html === index.stamped && titledOk && shellOk;
 }
 
 function report(result) {

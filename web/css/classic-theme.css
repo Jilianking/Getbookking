@@ -527,7 +527,12 @@
   .classic-home-page .classic-hero-title-row .classic-hero-name {
     padding-right: 0 !important;
     max-width: calc(100% - 96px);
+    /* Wrap within the screen. (Fitting its full width made long names push the whole page sideways.) */
+    width: auto;
+    flex: 1 1 auto;
   }
+  .classic-home-page .classic-hero { grid-template-columns: minmax(0, 1fr); }
+  .classic-home-page .classic-hero-left { min-width: 0; }
   /* Cart + ☰ grouped top-right on mobile home. */
   .classic-home-page .classic-hero-nav-actions {
     position: absolute !important;

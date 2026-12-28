@@ -23,8 +23,10 @@ enum DesignTab: String, CaseIterable {
     /// Boat / Fishing charter plan manage tabs.
     case charters
     case howItWorks
+    /// Site-wide settings (search and sharing).
+    case site
 
-    static let manageTabs: [DesignTab] = [.gallery, .book, .about, .team, .shop]
+    static let manageTabs: [DesignTab] = [.gallery, .book, .about, .team, .shop, .site]
 
     /// Manage segment tabs; omit `.team` when the tenant is Solo (no public team pages).
     static func manageTabs(showTeam: Bool) -> [DesignTab] {
@@ -34,11 +36,12 @@ enum DesignTab: String, CaseIterable {
     /// Charter plan uses fishing-site tabs; other plans keep Gallery / Book / About / Team / Shop.
     static func manageTabs(showTeam: Bool, isCharterPlan: Bool) -> [DesignTab] {
         if isCharterPlan {
-            return [.home, .charters, .howItWorks, .shop, .about, .book]
+            return [.home, .charters, .howItWorks, .shop, .about, .book, .site]
         }
         var tabs: [DesignTab] = [.gallery, .book, .about]
         if showTeam { tabs.append(.team) }
         tabs.append(.shop)
+        tabs.append(.site)
         return tabs
     }
 
@@ -51,6 +54,7 @@ enum DesignTab: String, CaseIterable {
         case .shop: return "Shop"
         case .charters: return "Charters"
         case .howItWorks: return "How it works"
+        case .site: return "Site"
         default: return rawValue.capitalized
         }
     }
@@ -125,9 +129,32 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
 
     // Home: appearance + hero + featured work
     @Published var displayName: String = ""
+    /// Google title and description (`seoTitle` / `seoDescription`). Empty means the site uses the business name.
+    @Published var seoTitle: String = ""
+    @Published var seoDescription: String = ""
     /// App business name from signup/settings (`businessName` / `users.business`); used as website fallback prompt.
     @Published var appBusinessName: String = ""
     @Published var logoUrl: String = ""
+    /// Website header shows the shop name, the logo, or both (`webHeaderBrand`: name / logo / both). Same as the web editor.
+    @Published var webHeaderBrand: String = "name"
+    /// Website header cart icon; off keeps it hidden until a visitor has something in their cart.
+    @Published var webHeaderCart: Bool = true
+    /// Logo height in the website header, 24–64 px (bigger saved sizes show as 64) (`webLogoHeight`; 0 = template default).
+    @Published var webLogoHeight: Int = 0
+    /// Browser tab icon: the logo or the shop's first letter (`webTabIcon`: logo / letter).
+    @Published var webTabIcon: String = "logo"
+    @Published var isUploadingLogo = false
+    /// Section layouts by slot ("about": "stack", "aboutAlign": "center"…), same map as the web editor.
+    @Published var webSectionLayouts: [String: String] = [:]
+    /// Photo beside a section's content, by section id: { url, side } or { own: true, side } for template photos.
+    @Published var webSectionPhotos: [String: [String: Any]] = [:]
+    /// Button looks by CTA key: outline / pill / link (solid is the default and isn't stored).
+    @Published var webButtonStyles: [String: String] = [:]
+    /// Section order and hidden sections per page: { home: { order: [...], sections: { id: { hidden } } } }.
+    @Published var webPage: [String: Any] = [:]
+    /// Sections the owner added (Text box, FAQ, Policies, Hours and map): `{ "blk-xxxx": { type, page, count } }`.
+    @Published var webBlocks: [String: Any] = [:]
+    @Published var isUploadingSectionPhoto = false
     @Published var heroImageUrl: String = ""
     /// Pixel size of the last uploaded hero JPEG; public site (all templates) matches this aspect so the live hero matches the in-app crop.
     @Published var heroImagePixelWidth: Int = 16
@@ -153,6 +180,8 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
     @Published var webButtonColors: [String: String] = [:]
     /// Per-band fill overrides keyed by `data-bk-surface-key` (Classic first). Empty → palette role token.
     @Published var webSurfaceColors: [String: String] = [:]
+    /// Gradient and fade-out backgrounds by surface key (same field as the web editor).
+    @Published var webSurfaceGradients: [String: [String: String]] = [:]
     /// Per-field text color overrides (`data-edit-key`). Empty → inherit.
     @Published var webTextColors: [String: String] = [:]
     /// Per-field font sizes in px (`data-edit-key`).
@@ -362,6 +391,8 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
     @Published var businessHoursWeekly: BusinessHoursWeekly = .defaultOfficeHours
     @Published var businessHoursExceptions: [BusinessHoursException] = []
     @Published var instagramHandle: String = ""
+    /// Shared footer settings (same `webFooter` field as the web editor).
+    @Published var webFooter: [String: Any] = [:]
     @Published var showContactOnPage: Bool = true
     @Published var showBusinessHoursOnPage: Bool = true
 
@@ -784,6 +815,35 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
         let normalized = WebColorPalettes.normalizeHex(hex)
         guard normalized.hasPrefix("#") else { return }
         await persistQuickEditStyleMap(field: "webSurfaceColors", key: fieldKey, value: normalized)
+    }
+
+    func surfaceGradient(forKey key: String) -> SurfaceGradient? {
+        SurfaceGradient(dictionary: webSurfaceGradients[key])
+    }
+
+    /// Sets (or clears) a section's gradient. The plain color under it is the "from" color, so text colors
+    /// and the color wells stay in step. Saved a moment later, like color changes.
+    @MainActor
+    func setSurfaceGradientLocally(key: String, _ gradient: SurfaceGradient?) {
+        guard Self.isPersistableQuickEditStyleKey(key) else { return }
+        if let gradient {
+            webSurfaceGradients[key] = gradient.dictionary
+            webSurfaceColors[key] = gradient.from
+        } else {
+            webSurfaceGradients.removeValue(forKey: key)
+        }
+    }
+
+    func persistSurfaceGradients(key: String) async {
+        guard let tid = tenantId, !blockIfDemoReadOnly() else { return }
+        let (grads, colors) = await MainActor.run { (webSurfaceGradients, webSurfaceColors) }
+        do {
+            var updates: [String: Any] = ["webSurfaceGradients": grads]
+            if let from = colors[key] { updates["webSurfaceColors"] = colors.merging([key: from]) { _, new in new } }
+            try await firebaseService.replaceTenantFields(tenantId: tid, updates: updates)
+        } catch {
+            await MainActor.run { errorMessage = error.localizedDescription }
+        }
     }
 
     /// Writes full in-memory style maps (Edit off / chrome teardown safety net).
@@ -1424,7 +1484,19 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
                 displayName = (tenant?["displayName"] as? String ?? "")
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 logoUrl = tenant?["logoUrl"] as? String ?? ""
+                let brand = (tenant?["webHeaderBrand"] as? String ?? "").lowercased()
+                webHeaderBrand = (brand == "logo" || brand == "both") ? brand : "name"
+                webHeaderCart = tenant?["webHeaderCart"] as? Bool ?? true
+                webLogoHeight = Self.intFromFirestore(tenant?["webLogoHeight"]) ?? 0
+                webTabIcon = (tenant?["webTabIcon"] as? String ?? "") == "letter" ? "letter" : "logo"
+                webSectionLayouts = Self.coercedStringMap(tenant?["webSectionLayouts"])
+                webSectionPhotos = (tenant?["webSectionPhotos"] as? [String: Any] ?? [:]).compactMapValues { $0 as? [String: Any] }
+                webButtonStyles = Self.coercedStringMap(tenant?["webButtonStyles"])
+                webPage = tenant?["webPage"] as? [String: Any] ?? [:]
+                webBlocks = tenant?["webBlocks"] as? [String: Any] ?? [:]
                 heroImageUrl = tenant?["heroImageUrl"] as? String ?? ""
+                seoTitle = tenant?["seoTitle"] as? String ?? ""
+                seoDescription = tenant?["seoDescription"] as? String ?? ""
                 if let w = Self.intFromFirestore(tenant?["heroImagePixelWidth"]),
                    let h = Self.intFromFirestore(tenant?["heroImagePixelHeight"]),
                    w > 0, h > 0 {
@@ -1609,6 +1681,10 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
                     )
                 }
                 instagramHandle = tenant?["instagramHandle"] as? String ?? ""
+                webFooter = tenant?["webFooter"] as? [String: Any] ?? [:]
+                webSurfaceGradients = (tenant?["webSurfaceGradients"] as? [String: Any] ?? [:]).reduce(into: [:]) { out, pair in
+                    if let g = SurfaceGradient(dictionary: pair.value) { out[pair.key] = g.dictionary }
+                }
                 showContactOnPage = tenant?["showContactOnPage"] as? Bool ?? true
                 showBusinessHoursOnPage = tenant?["showBusinessHoursOnPage"] as? Bool ?? true
                 shopEnabled = tenant?["shopEnabled"] as? Bool ?? false
@@ -1998,6 +2074,479 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
     /// Keeps builder in sync when logo is changed in Settings.
     func syncLogoUrlFromExternal(_ url: String) {
         logoUrl = url.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    // MARK: - Logo tools (Edit toolbar → Logo), same settings as the web editor's Photos → Logo
+
+    /// What the header-brand preview message needs (`design-bridge.js` `applyHeaderBrand`).
+    /// `bustCache` forces the header `<img>` to reload (same Storage URL, or a WKWebView that kept the old file).
+    var headerBrandPreviewPayload: [String: Any] { headerBrandPreviewPayload(bustCache: false) }
+
+    func headerBrandPreviewPayload(bustCache: Bool) -> [String: Any] {
+        var payload: [String: Any] = ["mode": webHeaderBrand, "logoUrl": logoUrl, "height": webLogoHeight]
+        if bustCache { payload["bust"] = true }
+        return payload
+    }
+
+    /// Effective slider value: the saved height, or 40 (the web editor's default) when unset.
+    var webLogoHeightForSlider: Int { webLogoHeight >= 24 ? min(webLogoHeight, 64) : 40 }
+
+    // MARK: Footer content
+
+    private var footerSaveTask: Task<Void, Never>?
+
+    static let footerMaxLinks = 6
+
+    func footerFlag(_ key: String, defaultOn: Bool) -> Bool {
+        webFooter[key] as? Bool ?? defaultOn
+    }
+
+    func footerText(_ key: String) -> String { webFooter[key] as? String ?? "" }
+
+    var footerLinks: [[String: String]] {
+        (webFooter["links"] as? [[String: Any]] ?? []).map {
+            ["label": $0["label"] as? String ?? "", "url": $0["url"] as? String ?? ""]
+        }
+    }
+
+    func setFooterFlag(_ key: String, _ value: Bool) { webFooter[key] = value; scheduleFooterSave() }
+    func setFooterText(_ key: String, _ value: String) { webFooter[key] = value; scheduleFooterSave() }
+    func setFooterLinks(_ links: [[String: String]]) { webFooter["links"] = links; scheduleFooterSave() }
+
+    /// What the live preview needs to redraw the footer.
+    var footerPreviewPayload: [String: Any] {
+        ["webFooter": webFooter, "instagramHandle": Self.normalizedInstagramHandle(instagramHandle), "keepSelected": true]
+    }
+
+    /// Saves footer settings a moment after the last change (typing sends many).
+    func scheduleFooterSave() {
+        footerSaveTask?.cancel()
+        footerSaveTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            guard !Task.isCancelled, let self else { return }
+            await self.saveFooterSettings()
+        }
+    }
+
+    func saveFooterSettings() async {
+        guard let tid = tenantId, !blockIfDemoReadOnly() else { return }
+        let updates: [String: Any] = [
+            "webFooter": webFooter,
+            "instagramHandle": Self.normalizedInstagramHandle(instagramHandle)
+        ]
+        do {
+            try await firebaseService.replaceTenantFields(tenantId: tid, updates: updates)
+        } catch {
+            await MainActor.run { errorMessage = error.localizedDescription }
+        }
+    }
+
+    private var logoToolSaveTask: Task<Void, Never>?
+
+    /// Saves header / size / tab icon a moment after the last change (slider drags send many).
+    func scheduleLogoToolSave() {
+        logoToolSaveTask?.cancel()
+        logoToolSaveTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            guard !Task.isCancelled, let self else { return }
+            await self.saveLogoToolSettings()
+        }
+    }
+
+    func saveLogoToolSettings() async {
+        guard let tid = tenantId else { return }
+        if blockIfDemoReadOnly() { return }
+        var updates: [String: Any] = ["webHeaderBrand": webHeaderBrand, "webTabIcon": webTabIcon]
+        if (24...96).contains(webLogoHeight) { updates["webLogoHeight"] = webLogoHeight }
+        do {
+            try await firebaseService.updateTenant(tenantId: tid, updates: updates)
+        } catch {
+            await MainActor.run { errorMessage = error.localizedDescription }
+        }
+    }
+
+    /// Uploads a new logo. Header set to Name is switched to name + logo so the image is actually visible.
+    func uploadLogo(imageData: Data) async -> Bool {
+        guard let tid = tenantId else { return false }
+        if blockIfDemoReadOnly() { return false }
+        await MainActor.run { isUploadingLogo = true; errorMessage = nil }
+        defer { Task { @MainActor in isUploadingLogo = false } }
+        do {
+            let url = try await firebaseService.uploadTenantWebLogo(tenantId: tid, imageData: imageData)
+            var updates: [String: Any] = ["logoUrl": url]
+            let revealLogo = webHeaderBrand == "name"
+            if revealLogo { updates["webHeaderBrand"] = "both" }
+            try await firebaseService.updateTenant(tenantId: tid, updates: updates)
+            await MainActor.run {
+                logoUrl = url
+                if revealLogo { webHeaderBrand = "both" }
+            }
+            NotificationCenter.default.post(name: .tenantLogoDidChange, object: nil, userInfo: ["logoUrl": url])
+            return true
+        } catch {
+            await MainActor.run { errorMessage = error.localizedDescription }
+            return false
+        }
+    }
+
+    // MARK: - Section tools (Edit toolbar → tap a section), same fields as the web editor's section panel
+
+    /// Reads the latest copy of one map field, changes it, saves it, and returns the saved map, so a change
+    /// made on the web since this screen loaded isn't overwritten.
+    private func updateTenantMap(_ field: String, _ change: (inout [String: Any]) -> Void) async -> [String: Any]? {
+        guard let tid = tenantId else { return nil }
+        if blockIfDemoReadOnly() { return nil }
+        do {
+            let doc = try await firebaseService.fetchTenant(tenantId: tid)
+            var map = doc?[field] as? [String: Any] ?? [:]
+            change(&map)
+            try await firebaseService.replaceTenantFields(tenantId: tid, updates: [field: map])
+            return map
+        } catch {
+            await MainActor.run { errorMessage = error.localizedDescription }
+            return nil
+        }
+    }
+
+    static let seoTitleLimit = 120
+    static let seoDescriptionLimit = 300
+
+    /// Saves the Google title and description. Same fields (and limits) as the AI assistant uses.
+    func saveSearchAndSharing(title: String, description: String) async -> Bool {
+        guard let tid = tenantId, !blockIfDemoReadOnly() else { return false }
+        let t = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.seoTitleLimit))
+        let d = String(description.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.seoDescriptionLimit))
+        do {
+            try await firebaseService.replaceTenantFields(tenantId: tid, updates: ["seoTitle": t, "seoDescription": d])
+            await MainActor.run { seoTitle = t; seoDescription = d }
+            return true
+        } catch {
+            await MainActor.run { errorMessage = error.localizedDescription }
+            return false
+        }
+    }
+
+    /// Layout ("about" → "stack") or alignment ("aboutAlign" → "center"). Returns the map for the live preview.
+    func setSectionLayout(key: String, value: String) async -> [String: String] {
+        await MainActor.run { webSectionLayouts[key] = value }
+        if let saved = await updateTenantMap("webSectionLayouts", { $0[key] = value }) {
+            let map = Self.coercedStringMap(saved)
+            await MainActor.run { webSectionLayouts = map }
+        }
+        return webSectionLayouts
+    }
+
+    /// nil removes the section's photo setting. Returns the map for the live preview.
+    func setSectionPhoto(sectionId: String, _ photo: [String: Any]?) async -> [String: [String: Any]] {
+        await MainActor.run {
+            if let photo { webSectionPhotos[sectionId] = photo } else { webSectionPhotos.removeValue(forKey: sectionId) }
+        }
+        if let saved = await updateTenantMap("webSectionPhotos", { map in
+            if let photo { map[sectionId] = photo } else { map.removeValue(forKey: sectionId) }
+        }) {
+            let map = saved.compactMapValues { $0 as? [String: Any] }
+            await MainActor.run { webSectionPhotos = map }
+        }
+        return webSectionPhotos
+    }
+
+    /// Uploads a photo to show beside a section's content, on the chosen side.
+    func uploadSectionPhoto(sectionId: String, side: String, imageData: Data) async -> [String: [String: Any]]? {
+        guard let tid = tenantId else { return nil }
+        if blockIfDemoReadOnly() { return nil }
+        await MainActor.run { isUploadingSectionPhoto = true; errorMessage = nil }
+        defer { Task { @MainActor in isUploadingSectionPhoto = false } }
+        do {
+            let url = try await firebaseService.uploadTenantGalleryImage(tenantId: tid, imageData: imageData)
+            return await setSectionPhoto(sectionId: sectionId, ["url": url, "side": side == "right" ? "right" : "left"])
+        } catch {
+            await MainActor.run { errorMessage = error.localizedDescription }
+            return nil
+        }
+    }
+
+    /// Button look for one CTA: solid (default, removes the entry), outline, pill or link.
+    func setButtonStyle(key: String, look: String) async -> [String: String] {
+        await MainActor.run {
+            if look == "solid" { webButtonStyles.removeValue(forKey: key) } else { webButtonStyles[key] = look }
+        }
+        if let saved = await updateTenantMap("webButtonStyles", { map in
+            if look == "solid" { map.removeValue(forKey: key) } else { map[key] = look }
+        }) {
+            let map = Self.coercedStringMap(saved)
+            await MainActor.run { webButtonStyles = map }
+        }
+        return webButtonStyles
+    }
+
+    /// Hidden section ids on a page (from `webPage[page].sections`).
+    func hiddenSections(page: String) -> [String] {
+        let sections = ((webPage[page] as? [String: Any])?["sections"] as? [String: Any]) ?? [:]
+        return sections.compactMap { id, v in ((v as? [String: Any])?["hidden"] as? Bool) == true ? id : nil }
+    }
+
+    /// Saves a page's section order, and optionally flips one section's hidden switch.
+    /// Returns the live-preview payload `{ order, hidden }`.
+    func savePageSections(page: String, order: [String], toggleHiddenId: String? = nil, currentlyHidden: Bool = false) async -> [String: Any] {
+        func apply(_ webPage: inout [String: Any]) {
+            var pageMap = webPage[page] as? [String: Any] ?? [:]
+            var sections = pageMap["sections"] as? [String: Any] ?? [:]
+            if let id = toggleHiddenId {
+                var entry = sections[id] as? [String: Any] ?? [:]
+                entry["hidden"] = !currentlyHidden
+                sections[id] = entry
+            }
+            pageMap["order"] = order
+            pageMap["sections"] = sections
+            webPage[page] = pageMap
+        }
+        await MainActor.run { apply(&webPage) }
+        if let saved = await updateTenantMap("webPage", { apply(&$0) }) {
+            await MainActor.run { webPage = saved }
+        }
+        return ["order": order, "hidden": hiddenSections(page: page)]
+    }
+
+    func setHeaderCart(_ show: Bool) async {
+        guard let tid = tenantId, !blockIfDemoReadOnly() else { return }
+        await MainActor.run { webHeaderCart = show }
+        do {
+            try await firebaseService.updateTenant(tenantId: tid, updates: ["webHeaderCart": show])
+        } catch {
+            await MainActor.run { errorMessage = error.localizedDescription }
+        }
+    }
+
+    // MARK: Text boxes placed inside a section (same data as the web editor)
+
+    static let maxTextBoxes = 20
+
+    func isTextBox(id: String) -> Bool {
+        (webBlocks[id] as? [String: Any])?["type"] as? String == "inline"
+    }
+
+    /// The box whose words are being edited, from a preview field key `wc.block.{id}.body`.
+    func textBoxId(forFieldKey key: String) -> String? {
+        let parts = key.split(separator: ".").map(String.init)
+        guard parts.count == 4, parts[0] == "wc", parts[1] == "block", parts[3] == "body", isTextBox(id: parts[2]) else { return nil }
+        return parts[2]
+    }
+
+    /// Adds a box at a spot, or moves `moving` there. Other boxes left empty are cleared so they can't pile up.
+    func placeTextBox(_ spot: [String: Any], words: String? = nil) async -> (id: String, blocks: [String: Any], copy: [String: Any])? {
+        guard let tid = tenantId, !blockIfDemoReadOnly() else { return nil }
+        let moving = (spot["moving"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        let suffix = String((0..<4).map { _ in "abcdefghijklmnopqrstuvwxyz0123456789".randomElement()! })
+        let id = moving ?? "blk-" + String(Int(Date().timeIntervalSince1970 * 1000), radix: 36) + suffix
+        do {
+            let doc = try await firebaseService.fetchTenant(tenantId: tid)
+            var blocks = doc?["webBlocks"] as? [String: Any] ?? [:]
+            var copy = doc?["webCopyOverrides"] as? [String: Any] ?? [:]
+            if let words { copy["wc.block.\(id).body"] = words }
+            func isInline(_ value: Any) -> Bool { (value as? [String: Any])?["type"] as? String == "inline" }
+            for (key, value) in blocks where key != id && isInline(value) {
+                let words = (copy["wc.block.\(key).body"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if words.isEmpty { blocks.removeValue(forKey: key) }
+            }
+            if moving == nil, blocks.values.filter(isInline).count >= Self.maxTextBoxes {
+                await MainActor.run { errorMessage = "You can have up to \(Self.maxTextBoxes) text boxes." }
+                return nil
+            }
+            var entry = blocks[id] as? [String: Any] ?? ["type": "inline", "page": "home"]
+            entry["section"] = spot["section"] as? String ?? ""
+            entry["anchor"] = spot["anchor"] as? String ?? ""
+            entry["pos"] = (spot["pos"] as? String) == "before" ? "before" : "after"
+            entry["index"] = (spot["index"] as? NSNumber)?.intValue ?? 0
+            blocks[id] = entry
+            var updates: [String: Any] = ["webBlocks": blocks]
+            if words != nil { updates["webCopyOverrides"] = copy }
+            try await firebaseService.replaceTenantFields(tenantId: tid, updates: updates)
+            let saved = blocks
+            await MainActor.run { webBlocks = saved }
+            return (id, saved, copy)
+        } catch {
+            await MainActor.run { errorMessage = error.localizedDescription }
+            return nil
+        }
+    }
+
+    // MARK: Text box undo / redo
+
+    private func isInlineBlock(_ value: Any) -> Bool { (value as? [String: Any])?["type"] as? String == "inline" }
+
+    /// The saved text boxes and their words right now, for Undo / Redo.
+    func textBoxSnapshot() async -> TextBoxSnapshot? {
+        guard let tid = tenantId else { return nil }
+        guard let doc = try? await firebaseService.fetchTenant(tenantId: tid) else { return nil }
+        let blocks = (doc["webBlocks"] as? [String: Any] ?? [:]).filter { isInlineBlock($0.value) }
+        let copy = doc["webCopyOverrides"] as? [String: Any] ?? [:]
+        var words: [String: String] = [:]
+        for id in blocks.keys {
+            let key = "wc.block.\(id).body"
+            if let text = copy[key] as? String { words[key] = text }
+        }
+        let payload: [String: Any] = ["blocks": blocks, "words": words]
+        guard let json = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]) else { return nil }
+        return TextBoxSnapshot(json: json)
+    }
+
+    /// Runs a text box change and records it so Undo can reverse it.
+    func recordingTextBoxHistory<T>(_ history: QuickEditHistoryStore, _ action: () async -> T?) async -> T? {
+        let before = await textBoxSnapshot()
+        let result = await action()
+        if result != nil, let before, let after = await textBoxSnapshot() {
+            await MainActor.run { history.recordTextBoxes(before: before, after: after) }
+        }
+        return result
+    }
+
+    /// Puts every text box and its words back exactly as a snapshot had them. Returns the maps for the live preview.
+    func applyTextBoxSnapshot(_ snapshot: TextBoxSnapshot) async -> (blocks: [String: Any], copy: [String: Any])? {
+        guard let tid = tenantId, !blockIfDemoReadOnly() else { return nil }
+        guard let object = try? JSONSerialization.jsonObject(with: snapshot.json) as? [String: Any] else { return nil }
+        let want = object["blocks"] as? [String: Any] ?? [:]
+        let words = object["words"] as? [String: String] ?? [:]
+        do {
+            let doc = try await firebaseService.fetchTenant(tenantId: tid)
+            var blocks = doc?["webBlocks"] as? [String: Any] ?? [:]
+            var copy = doc?["webCopyOverrides"] as? [String: Any] ?? [:]
+            for (id, value) in blocks where isInlineBlock(value) {
+                blocks.removeValue(forKey: id)
+                copy.removeValue(forKey: "wc.block.\(id).body")
+            }
+            for (id, value) in want { blocks[id] = value }
+            for (key, text) in words { copy[key] = text }
+            try await firebaseService.replaceTenantFields(tenantId: tid, updates: ["webBlocks": blocks, "webCopyOverrides": copy])
+            let savedBlocks = blocks, savedCopy = copy
+            await MainActor.run { webBlocks = savedBlocks }
+            return (savedBlocks, savedCopy)
+        } catch {
+            await MainActor.run { errorMessage = error.localizedDescription }
+            return nil
+        }
+    }
+
+    func setTextBoxAlign(id: String, _ side: String) async -> [String: Any]? {
+        guard let blocks = await updateTenantMap("webBlocks", { map in
+            guard var entry = map[id] as? [String: Any] else { return }
+            entry["textAlign"] = side
+            map[id] = entry
+        }) else { return nil }
+        await MainActor.run { webBlocks = blocks }
+        return blocks
+    }
+
+    func deleteTextBox(id: String) async -> [String: Any]? {
+        guard let blocks = await updateTenantMap("webBlocks", { $0.removeValue(forKey: id) }) else { return nil }
+        await MainActor.run { webBlocks = blocks }
+        await removeBlockCopy(id: id, fromItem: nil)
+        return blocks
+    }
+
+    // MARK: Added sections (Text box, FAQ, Policies, Hours and map)
+
+    static let maxBlocksPerPage = 8
+    static let maxBlockItems = 12
+
+    func blockCount(page: String) -> Int {
+        webBlocks.values.filter {
+            let block = $0 as? [String: Any]
+            // Text boxes placed inside a section don't count toward the section limit.
+            return (block?["page"] as? String ?? "home") == page && (block?["type"] as? String) != "inline"
+        }.count
+    }
+
+    /// Adds a section at the end of the page's list. Returns the new id and the live-preview payloads.
+    func addPageBlock(type: String, page: String, order: [String]) async -> (id: String, blocks: [String: Any], pageSections: [String: Any])? {
+        guard ["text", "faq", "policies", "hours"].contains(type), blockCount(page: page) < Self.maxBlocksPerPage else { return nil }
+        let suffix = String((0..<4).map { _ in "abcdefghijklmnopqrstuvwxyz0123456789".randomElement()! })
+        let id = "blk-" + String(Int(Date().timeIntervalSince1970 * 1000), radix: 36) + suffix
+        var entry: [String: Any] = ["type": type, "page": page]
+        if type == "faq" || type == "policies" { entry["count"] = 3 }
+        guard let blocks = await updateTenantMap("webBlocks", { $0[id] = entry }) else { return nil }
+        await MainActor.run { webBlocks = blocks }
+        let payload = await savePageSections(page: page, order: order + [id])
+        return (id, blocks, payload)
+    }
+
+    /// Changes how many questions or policies an added section has (1...12). Removed ones lose their words.
+    func setBlockItemCount(id: String, count: Int) async -> [String: Any]? {
+        let next = max(1, min(count, Self.maxBlockItems))
+        guard let blocks = await updateTenantMap("webBlocks", { map in
+            var entry = map[id] as? [String: Any] ?? [:]
+            entry["count"] = next
+            map[id] = entry
+        }) else { return nil }
+        await MainActor.run { webBlocks = blocks }
+        await removeBlockCopy(id: id, fromItem: next)
+        return blocks
+    }
+
+    /// Deletes an added section, its place in the page order, and its words.
+    func deletePageBlock(id: String, page: String, order: [String]) async -> (blocks: [String: Any], pageSections: [String: Any])? {
+        var inside: [String] = []
+        guard let blocks = await updateTenantMap("webBlocks", { map in
+            map.removeValue(forKey: id)
+            // Text boxes placed inside the section go with it.
+            inside = map.compactMap { key, value in
+                let box = value as? [String: Any]
+                return box?["type"] as? String == "inline" && box?["section"] as? String == id ? key : nil
+            }
+            inside.forEach { map.removeValue(forKey: $0) }
+        }) else { return nil }
+        await MainActor.run { webBlocks = blocks }
+        for box in [id] + inside { await removeBlockCopy(id: box, fromItem: nil) }
+        let payload = await savePageSections(page: page, order: order.filter { $0 != id })
+        return (blocks, payload)
+    }
+
+    /// Words of an added section: `wc.block.{id}.…`; with `fromItem`, only questions/answers from that number on.
+    private func removeBlockCopy(id: String, fromItem: Int?) async {
+        let prefix = "wc.block.\(id)."
+        _ = await updateTenantMap("webCopyOverrides") { map in
+            for key in Array(map.keys) where key.hasPrefix(prefix) {
+                guard let fromItem else { map.removeValue(forKey: key); continue }
+                if let range = key.range(of: #"\.(?:q|a)(\d+)$"#, options: .regularExpression),
+                   let n = Int(key[range].drop(while: { !$0.isNumber })), n >= fromItem {
+                    map.removeValue(forKey: key)
+                }
+            }
+        }
+    }
+
+    /// Puts a page's section order and hidden switches back exactly as a snapshot had them (Undo / Redo).
+    func applyPageSectionsSnapshot(page: String, snapshot: PageSectionsSnapshot) async -> [String: Any] {
+        let hidden = Set(snapshot.hidden)
+        func apply(_ webPage: inout [String: Any]) {
+            var pageMap = webPage[page] as? [String: Any] ?? [:]
+            var sections = pageMap["sections"] as? [String: Any] ?? [:]
+            for id in Set(sections.keys).union(snapshot.order) {
+                var entry = sections[id] as? [String: Any] ?? [:]
+                if hidden.contains(id) { entry["hidden"] = true } else { entry.removeValue(forKey: "hidden") }
+                sections[id] = entry
+            }
+            pageMap["order"] = snapshot.order
+            pageMap["sections"] = sections
+            webPage[page] = pageMap
+        }
+        await MainActor.run { apply(&webPage) }
+        if let saved = await updateTenantMap("webPage", { apply(&$0) }) {
+            await MainActor.run { webPage = saved }
+        }
+        return ["order": snapshot.order, "hidden": hiddenSections(page: page)]
+    }
+
+    /// Removes the logo; the header goes back to the shop name (web editor does the same).
+    func removeLogo() async {
+        guard let tid = tenantId else { return }
+        if blockIfDemoReadOnly() { return }
+        do {
+            try await firebaseService.updateTenant(tenantId: tid, updates: ["logoUrl": "", "webHeaderBrand": "name"])
+            await MainActor.run { logoUrl = ""; webHeaderBrand = "name" }
+            NotificationCenter.default.post(name: .tenantLogoDidChange, object: nil, userInfo: ["logoUrl": ""])
+        } catch {
+            await MainActor.run { errorMessage = error.localizedDescription }
+        }
     }
 
     func uploadHeroImage(imageData: Data) async {
@@ -2903,6 +3452,7 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
             "sidebarIconColorHome": sidebarIconColorHome,
             "sidebarIconColorBooking": sidebarIconColorBooking,
             "webSurfaceColors": webSurfaceColors,
+            "webSurfaceGradients": webSurfaceGradients,
             "webButtonColors": webButtonColors,
             "webTextColors": webTextColors,
             "webTextFontSizes": webTextFontSizes,
@@ -3069,6 +3619,8 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
         updates["webButtonColors"] = [String: String]()
         updates["webSurfaceColors"] = [String: String]()
         updates["webTextFontSizes"] = [String: String]()
+        // A new template starts on its own layouts too (header, hero, gallery... and alignment).
+        updates["webSectionLayouts"] = [String: String]()
         updates["sidebarBackgroundColor"] = defaultPalette.tokens.primaryColor
         updates["sidebarTextColor"] = ""
         updates["sidebarCloseIconColor"] = ""
@@ -3084,6 +3636,7 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
                 webSurfaceColors = [:]
                 webTextColors = [:]
                 webTextFontSizes = [:]
+                webSectionLayouts = [:]
                 holdPreviewColorPatchOnReload = true
                 invalidateWebPreview()
                 saveSuccess = true
@@ -3345,7 +3898,8 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
                 weightOz: weightOz,
                 lengthIn: lengthIn,
                 widthIn: widthIn,
-                heightIn: heightIn
+                heightIn: heightIn,
+                sortOrder: products.count
             )
             let descTrim = description.trimmingCharacters(in: .whitespacesAndNewlines)
             let product = Product(
@@ -3360,7 +3914,8 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
                 weightOz: weightOz,
                 lengthIn: lengthIn,
                 widthIn: widthIn,
-                heightIn: heightIn
+                heightIn: heightIn,
+                sortOrder: products.count
             )
             await MainActor.run { products.append(product); isUploadingProduct = false; invalidateWebPreview() }
         } catch {
@@ -3418,7 +3973,8 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
                 weightOz: weightOz,
                 lengthIn: lengthIn,
                 widthIn: widthIn,
-                heightIn: heightIn
+                heightIn: heightIn,
+                sortOrder: product.sortOrder
             )
             await MainActor.run {
                 if let idx = products.firstIndex(where: { $0.id == product.id }) {
@@ -3429,6 +3985,25 @@ class DesignViewModel: ObservableObject, BusinessHoursEditing {
             }
         } catch {
             await MainActor.run { errorMessage = error.localizedDescription; isUploadingProduct = false }
+        }
+    }
+
+    /// Moves a product up or down in the shop and saves the order.
+    func moveProduct(_ product: Product, by step: Int) async {
+        guard let tid = tenantId, !blockIfDemoReadOnly() else { return }
+        guard let from = products.firstIndex(where: { $0.id == product.id }) else { return }
+        let to = from + step
+        guard products.indices.contains(to) else { return }
+        var list = products
+        list.insert(list.remove(at: from), at: to)
+        for i in list.indices { list[i].sortOrder = i }
+        let saved = list
+        await MainActor.run { products = saved }
+        do {
+            try await firebaseService.setProductOrder(tenantId: tid, orderedIds: saved.map(\.id))
+            await MainActor.run { invalidateWebPreview() }
+        } catch {
+            await MainActor.run { errorMessage = error.localizedDescription }
         }
     }
 

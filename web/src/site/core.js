@@ -186,7 +186,7 @@ function themeAssetsReady(t) {
   } else if (/charter/i.test(String(themeId || ''))) {
     css = loadThemeStylesheet('/css/charter-theme.css?v=20260825e', 'bk-theme-css-charter');
   } else {
-    css = loadThemeStylesheet('/css/classic-theme.css?v=20260812m', 'bk-theme-css-classic');
+    css = loadThemeStylesheet('/css/classic-theme.css?v=20261215a', 'bk-theme-css-classic');
   }
   return Promise.all([fonts, css]);
 }
@@ -684,6 +684,7 @@ function applyPreviewThemeOverride(tenant) {
         if (ov[k] !== undefined && ov[k] !== '') tenant[k] = ov[k];
       }
       if (ov.webSurfaceColors !== undefined) tenant.webSurfaceColors = ov.webSurfaceColors;
+      if (ov.webSurfaceGradients !== undefined) tenant.webSurfaceGradients = ov.webSurfaceGradients;
       if (ov.webButtonColors !== undefined) tenant.webButtonColors = ov.webButtonColors;
       if (ov.webTextColors !== undefined) tenant.webTextColors = ov.webTextColors;
       if (ov.webTextFontSizes !== undefined) tenant.webTextFontSizes = ov.webTextFontSizes;
@@ -755,21 +756,40 @@ function siteNameSpan(tenant, fallback, styleKey) {
 }
 
 /**
+ * The big homepage headline (Classic, Luxe, Blade, Stonecut). It has its own wording, saved in
+ * webCopyOverrides[key], so changing it doesn't rename the site. Until it's set it shows the website
+ * name and follows it (data-bk-follows-name). A size or color saved before the headline had its own
+ * wording (legacyStyleKey, e.g. displayName.classic.hero) still applies.
+ */
+function heroTitleSpan(tenant, key, fallback, legacyStyleKey) {
+  var own = webCopyHasExplicit(tenant, key) ? webCopyOverrideText(tenant, key, '') : '';
+  var text = own || tenantSiteDisplayName(tenant, fallback);
+  return '<span data-edit-key="' + esc(key) + '"' + (own ? '' : ' data-bk-follows-name="1"') +
+    (legacyStyleKey ? ' data-bk-style-fallback="' + esc(legacyStyleKey) + '"' : '') + '>' + esc(text) + '</span>';
+}
+
+/**
  * Header brand: the shop name, its logo, or both, as chosen in the web editor (webHeaderBrand).
  * Without a logo it's always the name.
  */
-/** Logo height chosen in the editor (24–96 px), or 0 for the default. */
+/** Logo height chosen in the editor (24–64 px; larger saved sizes show as 64), or 0 for the default. */
 function logoHeightPx(v) {
   var n = parseInt(v, 10);
-  return isNaN(n) ? 0 : Math.max(24, Math.min(n, 96));
+  return isNaN(n) ? 0 : Math.max(24, Math.min(n, 64));
+}
+
+/** CSS custom properties for the header Size slider: logo height, and how much the name scales (1 at 40). */
+function brandSizeVars(tenant) {
+  var h = logoHeightPx(tenant && tenant.webLogoHeight);
+  return h ? '--bk-logo-h:' + h + 'px;--bk-brand-scale:' + (Math.round(h / 40 * 100) / 100) : '';
 }
 
 function navBrandHtml(tenant, nameHtml) {
   var mode = tenant && (tenant.webHeaderBrand === 'logo' || tenant.webHeaderBrand === 'both') ? tenant.webHeaderBrand : 'name';
   var logo = tenant && tenant.logoUrl ? String(tenant.logoUrl) : '';
-  var h = logoHeightPx(tenant && tenant.webLogoHeight);
+  var vars = brandSizeVars(tenant);
   return '<span class="bk-nav-brand" data-bk-nav-brand data-mode="' + mode + '"' + (logo ? ' data-has-logo="1"' : '') +
-    (h ? ' style="--bk-logo-h:' + h + 'px"' : '') + '>' +
+    (vars ? ' style="' + vars + '"' : '') + '>' +
     (logo ? '<img class="bk-nav-logo" src="' + esc(logo) + '" alt="">' : '') +
     '<span class="bk-nav-name">' + nameHtml + '</span></span>';
 }
@@ -1250,6 +1270,7 @@ function resolvedWebThemeId(tenant) {
 
 function mapLoadedTenant(id, data, slug) {
       var row = { id: id, slug: data.slug || slug, displayName: data.displayName, businessName: data.businessName || '', logoUrl: data.logoUrl, tagline: data.tagline,
+        seoTitle: data.seoTitle || '', seoDescription: data.seoDescription || '',
         canonicalDomain: (data.canonicalDomain || '').toString().trim().toLowerCase(),
         smsEnabled: data.smsEnabled === true,
         smsStatus: (data.smsStatus || '').toString(),
@@ -1290,12 +1311,14 @@ function mapLoadedTenant(id, data, slug) {
         webTextColors: coerceStyleMap(data.webTextColors),
         webTextFontSizes: coerceStyleMap(data.webTextFontSizes),
         webSurfaceColors: coerceStyleMap(data.webSurfaceColors),
+        webSurfaceGradients: data.webSurfaceGradients && typeof data.webSurfaceGradients === 'object' ? data.webSurfaceGradients : {},
         webButtonColors: coerceStyleMap(data.webButtonColors),
         webButtonStyles: data.webButtonStyles && typeof data.webButtonStyles === 'object' ? data.webButtonStyles : {},
         webSectionLayouts: coerceStyleMap(data.webSectionLayouts),
         webPage: data.webPage && typeof data.webPage === 'object' ? data.webPage : {},
         webBlocks: data.webBlocks && typeof data.webBlocks === 'object' ? data.webBlocks : {},
         webHeaderBrand: (data.webHeaderBrand || '').toString(),
+        webHeaderCart: data.webHeaderCart !== false,
         webTabIcon: (data.webTabIcon || '').toString(),
         webLogoHeight: typeof data.webLogoHeight === 'number' ? data.webLogoHeight : 0,
         webSectionPhotos: data.webSectionPhotos && typeof data.webSectionPhotos === 'object' ? data.webSectionPhotos : {},
@@ -1695,9 +1718,9 @@ function init() {
         return;
       }
       if (isShop) {
-        if (!tenant.shopEnabled) {
-          var shopBase = tenantBaseUrl(tenant);
-          document.getElementById('root').innerHTML = '<div class="container"><div class="card"><p>Shop is not enabled.</p><p><a href="' + esc(shopBase + '/home') + '">Back to home</a></p></div></div>';
+        if (!tenantShowShopPage(tenant)) {
+          // Off, or on with nothing in it yet.
+          document.getElementById('root').innerHTML = publicSitePageUnavailableHtml(tenant);
           applyBranding(tenant);
           return;
         }

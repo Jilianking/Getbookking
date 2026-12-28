@@ -69,6 +69,7 @@ const {
   normalizeIndustry,
 } = require("./signupPayloads");
 const sms = require("./sms");
+const deviceTokens = require("./deviceTokens");
 const instagram = require("./instagram");
 const teamPaymentSplit = require("./teamPaymentSplit");
 const {
@@ -9323,26 +9324,6 @@ exports.updateTapToPayDisplayName = functions
   });
 
 /**
- * Collect FCM device tokens for the given user uids.
- */
-async function collectDeviceTokensForUids(uids) {
-  const tokens = [];
-  const uniqueUids = [...new Set((uids || []).filter(Boolean))];
-  for (const uid of uniqueUids) {
-    const tokSnap = await db
-      .collection("users")
-      .doc(uid)
-      .collection("deviceTokens")
-      .get();
-    tokSnap.forEach((t) => {
-      const token = t.data().token;
-      if (token && typeof token === "string") tokens.push(token);
-    });
-  }
-  return [...new Set(tokens)];
-}
-
-/**
  * Recipients for booking alerts: owner when Owner booking alerts toggle is on;
  * assigned member always; managers when the same flag is on.
  */
@@ -9384,32 +9365,8 @@ async function resolveBookingAlertRecipientUids(tenantId, bookingData, managerFl
   return [...recipientSet];
 }
 
-async function sendBookingAlertPush({ tokens, title, body, data }) {
-  if (!tokens || !tokens.length) return;
-  const chunkSize = 500;
-  for (let i = 0; i < tokens.length; i += chunkSize) {
-    const chunk = tokens.slice(i, i + chunkSize);
-    try {
-      await admin.messaging().sendEachForMulticast({
-        tokens: chunk,
-        notification: { title, body },
-        data: data || {},
-        apns: {
-          headers: {
-            "apns-priority": "10",
-          },
-          payload: {
-            aps: {
-              alert: { title, body },
-              sound: "default",
-            },
-          },
-        },
-      });
-    } catch (e) {
-      console.error("sendBookingAlertPush FCM error", e);
-    }
-  }
+async function sendBookingAlertPush({ devices, title, body, data, minBadge }) {
+  await deviceTokens.sendToDevices(devices, { title, body, data }, "sendBookingAlertPush", { minBadge: minBadge || 0 });
 }
 
 /** Push copy: "Booking request" + service, or "Booking request for {artist}" + service. */
@@ -9470,11 +9427,12 @@ exports.onTenantBookingRequestCreated = functions
     if (staffMade) {
       recipientUids = createdByUid ? recipientUids.filter((uid) => uid !== createdByUid) : [];
     }
-    const tokens = await collectDeviceTokensForUids(recipientUids);
+    const devices = await deviceTokens.collectDevices(recipientUids);
     await sendBookingAlertPush({
-      tokens,
+      devices,
       title,
       body,
+      minBadge: 1,
       data: {
         type: "booking_request",
         tenantId: String(tenantId),
@@ -9491,14 +9449,15 @@ exports.onTenantBookingRequestCreated = functions
 /** Push to the shop when a client replies R to a reminder. */
 async function notifyRescheduleRequest(tenantId, booking, requestId, when) {
   const recipientUids = await resolveBookingAlertRecipientUids(tenantId, booking, "onNewBooking");
-  const tokens = await collectDeviceTokensForUids(recipientUids);
+  const devices = await deviceTokens.collectDevices(recipientUids);
   const name = String(booking.customerName || "A client").trim() || "A client";
   const svc = String(booking.serviceName || "appointment").trim() || "appointment";
   await sendBookingAlertPush({
-    tokens,
+    devices,
     title: "Wants to reschedule",
     body: `${name} asked to reschedule their ${svc} on ${when}.`,
     data: { type: "booking_request", tenantId: String(tenantId), requestId: String(requestId) },
+    minBadge: 1,
   });
 }
 
@@ -9536,9 +9495,9 @@ exports.onTenantBookingRequestUpdated = functions.firestore
       after,
       "onCancellation"
     );
-    const tokens = await collectDeviceTokensForUids(recipientUids);
+    const devices = await deviceTokens.collectDevices(recipientUids);
     await sendBookingAlertPush({
-      tokens,
+      devices,
       title,
       body,
       data: {
@@ -9847,6 +9806,8 @@ exports.completeProviderSignupWithoutCheckout = functions.https.onCall(async (da
       "This account already has a business. Log in to the app or sign up with a new email."
     );
   }
+
+  await deviceTokens.keepDevicesAfterSignup(uid);
 
   const normalized = normalizeSignupWizardPayload(data);
   const pendingRef = db.collection("pendingProviderSignups").doc(uid);
@@ -14678,6 +14639,51 @@ async function assertSignupTrialOwner(uid) {
   return ctx;
 }
 
+/**
+ * Sign-up promo codes (e.g. the business card QR: /signup.html?promo=1MONTH).
+ * Codes are made in the Stripe dashboard (Coupons → promo code). Returns the active promotion code
+ * with its coupon, or null when the code doesn't exist, is off, or its coupon is no longer valid.
+ */
+function normalizeSignupPromoCode(raw) {
+  const code = (raw || "").toString().trim().toUpperCase();
+  return /^[A-Z0-9_-]{2,40}$/.test(code) ? code : "";
+}
+
+async function findActiveSignupPromoCode(stripe, rawCode) {
+  const code = normalizeSignupPromoCode(rawCode);
+  if (!code) return null;
+  const list = await stripe.promotionCodes.list({ code, active: true, limit: 1, expand: ["data.coupon"] });
+  const pc = list.data && list.data[0];
+  if (!pc || !pc.coupon || pc.coupon.valid === false) return null;
+  if (pc.expires_at && pc.expires_at * 1000 <= Date.now()) return null;
+  return pc;
+}
+
+/** Public: the sign-up page checks a promo code from its link so it can show what's applied. */
+exports.checkSignupPromoCode = functions
+  .runWith({ secrets: [stripeSecretKey] })
+  .https.onCall(async (data) => {
+    const secretKey = stripeSecretKey.value();
+    if (!secretKey) return { valid: false };
+    const stripe = new Stripe(secretKey, { apiVersion: "2024-11-20.acacia" });
+    let pc = null;
+    try {
+      pc = await findActiveSignupPromoCode(stripe, data && data.code);
+    } catch (e) {
+      console.error("checkSignupPromoCode", e.message || e);
+      return { valid: false };
+    }
+    if (!pc) return { valid: false };
+    const c = pc.coupon;
+    return {
+      valid: true,
+      code: pc.code,
+      name: (c.name || "").toString(),
+      percentOff: c.percent_off || null,
+      months: c.duration === "once" ? 1 : c.duration === "repeating" ? c.duration_in_months || null : null,
+    };
+  });
+
 exports.createSignupCardSetup = functions
   .runWith({ secrets: [stripeSecretKey] })
   .https.onCall(async (data, context) => {
@@ -14769,14 +14775,40 @@ exports.startSignupTrialSubscription = functions
     } else {
       subParams.trial_end = providerTrialEndUnixFromTenant(ctx.tenant);
     }
+    // Promo code from the sign-up link. A bad or used-up code never blocks sign-up: the plan starts without it.
+    let promo = null;
+    if (normalizeSignupPromoCode(data && data.promoCode)) {
+      try {
+        promo = await findActiveSignupPromoCode(stripe, data.promoCode);
+      } catch (e) {
+        console.error("startSignupTrialSubscription promo lookup", e.message || e);
+      }
+      if (promo) {
+        subParams.discounts = [{ promotion_code: promo.id }];
+        meta.promoCode = promo.code;
+      }
+    }
+    const baseKey = `signup_${startToday ? "today" : "trial"}_${ctx.tenantId}_${setupIntentId}`;
     let sub;
     try {
       sub = await stripe.subscriptions.create(subParams, {
-        idempotencyKey: `signup_${startToday ? "today" : "trial"}_${ctx.tenantId}_${setupIntentId}`,
+        idempotencyKey: promo ? `${baseKey}_${promo.id}` : baseKey,
       });
     } catch (stripeErr) {
-      console.error("startSignupTrialSubscription Stripe", stripeErr);
-      throw new functions.https.HttpsError("failed-precondition", `Stripe could not start your trial: ${stripeErrorMessage(stripeErr)}`);
+      if (promo && /discount|promotion|coupon/i.test(`${stripeErr.param || ""} ${stripeErr.code || ""} ${stripeErr.message || ""}`)) {
+        console.error("startSignupTrialSubscription promo rejected, starting without it", promo.code, stripeErr.message || stripeErr);
+        delete subParams.discounts;
+        delete meta.promoCode;
+        try {
+          sub = await stripe.subscriptions.create(subParams, { idempotencyKey: baseKey });
+        } catch (retryErr) {
+          console.error("startSignupTrialSubscription Stripe", retryErr);
+          throw new functions.https.HttpsError("failed-precondition", `Stripe could not start your trial: ${stripeErrorMessage(retryErr)}`);
+        }
+      } else {
+        console.error("startSignupTrialSubscription Stripe", stripeErr);
+        throw new functions.https.HttpsError("failed-precondition", `Stripe could not start your trial: ${stripeErrorMessage(stripeErr)}`);
+      }
     }
 
     const syncPatch = { stripeSubscriptionId: sub.id, stripeCustomerId: customerId };
@@ -17645,6 +17677,8 @@ const { assertPlatformAdmin } = require("./platformAdmin");
 
 const { registerPublicSiteFunctions } = require("./publicSite");
 registerPublicSiteFunctions(exports, { assertPlatformAdmin });
+// Shop pages that already carry their title, description and text (see shopPage.js).
+require("./shopPage").registerShopPage(exports);
 
 const { registerTapToPayLaunchEmailFunctions } = require("./tapToPayLaunchEmail");
 registerTapToPayLaunchEmailFunctions(exports);
@@ -17684,8 +17718,8 @@ async function notifyOwnerAboutAccount({ tenantId, tenant, title, body, emailSub
   const ownerUid = (tenant.ownerUid || "").toString().trim();
   if (!ownerUid) return;
   try {
-    const tokens = await collectDeviceTokensForUids([ownerUid]);
-    await sendBookingAlertPush({ tokens, title, body, data: { type: "account_notice", kind: "domain" } });
+    const devices = await deviceTokens.collectDevices([ownerUid]);
+    await sendBookingAlertPush({ devices, title, body, data: { type: "account_notice", kind: "domain" } });
   } catch (e) {
     console.warn("notifyOwnerAboutAccount push", tenantId, e.message || e);
   }
@@ -17731,4 +17765,6 @@ exports.sendClientInstagramMessage = instagram.sendClientInstagramMessage;
 exports.markInstagramThreadSeen = instagram.markInstagramThreadSeen;
 exports.hideInstagramInboxItem = instagram.hideInstagramInboxItem;
 exports.repairInstagramThreadMedia = instagram.repairInstagramThreadMedia;
+exports.copyInstagramMedia = instagram.copyInstagramMedia;
+exports.retryInstagramMedia = instagram.retryInstagramMedia;
 exports.refreshInstagramTokens = instagram.refreshInstagramTokens;

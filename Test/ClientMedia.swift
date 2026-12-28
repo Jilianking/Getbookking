@@ -7,7 +7,8 @@ import FirebaseFirestore
 
 /// One photo, video or file from a client's texts, Instagram DMs or booking requests.
 struct ClientMediaItem: Identifiable, Hashable {
-    enum Kind: String { case image, video, file }
+    /// post: a shared Instagram reel or post we only have a link for (plays in Instagram's player).
+    enum Kind: String { case image, video, file, post }
     enum Source: String, CaseIterable {
         case text, instagram, booking
 
@@ -115,11 +116,31 @@ enum ClientMediaLoader {
         for doc in snap.documents {
             let data = doc.data()
             if data["hiddenAt"] != nil || (data["igUnsent"] as? Bool ?? false) { continue }
-            let urls = (data["mediaUrls"] as? [Any] ?? []).compactMap { ($0 as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            guard !urls.isEmpty else { continue }
-            let kinds = (data["mediaKinds"] as? [Any] ?? []).map { ($0 as? String) ?? "" }
+            let sorted = InstagramPage.sort(
+                urls: (data["mediaUrls"] as? [Any] ?? []).compactMap { ($0 as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) },
+                kinds: (data["mediaKinds"] as? [Any] ?? []).map { ($0 as? String) ?? "" },
+                share: InstagramShare.from(data["igShare"])
+            )
+            let urls = sorted.urls
+            let kinds = sorted.kinds
+            let page = kinds.allSatisfy { $0 == "missing" } && kinds.count >= urls.count
+                ? InstagramPage.link(sorted.share?.url) : nil
+            guard !urls.isEmpty || page != nil else { continue }
             let date = (data["createdAt"] as? Timestamp)?.dateValue() ?? Date()
             let fromClient = (data["direction"] as? String ?? "").lowercased() != "outbound"
+            if let page {
+                out.append(ClientMediaItem(
+                    id: "\(doc.documentID)_post",
+                    url: page,
+                    kind: .post,
+                    source: source,
+                    date: date,
+                    fromClient: fromClient,
+                    threadId: threadId,
+                    bookingId: nil
+                ))
+                continue
+            }
             for (i, raw) in urls.enumerated() {
                 guard raw.lowercased().hasPrefix("https://"), let url = URL(string: raw) else { continue }
                 let stored = i < kinds.count ? kinds[i] : ""
@@ -188,6 +209,7 @@ struct ClientPhotosTab: View {
 
     @State private var filter: ClientMediaItem.Source?
     @State private var viewing: ClientMediaViewerSelection?
+    @State private var playingPost: InstagramPlayback?
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 3), count: 3)
 
@@ -226,7 +248,7 @@ struct ClientPhotosTab: View {
                     Image(systemName: "photo.on.rectangle")
                         .font(.largeTitle)
                         .foregroundStyle(AppDesign.textSecondary)
-                    Text("No photos yet")
+                    Text("Nothing here yet")
                         .font(.headline)
                     Text("Photos and videos from texts, Instagram, and booking requests show up here.")
                         .font(.subheadline)
@@ -246,7 +268,11 @@ struct ClientPhotosTab: View {
                     LazyVGrid(columns: columns, spacing: 3) {
                         ForEach(section.items) { item in
                             Button {
-                                let list = visible
+                                if item.kind == .post {
+                                    playingPost = InstagramPlayback(url: item.url)
+                                    return
+                                }
+                                let list = visible.filter { $0.kind != .post }
                                 viewing = ClientMediaViewerSelection(
                                     items: list,
                                     startIndex: list.firstIndex(of: item) ?? 0
@@ -261,6 +287,7 @@ struct ClientPhotosTab: View {
             }
         }
         .padding(.horizontal, 16)
+        .fullScreenCover(item: $playingPost) { InstagramPostPlayerView(page: $0.url) }
         .fullScreenCover(item: $viewing) { selection in
             ClientMediaViewer(
                 items: selection.items,
@@ -307,6 +334,15 @@ struct ClientMediaViewerSelection: Identifiable {
 private struct ClientMediaTile: View {
     let item: ClientMediaItem
 
+    private var kindLabel: String {
+        switch item.kind {
+        case .image: return "Photo"
+        case .video: return "Video"
+        case .file: return "File"
+        case .post: return InstagramPage.isPost(item.url) ? "Post" : "Reel"
+        }
+    }
+
     var body: some View {
         Color(white: 0.85)
             .aspectRatio(1, contentMode: .fit)
@@ -322,6 +358,13 @@ private struct ClientMediaTile: View {
                     }
                 case .video:
                     ClientMediaVideoThumb(url: item.url)
+                case .post:
+                    ZStack {
+                        Color(white: 0.27)
+                        Image(systemName: InstagramPage.isPost(item.url) ? "photo" : "play.fill")
+                            .font(.title3)
+                            .foregroundStyle(.white)
+                    }
                 case .file:
                     VStack(spacing: 4) {
                         Image(systemName: "doc.text").font(.title2)
@@ -340,7 +383,7 @@ private struct ClientMediaTile: View {
                     .padding(4)
             }
             .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-            .accessibilityLabel("\(item.kind == .video ? "Video" : item.kind == .file ? "File" : "Photo") from \(item.source.label), \(item.date.formatted(date: .abbreviated, time: .omitted))")
+            .accessibilityLabel("\(kindLabel) from \(item.source.label), \(item.date.formatted(date: .abbreviated, time: .omitted))")
     }
 }
 
@@ -459,6 +502,9 @@ struct ClientMediaViewer: View {
                     .font(.headline)
             }
             .foregroundStyle(.white)
+        case .post:
+            // Opened in Instagram's player from the grid instead.
+            EmptyView()
         }
     }
 

@@ -51,12 +51,15 @@ struct InstagramUnsentBubble: View {
     }
 }
 
-/// Photos, videos/reels and story media in an Instagram message. Photos open the photo viewer;
-/// videos play full screen. A "Reel" / "Post" / "Story" tag sits on the first tile.
+/// Photos, videos/reels and story media in an Instagram message. Several photos or videos show as one
+/// bubble you swipe sideways ("1/5"). Photos open the photo viewer; videos play full screen.
+/// A "Reel" / "Post" / "Story" tag sits on the first tile.
 struct InstagramMediaGroup: View {
     let message: Message
     let isAdmin: Bool
     var onOpenPhotos: (([URL], Int) -> Void)? = nil
+    /// Where "Open in Instagram" goes when a photo won't load (this client's Instagram chat).
+    var chatLink: URL? = nil
 
     @State private var playing: InstagramPlayback?
 
@@ -86,54 +89,130 @@ struct InstagramMediaGroup: View {
         return "image"
     }
 
+    /// The shared post itself, else this client's Instagram chat.
+    private var instagramLink: URL? {
+        if let raw = message.igShare?.url, let url = URL(string: raw), url.scheme == "https" { return url }
+        return chatLink
+    }
+
     var body: some View {
         VStack(alignment: isAdmin ? .trailing : .leading, spacing: 6) {
             let list = items
-            if list.isEmpty, let share = message.igShare {
-                InstagramMissingTile(label: share.unavailableLabel, link: share.url)
+            let visual = list.filter { $0.kind != "audio" }
+            let tag = message.igShare?.tagLabel
+            let page = playerPage
+            if list.isEmpty, page == nil, let share = message.igShare {
+                InstagramMissingTile(label: share.unavailableLabel, link: instagramLink)
             }
-            ForEach(list) { item in
-                tile(for: item, tag: item.id == list.first?.id ? message.igShare?.tagLabel : nil)
-            }
-            if let share = message.igShare {
-                if let caption = share.storyCaption {
-                    Text(caption)
-                        .font(.caption)
-                        .foregroundStyle(AppDesign.textSecondary)
-                } else if let title = share.title, !title.isEmpty {
-                    Text(title)
-                        .font(.caption)
-                        .foregroundStyle(AppDesign.textSecondary)
-                        .lineLimit(2)
-                        .frame(maxWidth: 200, alignment: isAdmin ? .trailing : .leading)
+            if let caption = cardCaption, page != nil || !visual.isEmpty {
+                // Shared reel/post: the caption sits in a box under the media; tapping it opens Instagram.
+                VStack(spacing: 0) {
+                    mediaContent(visual, page: page, tag: tag)
+                        .environment(\.instagramTileFlatBottom, true)
+                    InstagramCaptionBox(text: caption, link: instagramLink)
                 }
+                .frame(width: page != nil ? 170 : Self.width(of: visual))
+                .background(AppDesign.cardBackground)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(AppDesign.chipBorder, lineWidth: 0.5)
+                )
+            } else {
+                mediaContent(visual, page: page, tag: tag)
+            }
+            ForEach(list.filter { $0.kind == "audio" }) { item in
+                tile(for: item, tag: nil, size: nil)
+            }
+            if let caption = message.igShare?.storyCaption {
+                Text(caption)
+                    .font(.caption)
+                    .foregroundStyle(AppDesign.textSecondary)
             }
         }
         .fullScreenCover(item: $playing) { playback in
-            InstagramVideoPlayerView(url: playback.url)
+            if let page = InstagramPage.link(playback.url.absoluteString) {
+                InstagramPostPlayerView(page: page)
+            } else {
+                InstagramVideoPlayerView(url: playback.url)
+            }
+        }
+    }
+
+    /// A shared reel/post with no file we can show, only its Instagram page: plays in Instagram's player.
+    private var playerPage: URL? {
+        guard items.allSatisfy({ $0.kind == "missing" }) else { return nil }
+        return InstagramPage.link(message.igShare?.url)
+    }
+
+    @ViewBuilder
+    private func mediaContent(_ visual: [Item], page: URL?, tag: String?) -> some View {
+        if let page {
+            Button { playing = InstagramPlayback(url: page) } label: {
+                InstagramPostTile(page: page, tag: tag ?? "Reel")
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(InstagramPage.isPost(page) ? "View post" : "Play reel")
+        } else {
+            visualContent(visual, tag: tag)
+        }
+    }
+
+    /// A shared reel's or post's caption (stories use their own one-line label instead).
+    private var cardCaption: String? {
+        guard let share = message.igShare, share.storyCaption == nil else { return nil }
+        let title = (share.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return title.isEmpty ? nil : title
+    }
+
+    /// Width of the media above a caption box.
+    private static func width(of visual: [Item]) -> CGFloat {
+        if visual.count > 1 { return 220 }
+        switch visual.first?.kind {
+        case "video", "missing": return 170
+        default: return 220
         }
     }
 
     @ViewBuilder
-    private func tile(for item: Item, tag: String?) -> some View {
+    private func visualContent(_ visual: [Item], tag: String?) -> some View {
+        if visual.count > 1 {
+            InstagramMediaCarousel(count: visual.count) { index, size in
+                tile(for: visual[index], tag: index == 0 ? tag : nil, size: size)
+            }
+        } else if let only = visual.first {
+            tile(for: only, tag: tag, size: nil)
+        }
+    }
+
+    /// size: the carousel's page size; nil for a single tile at its own size.
+    @ViewBuilder
+    private func tile(for item: Item, tag: String?, size: CGSize?) -> some View {
         switch item.kind {
         case "missing":
-            InstagramMissingTile(label: missingLabel(for: item), link: message.igShare?.url)
+            InstagramMissingTile(label: missingLabel(for: item), link: instagramLink, size: size)
         case "video", "audio":
             if let url = item.url {
                 Button { playing = InstagramPlayback(url: url) } label: {
-                    InstagramVideoTile(url: url, isAudio: item.kind == "audio", tag: tag)
+                    InstagramVideoTile(url: url, isAudio: item.kind == "audio", tag: tag, size: size)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(item.kind == "audio" ? "Play voice message" : "Play \(tag ?? "video")")
             }
         default:
             if let url = item.url {
-                InstagramPhotoTile(url: url, tag: tag, isAdmin: isAdmin) {
+                InstagramPhotoTile(
+                    url: url,
+                    tag: tag,
+                    isAdmin: isAdmin,
+                    playsOnFailure: message.igShare?.isReel == true,
+                    instagramLink: instagramLink,
+                    size: size
+                ) {
                     let photos = photoURLs
                     onOpenPhotos?(photos, photos.firstIndex(of: url) ?? 0)
                 } onFailed: {
-                    // Older messages saved a reel's video as a photo: try playing it.
+                    // Older messages saved a shared reel's video as a photo: try playing it.
                     playing = InstagramPlayback(url: url)
                 }
             }
@@ -144,6 +223,119 @@ struct InstagramMediaGroup: View {
         if let share = message.igShare { return share.unavailableLabel }
         let guess = Self.guessKind(item.url?.absoluteString ?? "")
         return guess == "video" ? "Video no longer available" : "Photo no longer available"
+    }
+}
+
+/// Several photos/videos in one bubble: swipe sideways, "2/5" in the corner, dots underneath.
+struct InstagramMediaCarousel<Page: View>: View {
+    let count: Int
+    @ViewBuilder var page: (Int, CGSize) -> Page
+
+    @State private var index = 0
+    private let size = CGSize(width: 220, height: 280)
+    @Environment(\.instagramTileFlatBottom) private var flatBottom
+
+    var body: some View {
+        VStack(spacing: 6) {
+            TabView(selection: $index) {
+                ForEach(0..<count, id: \.self) { i in
+                    page(i, size)
+                        .frame(width: size.width, height: size.height)
+                        .tag(i)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .frame(width: size.width, height: size.height)
+            .clipShape(InstagramTileShape(flatBottom: flatBottom))
+            .overlay(alignment: .topTrailing) {
+                Text("\(index + 1)/\(count)")
+                    .font(.caption2.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(Color.black.opacity(0.5)))
+                    .padding(8)
+                    .allowsHitTesting(false)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("\(count) photos and videos, \(index + 1) of \(count). Swipe to see more.")
+            if count <= 10 {
+                HStack(spacing: 5) {
+                    ForEach(0..<count, id: \.self) { i in
+                        Circle()
+                            .fill(i == index ? AppDesign.textSecondary : AppDesign.chipBorder)
+                            .frame(width: 6, height: 6)
+                    }
+                }
+                .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+/// Caption of a shared reel/post, in a box under the media. Tapping it opens Instagram.
+private struct InstagramCaptionBox: View {
+    let text: String
+    let link: URL?
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Button {
+            if let link { openURL(link) }
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(text)
+                    .font(.caption)
+                    .foregroundStyle(AppDesign.textPrimary)
+                    .lineLimit(3)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if link != nil {
+                    Divider().overlay(AppDesign.chipBorder.opacity(0.6))
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.up.right.square")
+                        Text("View on Instagram")
+                        Spacer(minLength: 0)
+                        Image(systemName: "arrow.up.right")
+                            .font(.caption2)
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AppDesign.brandWarm)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(link == nil)
+        .accessibilityLabel(link == nil ? text : "\(text). View on Instagram")
+    }
+}
+
+/// Media tiles inside a caption box have square bottom corners so the box sits flush under them.
+private struct InstagramTileFlatBottomKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var instagramTileFlatBottom: Bool {
+        get { self[InstagramTileFlatBottomKey.self] }
+        set { self[InstagramTileFlatBottomKey.self] = newValue }
+    }
+}
+
+struct InstagramTileShape: Shape {
+    var flatBottom = false
+    func path(in rect: CGRect) -> Path {
+        let bottom: CGFloat = flatBottom ? 0 : 16
+        return UnevenRoundedRectangle(
+            topLeadingRadius: 16,
+            bottomLeadingRadius: bottom,
+            bottomTrailingRadius: bottom,
+            topTrailingRadius: 16,
+            style: .continuous
+        ).path(in: rect)
     }
 }
 
@@ -169,37 +361,83 @@ private struct InstagramPhotoTile: View {
     let url: URL
     let tag: String?
     let isAdmin: Bool
+    /// Only a shared reel may really be a video saved as a photo; a plain photo never turns into a video tile.
+    var playsOnFailure = false
+    var instagramLink: URL?
+    /// Carousel page size; nil for a single photo.
+    var size: CGSize?
     var onOpen: () -> Void
     var onFailed: () -> Void
+    @Environment(\.instagramTileFlatBottom) private var flatBottom
+
+    private var width: CGFloat { size?.width ?? 220 }
 
     var body: some View {
-        AsyncImage(url: url) { phase in
-            switch phase {
-            case .success(let image):
-                Button(action: onOpen) {
-                    image
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: 220, height: 280)
-                        .clipped()
-                        .overlay(alignment: .topLeading) { if let tag { InstagramTag(text: tag) } }
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(tag.map { "View \($0.lowercased())" } ?? "View photo")
-            case .failure:
+        RemotePhoto(url: url) { image in
+            Button(action: onOpen) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: width, height: size?.height ?? 280)
+                    .clipped()
+                    .overlay(alignment: .topLeading) { if let tag { InstagramTag(text: tag) } }
+                    .clipShape(InstagramTileShape(flatBottom: flatBottom))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(tag.map { "View \($0.lowercased())" } ?? "View photo")
+        } loading: {
+            VStack(spacing: 8) {
+                ProgressView()
+                Text("Loading photo")
+                    .font(.caption)
+                    .foregroundStyle(AppDesign.textSecondary)
+            }
+            .frame(width: width, height: size?.height ?? 160)
+            .background(isAdmin ? AppDesign.messageSentBackground : AppDesign.searchBackground)
+            .clipShape(InstagramTileShape(flatBottom: flatBottom))
+        } failed: { retry in
+            if playsOnFailure {
                 Button(action: onFailed) {
-                    InstagramVideoTile(url: url, isAudio: false, tag: tag, loadThumbnail: false)
+                    InstagramVideoTile(url: url, isAudio: false, tag: tag, loadThumbnail: false, size: size)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Play")
-            default:
-                ProgressView()
-                    .frame(width: 220, height: 160)
-                    .background(isAdmin ? AppDesign.messageSentBackground : AppDesign.searchBackground)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            } else {
+                InstagramPhotoFailedTile(link: instagramLink, size: size, onRetry: retry)
             }
         }
+    }
+}
+
+/// A photo that didn't load: open it in Instagram, or try again. Never shown as a video.
+private struct InstagramPhotoFailedTile: View {
+    var link: URL?
+    var size: CGSize?
+    var onRetry: () -> Void
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "photo.badge.exclamationmark")
+                .font(.title3)
+            Text("Photo didn't load")
+                .font(.footnote)
+            if let link {
+                Button("Open in Instagram") { openURL(link) }
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(AppDesign.brandWarm)
+            }
+            Button("Try again", action: onRetry)
+                .font(.footnote)
+                .foregroundStyle(AppDesign.textSecondary)
+        }
+        .foregroundStyle(AppDesign.textSecondary)
+        .padding(12)
+        .frame(width: size?.width ?? 220, height: size?.height ?? 160)
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(AppDesign.chipBorder, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+        )
     }
 }
 
@@ -209,8 +447,11 @@ struct InstagramVideoTile: View {
     var isAudio = false
     var tag: String?
     var loadThumbnail = true
+    /// Carousel page size; nil for the usual tile size.
+    var size: CGSize? = nil
 
     @State private var thumbnail: UIImage?
+    @Environment(\.instagramTileFlatBottom) private var flatBottom
     @State private var duration: String?
 
     var body: some View {
@@ -231,7 +472,7 @@ struct InstagramVideoTile: View {
                 .frame(width: 50, height: 50)
                 .background(Circle().fill(.white.opacity(0.88)))
         }
-        .frame(width: isAudio ? 200 : 170, height: isAudio ? 140 : 250)
+        .frame(width: size?.width ?? (isAudio ? 200 : 170), height: size?.height ?? (isAudio ? 140 : 250))
         .clipped()
         .overlay(alignment: .topLeading) {
             if let tag { InstagramTag(text: tag) } else if isAudio { InstagramTag(text: "Voice message") }
@@ -245,7 +486,7 @@ struct InstagramVideoTile: View {
                     .padding(8)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipShape(InstagramTileShape(flatBottom: flatBottom))
         .task(id: url) {
             guard loadThumbnail else { return }
             await load()
@@ -271,7 +512,8 @@ struct InstagramVideoTile: View {
 /// Dashed tile for a file Instagram no longer has.
 struct InstagramMissingTile: View {
     let label: String
-    var link: String?
+    var link: URL?
+    var size: CGSize? = nil
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -281,15 +523,15 @@ struct InstagramMissingTile: View {
             Text(label)
                 .font(.footnote)
                 .multilineTextAlignment(.center)
-            if let raw = link, let url = URL(string: raw), url.scheme == "https" {
-                Button("Open in Instagram") { openURL(url) }
+            if let link {
+                Button("Open in Instagram") { openURL(link) }
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(AppDesign.brandWarm)
             }
         }
         .foregroundStyle(AppDesign.textSecondary)
         .padding(12)
-        .frame(width: 170, height: link == nil ? 100 : 124)
+        .frame(width: size?.width ?? 170, height: size?.height ?? (link == nil ? 100 : 124))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(AppDesign.chipBorder, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))

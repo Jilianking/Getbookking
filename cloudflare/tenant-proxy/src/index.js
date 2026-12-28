@@ -47,7 +47,8 @@ function isStaticPath(pathname) {
   if (pathname.startsWith("/js/")) return true;
   if (pathname.startsWith("/css/")) return true;
   if (pathname.startsWith("/fonts/")) return true;
-  if (pathname === "/favicon.ico" || pathname === "/robots.txt") return true;
+  // robots.txt and sitemap.xml are per shop, so they go to /{slug}/… like a page (see functions/shopPage.js).
+  if (pathname === "/favicon.ico") return true;
   if (pathname.startsWith("/.well-known/")) return true;
   return false;
 }

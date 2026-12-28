@@ -3912,6 +3912,60 @@ body.is-cal-dragging, body.is-cal-dragging * { cursor: grabbing !important; user
 .app-msg-igmissing { width: 170px; min-height: 90px; padding: 12px; border: 1px dashed var(--line); border-radius: 14px; display: grid; gap: 4px; place-content: center; text-align: center; font-size: 12px; color: var(--muted); }
 .app-msg-igmissing a { color: #8a5a2b; font-weight: 600; text-decoration: none; }
 .app-msg-igcap { margin: 0; font-size: 12px; color: var(--muted); max-width: 220px; }
+.app-msg-igtile.is-photo { background: var(--soft, #f3eee8); min-width: 140px; min-height: 160px; }
+.app-msg-igtile.is-photo::before { content: "Loading photo"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; color: var(--muted); }
+.app-msg-igtile.is-photo img { position: relative; }
+.app-msg-igtile.is-failed { background: var(--card); border: 1px dashed var(--line); width: 220px; }
+.app-msg-igtile.is-failed::before, .app-msg-igtile.is-failed > a { display: none; }
+.app-msg-igfailed { min-height: 160px; height: 100%; padding: 12px; display: grid; gap: 6px; place-content: center; text-align: center; font-size: 12px; color: var(--muted); }
+.app-msg-igfailed a { color: #8a5a2b; font-weight: 600; text-decoration: none; }
+.app-msg-igfailed button { background: none; border: 0; padding: 0; font: inherit; color: var(--muted); text-decoration: underline; cursor: pointer; }
+.app-msg-igcarousel { position: relative; width: 220px; display: grid; gap: 6px; }
+.app-msg-igtrack { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; border-radius: 14px; scrollbar-width: none; }
+.app-msg-igtrack::-webkit-scrollbar { display: none; }
+.app-msg-igtrack:focus-visible { outline: 2px solid #8a5a2b; outline-offset: 2px; }
+.app-msg-igpage { flex: 0 0 220px; height: 280px; scroll-snap-align: start; }
+.app-msg-igpage > * { width: 220px; height: 280px; border-radius: 0; }
+.app-msg-igpage .app-msg-igtile img, .app-msg-igpage .app-msg-igtile.is-video video { width: 220px; height: 280px; max-width: none; max-height: none; object-fit: cover; }
+.app-msg-igpage .app-msg-igmissing { width: 220px; min-height: 280px; box-sizing: border-box; }
+.app-msg-igcount { position: absolute; top: 8px; right: 8px; font-size: 11px; font-weight: 600; color: #fff; background: rgba(0, 0, 0, .5); padding: 2px 8px; border-radius: 999px; pointer-events: none; }
+.app-msg-igarrow { position: absolute; top: 127px; width: 26px; height: 26px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, .85); color: #2c2018; font-size: 18px; line-height: 1; cursor: pointer; opacity: 0; transition: opacity .15s; }
+.app-msg-igarrow.is-prev { left: 6px; }
+.app-msg-igarrow.is-next { right: 6px; }
+.app-msg-igcarousel:hover .app-msg-igarrow, .app-msg-igarrow:focus-visible { opacity: 1; }
+.app-msg-igdots { display: flex; gap: 5px; justify-content: center; }
+.app-msg-igdots span { width: 6px; height: 6px; border-radius: 50%; background: var(--line); }
+.app-msg-igdots span.is-on { background: var(--muted); }
+.app-msg-igcard { display: inline-grid; grid-template-columns: min-content; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--card); }
+.app-msg-igcard .app-msg-igtile, .app-msg-igcard .app-msg-igtrack { border-radius: 0; }
+.app-msg-igcard .app-msg-igmissing { border: 0; border-bottom: 1px dashed var(--line); border-radius: 0; }
+.app-msg-igcard .app-msg-igcarousel { padding-bottom: 6px; }
+.app-msg-igcapbox { display: grid; gap: 8px; padding: 10px 12px; color: inherit; text-decoration: none; }
+.app-msg-igpost { width: 180px; height: 260px; padding: 0; border: 0; color: #fff; font: inherit; font-size: 12px; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+.app-msg-igpost:focus-visible { outline: 2px solid #8a5a2b; outline-offset: -3px; }
+.app-msg-igglyph { position: absolute; top: 9px; right: 10px; }
+.app-msg-igplay { width: 50px; height: 50px; border-radius: 50%; background: rgba(255, 255, 255, .88); color: #2c2c2a; display: grid; place-items: center; }
+.app-msg-igpost:hover .app-msg-igplay { background: #fff; }
+.app-reel-scrim { position: fixed; inset: 0; z-index: 410; background: rgba(20, 15, 11, .72); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.app-reel { width: min(400px, 100%); max-height: 100%; background: var(--card); border-radius: 16px; overflow: hidden; display: flex; flex-direction: column; }
+.app-reel-top { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--line); }
+.app-reel-top strong { font-size: 14px; font-weight: 600; }
+.app-reel-close { width: 36px; height: 36px; border: 0; border-radius: 50%; background: none; font-size: 22px; line-height: 1; color: var(--ink, inherit); cursor: pointer; }
+.app-reel-close:hover { background: var(--soft, #f3eee8); }
+.app-reel-close:focus-visible, .app-reel-open:focus-visible { outline: 2px solid #8a5a2b; outline-offset: -2px; }
+.app-reel-stage { position: relative; flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.app-reel-stage iframe { display: block; width: 100%; height: 480px; border: 0; opacity: 0; }
+.app-reel.is-ready iframe { opacity: 1; }
+.app-reel-note { position: absolute; inset: 0; margin: 0; padding: 24px; display: grid; place-items: center; text-align: center; font-size: 14px; line-height: 1.5; color: var(--muted); }
+.app-reel.is-ready .app-reel-note { display: none; }
+.app-reel.is-failed .app-reel-note { position: static; min-height: 200px; box-sizing: border-box; }
+.app-reel-open { flex: none; padding: 13px 16px; border-top: 1px solid var(--line); font-size: 14px; font-weight: 600; color: #8a5a2b; text-decoration: none; }
+.app-reel-open:hover { background: var(--soft, #f3eee8); }
+.app-client-media-post { width: 100%; height: 100%; display: grid; place-items: center; background: #454545; color: #fff; font-size: 13px; }
+a.app-msg-igcapbox:hover { background: var(--soft, #f3eee8); }
+a.app-msg-igcapbox:focus-visible { outline: 2px solid #8a5a2b; outline-offset: -2px; }
+.app-msg-igcaptext { margin: 0; font-size: 12px; line-height: 1.45; color: var(--ink, inherit); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.app-msg-igview { display: flex; justify-content: space-between; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; font-weight: 600; color: #8a5a2b; }
 .app-msg-share-time { font-size: 10px; color: var(--muted); }
 .app-msg-head #msgSelCancel { margin-left: auto; }
 .app-msg-wrap.is-sel { cursor: pointer; align-self: stretch; gap: 10px; }

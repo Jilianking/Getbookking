@@ -22,4 +22,6 @@ struct Product: Identifiable {
     var lengthIn: Double?
     var widthIn: Double?
     var heightIn: Double?
+    /// Position in the shop (web editor drag order). Missing on old products, which then sort last.
+    var sortOrder: Int = Int.max
 }

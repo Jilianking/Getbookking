@@ -373,6 +373,62 @@ function tenantHasColorTokens(tenant) {
  * Per-band fills from tenant `webSurfaceColors` (`data-bk-surface-key`).
  * Unlisted bands keep the palette role (`data-bk-color-surface`).
  */
+/* Gradient and fade-out backgrounds (tenant.webSurfaceGradients): { surfaceKey: { from, to, dir } }.
+ * `to` is a #RRGGBB color or "transparent" (fade out into what's behind). Only these shapes are ever turned into CSS. */
+var SURFACE_GRADIENT_DIRS = {
+  down: 'to bottom', up: 'to top', right: 'to right', left: 'to left',
+  diagonal: '135deg', 'down-right': '135deg', 'down-left': '225deg', 'up-right': '45deg', 'up-left': '315deg',
+  radial: 'radial'
+};
+var SURFACE_GRADIENT_SKIP = { 'charter.hero': 1, 'luxe.hero': 1 };
+
+function surfaceGradientsFrom(raw) {
+  var out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  Object.keys(raw).forEach(function (key) {
+    var g = raw[key];
+    if (!g || typeof g !== 'object') return;
+    var from = String(g.from || '').trim();
+    var to = String(g.to || '').trim().toLowerCase() === 'transparent' ? 'transparent' : String(g.to || '').trim();
+    var dir = Object.prototype.hasOwnProperty.call(SURFACE_GRADIENT_DIRS, g.dir) ? g.dir : 'down';
+    if (!/^#[0-9a-fA-F]{6}$/.test(from)) return;
+    if (to !== 'transparent' && !/^#[0-9a-fA-F]{6}$/.test(to)) return;
+    out[key] = { from: from, to: to, dir: dir };
+  });
+  return out;
+}
+
+function surfaceGradientCss(g) {
+  if (g.dir === 'radial') return 'radial-gradient(circle at 50% 50%, ' + g.from + ', ' + g.to + ')';
+  return 'linear-gradient(' + SURFACE_GRADIENT_DIRS[g.dir] + ', ' + g.from + ', ' + g.to + ')';
+}
+
+/** Paints gradients over the plain colors set just before. Elements with no gradient are left alone. */
+function applyWebSurfaceGradients(tenant) {
+  var raw;
+  if (tenant && Object.prototype.hasOwnProperty.call(tenant, 'webSurfaceGradients')) raw = tenant.webSurfaceGradients;
+  else if (window.__bkNativeSurfaceGradients != null) raw = window.__bkNativeSurfaceGradients;
+  else raw = window.__bkCachedWebSurfaceGradients;
+  var grads = surfaceGradientsFrom(raw);
+  window.__bkCachedWebSurfaceGradients = grads;
+  [].forEach.call(document.querySelectorAll('[data-bk-surface-key]'), function (el) {
+    var key = (el.getAttribute('data-bk-surface-key') || '').trim();
+    var g = grads[key];
+    if (!g || SURFACE_GRADIENT_SKIP[key] || el.tagName === 'NAV' || /bookingPage$/.test(key)) {
+      el.removeAttribute('data-bk-gradient');
+      return;
+    }
+    el.style.setProperty('background', surfaceGradientCss(g), 'important');
+    el.setAttribute('data-bk-gradient', '1');
+  });
+}
+
+/** Web editor and iPhone preview: gradients from unsaved changes. */
+window.__bkPreviewSurfaceGradients = function (map) {
+  window.__bkCachedWebSurfaceGradients = map || {};
+  applyWebSurfaceColors({ webSurfaceColors: window.__bkCachedWebSurfaceColors || {}, webSurfaceGradients: map || {} });
+};
+
 function applyWebSurfaceColors(tenant) {
   if (!tenant) return;
   var colors;
@@ -481,6 +537,7 @@ function applyWebSurfaceColors(tenant) {
       }
     }
   });
+  applyWebSurfaceGradients(tenant);
 }
 
 var BUTTON_LOOKS = { solid: 1, outline: 1, pill: 1, link: 1 };
@@ -688,6 +745,8 @@ function applySectionLayouts(tenant) {
       else document.documentElement.removeAttribute(attr);
     });
   });
+  // A layout or alignment change can move the text a box sits by.
+  if (typeof alignTextBoxes === 'function') requestAnimationFrame(alignTextBoxes);
 }
 
 function coerceStyleMap(raw) {
@@ -705,6 +764,7 @@ function coerceStyleMap(raw) {
 /** Restores per-blue-box color / size from tenant `webTextColors` + `webTextFontSizes`.
  * Palette-only patches omit those maps — use native session overrides when set (including `{}`). */
 function applyWebTextStyles(tenant) {
+  scheduleFitHeadlines();
   var tenantObj = tenant || {};
   var hasColorMap = Object.prototype.hasOwnProperty.call(tenantObj, 'webTextColors');
   var hasSizeMap = Object.prototype.hasOwnProperty.call(tenantObj, 'webTextFontSizes');
@@ -748,22 +808,164 @@ function applyWebTextStyles(tenant) {
     if (isSheetOnlyEditKey(k)) return;
     // Each place the shop name shows (header, hero, footer) has its own size and color.
     // Older sites saved one style under "displayName"; it still applies until that spot is changed.
-    var legacyName = k === 'displayName.classic.nav' || k === 'displayName.classic.hero' ||
-      k === 'displayName.classic.footer' || k === 'displayName.footer';
-    var col = colors[k] || (legacyName ? colors.displayName : '');
+    // Homepage headlines got their own wording later; a style saved under the old spot still applies.
+    var fb = el.getAttribute('data-bk-style-fallback') || '';
+    var spot = fb || k;
+    var legacyName = spot === 'displayName.classic.nav' || spot === 'displayName.classic.hero' ||
+      spot === 'displayName.classic.footer' || spot === 'displayName.footer';
+    var col = colors[k] || (fb ? colors[fb] : '') || (legacyName ? colors.displayName : '');
     if (col && col.charAt(0) === '#') {
       try { el.style.setProperty('color', col, 'important'); }
       catch (e) { el.style.color = col; }
     } else if (hasColorMap) {
       el.style.removeProperty('color');
     }
-    var sz = parseInt(sizes[k] != null ? sizes[k] : (legacyName ? sizes.displayName : ''), 10);
+    var sz = parseInt(sizes[k] != null ? sizes[k] : (fb && sizes[fb] != null ? sizes[fb] : (legacyName ? sizes.displayName : '')), 10);
     if (sz >= 10 && sz <= 96) {
       try { el.style.setProperty('font-size', sz + 'px', 'important'); }
       catch (e2) { el.style.fontSize = sz + 'px'; }
     } else if (hasSizeMap) {
       el.style.removeProperty('font-size');
     }
+  });
+}
+
+/* ── Big headlines fit their space ──
+ * A headline keeps its size (the template's, or the one chosen in the editor) unless it doesn't fit,
+ * which happens with long words on phones. Then the headline and everything in it shrink together,
+ * to no smaller than the target's minimum; if a word is still too wide at that size, it breaks onto the next
+ * line (a header name shows "…" instead). */
+// [what to fit, smallest size in px]. Header names (Classic, Blade) can go smaller than headlines before they get "…".
+// Header names are fitted separately (fitClassicHeaderName): the size chosen in the editor is kept up to what the bar holds.
+var FIT_TARGETS = [
+  ['.classic-hero-name, .luxe-hero-text h1, .blade-hero-title, .stonecut-title', 18],
+  // Stonecut's phone header is its big name lockup, so the name shrinks to fit the width like a headline.
+  ['.stonecut-nav .stonecut-logo-stack .bk-nav-name', 18]
+];
+var fitQueued = false;
+var fitBound = false;
+var fitWatcher = null;
+
+function scheduleFitHeadlines() {
+  if (!fitBound) {
+    fitBound = true;
+    var resizeTimer = 0;
+    window.addEventListener('resize', function() {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(scheduleFitHeadlines, 120);
+    });
+    // Web fonts change the width of every word once they load. A font can start loading after the first
+    // fit (document.fonts.ready has already resolved by then), so also listen for each later one, and for
+    // the page's stylesheets and images finishing.
+    if (document.fonts) {
+      if (document.fonts.ready) document.fonts.ready.then(scheduleFitHeadlines);
+      if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', scheduleFitHeadlines);
+    }
+    window.addEventListener('load', scheduleFitHeadlines);
+    // Template stylesheets are added by script and can arrive after that. ("load" doesn't bubble, hence capture.)
+    document.addEventListener('load', function(e) {
+      if (e.target && e.target.tagName === 'LINK') scheduleFitHeadlines();
+    }, true);
+    // Anything else that changes a headline's box (a late template stylesheet, a size set by the app's editor).
+    if (window.ResizeObserver) fitWatcher = new ResizeObserver(function() { scheduleFitHeadlines(); });
+  }
+  if (fitQueued) return;
+  fitQueued = true;
+  requestAnimationFrame(function() {
+    fitQueued = false;
+    fitHeadlines();
+    if (typeof alignTextBoxes === 'function') alignTextBoxes();
+  });
+}
+
+/** Fits when nothing spills out of the headline and it ends inside the screen (same margin as its left side). */
+function fitsWidth(el) {
+  if (el.scrollWidth > el.clientWidth + 1) return false;
+  var box = el.getBoundingClientRect();
+  var screen = document.documentElement.clientWidth || window.innerWidth;
+  return box.right <= screen - Math.max(0, Math.min(box.left, 24)) + 1;
+}
+
+function fitHeadlines() {
+  FIT_TARGETS.forEach(function(t) { fitTarget(t[0], t[1]); });
+  fitClassicHeaderName();
+}
+
+/**
+ * Header names and logos stay inside the bar's own height, whatever size is chosen. Each template's CSS says how
+ * much room the brand has (--bk-brand-max, in px); the name is capped at 26px on phones (36px beyond) and shrinks
+ * until it fits, down to 12px. The Size slider and the Text size stepper can ask for more; the header stops at what fits.
+ */
+function fitClassicHeaderName() {
+  var phone = !!(window.matchMedia && window.matchMedia('(max-width: 768px)').matches);
+  [].forEach.call(document.querySelectorAll('[data-bk-nav-brand] .bk-nav-name'), function(box) {
+    if (fitWatcher && !box.bkFitWatched) {
+      box.bkFitWatched = true;
+      fitWatcher.observe(box);
+    }
+    box.style.zoom = '';
+    var maxH = parseFloat(getComputedStyle(box).getPropertyValue('--bk-brand-max'));
+    var brand = box.closest('.bk-nav-brand');
+    var inner = box.querySelector('[data-edit-key]') || box;
+    var size = parseFloat(getComputedStyle(inner).fontSize) || 0;
+    if (!maxH || !size || (brand && brand.getAttribute('data-mode') === 'logo') || !box.getClientRects().length) return;
+    box.classList.add('bk-measure');
+    var cap = phone ? 26 : 36;
+    var floor = Math.min(1, 12 / size);
+    var z = Math.max(Math.min(1, cap / size), floor);
+    box.style.zoom = String(z);
+    while (box.getBoundingClientRect().height > maxH + 0.5 && z > floor + 0.001) {
+      z = Math.max(z - 0.04, floor);
+      box.style.zoom = String(z);
+    }
+    box.classList.remove('bk-measure');
+    // Check it again as drawn (clamping can differ from the measuring pass) and keep shrinking if it still doesn't fit.
+    box.style.zoom = String(z);
+    while (box.getBoundingClientRect().height > maxH + 0.5 && z > floor + 0.001) {
+      z = Math.max(z - 0.04, floor);
+      box.style.zoom = String(z);
+    }
+    box.style.zoom = z < 1 ? String(z) : '';
+  });
+}
+
+function fitTarget(selector, minPx) {
+  [].forEach.call(document.querySelectorAll(selector), function(h) {
+    if (fitWatcher && !h.bkFitWatched) {
+      h.bkFitWatched = true;
+      fitWatcher.observe(h);
+    }
+    var nodes = [h].concat([].slice.call(h.querySelectorAll('*')));
+    // Undo an earlier fit first, so a wider screen gets the full size back.
+    nodes.forEach(function(n) {
+      if (!n.hasAttribute('data-bk-fit-orig')) return;
+      var orig = n.getAttribute('data-bk-fit-orig').split('|');
+      if (orig[0]) n.style.setProperty('font-size', orig[0], orig[1] || '');
+      else n.style.removeProperty('font-size');
+      n.removeAttribute('data-bk-fit-orig');
+    });
+    h.classList.remove('bk-fit-break');
+    if (!h.clientWidth || fitsWidth(h)) return;
+    var sizes = nodes.map(function(n) { return parseFloat(getComputedStyle(n).fontSize) || 0; });
+    // The smallest size is for the headline's own words.
+    var main = h.querySelector('[data-edit-key$="heroTitle"]') || h.querySelector('[data-edit-key]') || h;
+    var mainSize = parseFloat(getComputedStyle(main).fontSize) || 0;
+    if (!mainSize || mainSize <= minPx) {
+      h.classList.add('bk-fit-break');
+      return;
+    }
+    nodes.forEach(function(n) {
+      n.setAttribute('data-bk-fit-orig', n.style.getPropertyValue('font-size') + '|' + n.style.getPropertyPriority('font-size'));
+    });
+    var floor = minPx / mainSize;
+    var scale = 1;
+    while (!fitsWidth(h) && scale > floor + 0.001) {
+      scale = Math.max(scale - 0.05, floor);
+      nodes.forEach(function(n, i) {
+        if (sizes[i]) n.style.setProperty('font-size', (sizes[i] * scale).toFixed(1) + 'px', 'important');
+      });
+    }
+    if (!fitsWidth(h)) h.classList.add('bk-fit-break');
   });
 }
 

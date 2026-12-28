@@ -73,7 +73,7 @@ function protectedResourceMetadata() {
     scopes_supported: [SCOPE],
     bearer_methods_supported: ["header"],
     resource_name: "Get Bookking",
-    resource_documentation: origin() + "/ai-assistant",
+    resource_documentation: origin() + "/ai",
   };
 }
 
@@ -93,7 +93,7 @@ function authServerMetadata() {
     scopes_supported: [SCOPE, "offline_access"],
     client_id_metadata_document_supported: true,
     authorization_response_iss_parameter_supported: true,
-    service_documentation: o + "/ai-assistant",
+    service_documentation: o + "/ai",
   };
 }
 

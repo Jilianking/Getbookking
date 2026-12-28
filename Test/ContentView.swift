@@ -29,9 +29,15 @@ struct ContentView: View {
             } else if authViewModel.isAuthenticated && !authViewModel.isCreatingAccount {
                 AdminTabView()
                     .environmentObject(authViewModel)
-                    .task { await MetaTracking.requestTrackingIfNeeded(isDemoMode: authViewModel.isDemoMode) }
+                    .task {
+                        // One prompt at a time: notifications first, then Apple's tracking question.
+                        if !authViewModel.isDemoMode {
+                            await PushNotificationManager.shared.askForNotifications()
+                        }
+                        await MetaTracking.requestTrackingIfNeeded(isDemoMode: authViewModel.isDemoMode)
+                    }
             } else {
-                LoginView()
+                WelcomeView()
                     .environmentObject(authViewModel)
             }
         }

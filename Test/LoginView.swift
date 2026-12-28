@@ -6,6 +6,7 @@
 
 import SwiftUI
 import UIKit
+import FirebaseAuth
 
 struct LoginView: View {
     @EnvironmentObject var authViewModel: AuthViewModel
@@ -15,22 +16,32 @@ struct LoginView: View {
     @State private var errorMessage = ""
     @State private var isPasswordVisible = false
     @State private var showingCreateAccount = false
+    /// Set when this form was opened from the welcome screen: shows a Back button.
+    var onBack: (() -> Void)?
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 32) {
-                Text("Get Bookking")
-                    .font(AppDesign.brandWordmarkFont(size: 30))
-                    .tracking(AppDesign.brandWordmarkTracking(forSize: 30))
-                    .textCase(.uppercase)
-                    .foregroundStyle(AppDesign.textPrimary)
-                    .padding(.top, 80)
-
-                signInCard
-
-                Spacer()
+            ScrollView {
+                VStack(spacing: 32) {
+                    BrandHeader()
+                    signInCard
+                }
+                .padding(.bottom, 24)
             }
+            .scrollBounceBehavior(.basedOnSize)
             .appScreenBackground()
+            // No navigation bar: it would push the crown and name lower than on the welcome screen.
+            .toolbar(.hidden, for: .navigationBar)
+            .overlay(alignment: .topLeading) {
+                if let onBack {
+                    Button("Back", action: onBack)
+                        .font(.body)
+                        .tint(AppDesign.brandWarm)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .padding(.leading, 16)
+                        .disabled(isLoading)
+                }
+            }
             .sheet(isPresented: $showingCreateAccount) {
                 CreateAccountView()
                     .environmentObject(authViewModel)
@@ -151,10 +162,25 @@ struct LoginView: View {
                 try await authViewModel.signIn(email: email, password: password)
             } catch {
                 await MainActor.run {
-                    errorMessage = error.localizedDescription
+                    errorMessage = Self.signInMessage(for: error)
                     isLoading = false
                 }
             }
+        }
+    }
+
+    /// Plain words for a failed sign-in. A wrong email and a wrong password read the same, so the
+    /// form can't be used to find out which emails have accounts.
+    private static func signInMessage(for error: Error) -> String {
+        switch AuthErrorCode(rawValue: (error as NSError).code) {
+        case .invalidCredential, .wrongPassword, .userNotFound, .invalidEmail:
+            return "Email or password is incorrect."
+        case .tooManyRequests:
+            return "Too many tries. Try again later, or reset your password."
+        case .networkError:
+            return "No connection. Check your internet and try again."
+        default:
+            return "Couldn’t sign in. Please try again."
         }
     }
 }

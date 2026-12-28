@@ -97,6 +97,17 @@
   }
 
   function post(type, payload) {
+    // iPhone builder: a section's details changed (layout, order); send them to the app instead.
+    if (type === 'section-refresh' && window.__bkNativeDesign && window.parent === window) {
+      var refreshed = document.querySelector('[data-bk-design-selected]');
+      if (refreshed) nativePost({ action: 'sectionSelect', info: nativeSectionPayload(refreshed) });
+      return;
+    }
+    // iPhone builder: a "+ Text here" spot was tapped.
+    if (type === 'tbox-place' && window.__bkNativeDesign && window.parent === window) {
+      nativePost({ action: 'tboxPlace', where: payload || {} });
+      return;
+    }
     if (type === 'section-open' && (!parentOrigin || window.parent === window)) {
       pendingSection = payload || {};
       return;
@@ -119,6 +130,7 @@
     if (SHEET_ONLY[key]) return true;
     if (key.indexOf('galleryImage') === 0) return true;
     if (key.indexOf('featuredWork') === 0) return true;
+    if (key.indexOf('sectionPhoto:') === 0) return true;
     return false;
   }
 
@@ -195,6 +207,25 @@
       // Text you can type in shows a text cursor; clicking it edits in place.
       'html.bk-design-mode:not(.bk-tool-text):not(.bk-tool-background) [data-edit-key][data-bk-design-editable="1"]{cursor:text!important;}' +
       // Hidden sections collapse to a labeled bar while editing so they can be selected and shown again.
+      // Color bands ignore the pointer on their content; text boxes, their bar and the spots must take it.
+      'html.bk-design-mode .bk-tbox,html.bk-design-mode .bk-tbox *,html.bk-design-mode .bk-tbox-spot{pointer-events:auto!important;}' +
+      'html.bk-design-mode .bk-tbox{display:block!important;outline:1px dashed rgba(0,122,255,.45);outline-offset:4px;min-height:1.6em;cursor:text;}' +
+      'html.bk-design-mode .bk-tbox [data-edit-key]:empty::before{content:"Type here";opacity:.45;}' +
+      'html.bk-design-mode .bk-tbox [data-edit-key]{display:inline-block;min-width:8em;}' +
+      'html.bk-design-mode .bk-tbox-tools{position:absolute;left:50%;bottom:100%;transform:translateX(-50%);display:none;gap:2px;padding:3px;background:#1f1f1f;border-radius:8px;z-index:40;white-space:nowrap;}' +
+      'html.bk-design-mode .bk-tbox:hover .bk-tbox-tools,html.bk-design-mode .bk-tbox:focus-within .bk-tbox-tools{display:flex;}' +
+      'html.bk-design-mode .bk-tbox-tools button{all:unset;cursor:pointer;color:#fff;font:600 11px/1 system-ui,sans-serif;padding:6px 9px;border-radius:6px;}' +
+      'html.bk-design-mode .bk-tbox-tools button:hover{background:#3a3a3a;}' +
+      'html.bk-design-mode .bk-tbox-tools{align-items:center;}' +
+      'html.bk-design-mode .bk-tbox-tools button[aria-pressed="true"]{background:#fff;color:#2b201c;}' +
+      'html.bk-design-mode .bk-tbox-spot{grid-column:1/-1;flex:0 0 100%;width:100%;box-sizing:border-box;margin:6px 0;padding:10px;text-align:center;border:2px dashed #007aff;border-radius:8px;color:#007aff;background:rgba(0,122,255,.06);font:600 12px/1 system-ui,sans-serif;letter-spacing:0;text-transform:none;cursor:pointer;position:relative;z-index:30;}' +
+      // Faint until the pointer is over their section, so a long page isn't a wall of blue.
+      'html.bk-design-mode .bk-tbox-spot{opacity:.22;}' +
+      // Empty About photos say what a click does.
+      'html.bk-design-mode :is(.classic-about-photo--empty,.stonecut-about-photo--empty){display:flex!important;align-items:center;justify-content:center;cursor:pointer;}' +
+      'html.bk-design-mode :is(.classic-about-photo--empty,.stonecut-about-photo--empty)::after{content:"Add photo";font:600 16px/1 system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;opacity:.75;}' +
+      'html.bk-design-mode [data-bk-section]:hover .bk-tbox-spot,html.bk-design-mode [data-bk-section].bk-tbox-over .bk-tbox-spot{opacity:1;}' +
+      'html.bk-design-mode .bk-tbox-spot:hover,html.bk-design-mode .bk-tbox-spot.is-over{background:#007aff;color:#fff;}' +
       'html.bk-design-mode [data-bk-section-hidden]{display:block!important;position:relative!important;height:48px!important;min-height:0!important;padding:0!important;margin:0!important;overflow:hidden!important;cursor:pointer;}' +
       'html.bk-design-mode [data-bk-section-hidden]>*{visibility:hidden!important;}' +
       'html.bk-design-mode [data-bk-section-hidden]::after{content:attr(data-bk-section-label) " \\00B7  hidden";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:600 12px/1 system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#6b5e4a;background:repeating-linear-gradient(135deg,#f4efe6 0 10px,#ebe4d8 10px 20px);}' +
@@ -250,6 +281,7 @@
   }
 
   function stampEditableMarks() {
+    if (active) addTboxTools();
     [].forEach.call(document.querySelectorAll('[data-edit-key]'), function (el) {
       var key = el.getAttribute('data-edit-key');
       el.removeAttribute('data-bk-design-editable');
@@ -310,11 +342,13 @@
 
   function commitInlineEdit() {
     if (!editingEl) return;
-    var key = editingEl.getAttribute('data-edit-key');
-    var value = textOf(editingEl);
-    editingEl.removeAttribute('contenteditable');
-    editingEl.removeAttribute('spellcheck');
-    editingEl.removeAttribute('data-bk-inline-editing');
+    var el = editingEl;
+    var key = el.getAttribute('data-edit-key');
+    var value = textOf(el);
+    // Removing contenteditable can blur the text and run this again; hold on to the element.
+    el.removeAttribute('contenteditable');
+    el.removeAttribute('spellcheck');
+    el.removeAttribute('data-bk-inline-editing');
     var unchanged = value === editingStartValue;
     editingEl = null;
     // Clicking text and clicking away without typing isn't an edit; don't mark the design unsaved.
@@ -364,6 +398,162 @@
     });
   }
 
+  /* ── Text boxes placed anywhere in a section ── */
+
+  var tboxMoving = null;
+
+  function clearTboxSpots() {
+    tboxMoving = null;
+    [].forEach.call(document.querySelectorAll('.bk-tbox-over'), function (n) { n.classList.remove('bk-tbox-over'); });
+    [].forEach.call(document.querySelectorAll('.bk-tbox-spot'), function (n) { n.parentNode.removeChild(n); });
+    if (window.__bkTbox) {
+      [].forEach.call(document.querySelectorAll('[data-bk-section]'), function (section) { window.__bkTbox.unstack(section); });
+    }
+  }
+
+  function tboxSpot(section, anchor, pos, index, label) {
+    var spot = document.createElement('div');
+    spot.className = 'bk-tbox-spot';
+    spot.setAttribute('data-section', section.getAttribute('data-bk-section'));
+    spot.setAttribute('data-anchor', anchor);
+    spot.setAttribute('data-pos', pos);
+    spot.setAttribute('data-index', String(index));
+    spot.textContent = label;
+    return spot;
+  }
+
+  /** One spot per place a box can go, matching how the section is laid out right now. */
+  function showTboxSpots(moving) {
+    var T = window.__bkTbox;
+    if (!T) return;
+    if (editingEl) commitInlineEdit();
+    clearSelection();
+    clearTboxSpots();
+    tboxMoving = moving || null;
+    var verb = moving ? '+ Move here' : '+ Text here';
+    [].forEach.call(document.querySelectorAll('[data-bk-section]:not([data-bk-section-hidden])'), function (section) {
+      var items = T.items(section).map(function (item) { return T.isButton(item) ? T.stack(item) : item; });
+      var columns = !!section.querySelector('.bk-sec-photo') || !!section.querySelector(T.columns);
+      // Measured before any spot is added, so the spots don't change the answer.
+      var beside = items.map(function (item, i) {
+        return i > 0 && item.parentNode === items[i - 1].parentNode &&
+          item.getBoundingClientRect().left >= items[i - 1].getBoundingClientRect().right - 1;
+      });
+      if (!items.length) T.container(section).appendChild(tboxSpot(section, '', 'after', 0, verb));
+      items.forEach(function (item, i) {
+        var key = T.key(item);
+        var parent = item.parentNode;
+        var first = i === 0 || items[i - 1].parentNode !== parent;
+        var next = items[i + 1] && items[i + 1].parentNode === parent ? items[i + 1] : null;
+        if (beside[i]) columns = true;
+        if (item.classList.contains('bk-tbox-stack')) {
+          // Under the button is its own place; above it only needs a spot when nothing else covers it.
+          if (first || beside[i]) item.insertBefore(tboxSpot(section, key, 'before', i, verb), item.firstChild);
+          item.appendChild(tboxSpot(section, key, 'after', i + 1, verb));
+        } else {
+          if (first) parent.insertBefore(tboxSpot(section, key, 'before', i, verb), item);
+          parent.insertBefore(tboxSpot(section, key, 'after', i + 1, verb), next);
+        }
+      });
+      var photo = section.querySelector('.bk-sec-photo');
+      if (photo) photo.appendChild(tboxSpot(section, 'photo', 'after', 0, moving ? '+ Move under photo' : '+ Text under photo'));
+      if (columns) section.appendChild(tboxSpot(section, 'end', 'after', 0, moving ? '+ Move across section' : '+ Text across section'));
+    });
+  }
+
+  function placeTboxAt(spot) {
+    var moving = tboxMoving;
+    var where = {
+      section: spot.getAttribute('data-section'),
+      anchor: spot.getAttribute('data-anchor'),
+      pos: spot.getAttribute('data-pos'),
+      index: Number(spot.getAttribute('data-index')),
+      moving: moving
+    };
+    clearTboxSpots();
+    post('tbox-place', where);
+  }
+
+  /** The empty text box being typed in, if any. */
+  function emptyTboxBeingEdited() {
+    var box = editingEl && editingEl.closest ? editingEl.closest('[data-bk-tbox]') : null;
+    return box && !String(textOf(editingEl) || '').replace(/\u200b/g, '').trim() ? box : null;
+  }
+
+  /** Small Move / Align / Delete bar on each box, shown on hover or while typing in it. */
+  /** Lights the icon matching how the box looks now (its own choice, or the layout's). */
+  function markTboxSide(box) {
+    var shown = window.getComputedStyle(box).textAlign;
+    var current = shown === 'center' ? 'center' : (shown === 'right' || shown === 'end' ? 'right' : 'left');
+    [].forEach.call(box.querySelectorAll('[data-tbox-action^="align-"]'), function (b) {
+      var on = b.getAttribute('data-tbox-action') === 'align-' + current ? 'true' : 'false';
+      if (b.getAttribute('aria-pressed') !== on) b.setAttribute('aria-pressed', on);
+    });
+  }
+
+  /** Edit off: take the bars off the page, and drop boxes nothing was typed into. */
+  function leaveTboxes() {
+    [].forEach.call(document.querySelectorAll('.bk-tbox'), function (box) {
+      var bar = box.querySelector('.bk-tbox-tools');
+      if (bar) bar.parentNode.removeChild(bar);
+      var field = box.querySelector('[data-edit-key]');
+      var id = box.getAttribute('data-bk-tbox');
+      if (id && field && !String(textOf(field) || '').replace(/\u200b/g, '').trim()) {
+        post('tbox-action', { id: id, action: 'delete-empty' });
+      }
+    });
+  }
+
+  function addTboxTools() {
+    if (!active) return;
+    [].forEach.call(document.querySelectorAll('.bk-tbox'), function (box) {
+      if (box.querySelector('.bk-tbox-tools')) { markTboxSide(box); return; }
+      var bar = document.createElement('div');
+      bar.className = 'bk-tbox-tools';
+      // The same left / center / right icons as the Alignment control in the editor's side panel.
+      // What the box looks like now, whether that comes from its own choice or from the layout.
+      var shown = window.getComputedStyle(box).textAlign;
+      var current = shown === 'center' ? 'center' : (shown === 'right' || shown === 'end' ? 'right' : 'left');
+      [['move', 'Move'], ['align-left', 'M2 2h14M2 7h8M2 12h11'], ['align-center', 'M2 2h14M5 7h8M3.5 12h11'],
+        ['align-right', 'M2 2h14M8 7h8M5 12h11'], ['delete', 'Delete']].forEach(function (a) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.setAttribute('data-tbox-action', a[0]);
+        var side = a[0].indexOf('align-') === 0 ? a[0].slice(6) : '';
+        if (side) {
+          b.setAttribute('aria-label', 'Align ' + side);
+          b.title = 'Align ' + side;
+          b.setAttribute('aria-pressed', side === current ? 'true' : 'false');
+          b.innerHTML = '<svg width="18" height="14" viewBox="0 0 18 14" aria-hidden="true" style="display:block"><path d="' + a[1] +
+            '" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>';
+        } else {
+          b.textContent = a[1];
+        }
+        bar.appendChild(b);
+      });
+      box.appendChild(bar);
+      markTboxSide(box);
+    });
+  }
+
+  function onTboxDragOver(ev) {
+    var over = ev.target && ev.target.closest ? ev.target.closest('[data-bk-section]') : null;
+    [].forEach.call(document.querySelectorAll('.bk-tbox-over'), function (n) { if (n !== over) n.classList.remove('bk-tbox-over'); });
+    if (over) over.classList.add('bk-tbox-over');
+    var spot = ev.target && ev.target.closest ? ev.target.closest('.bk-tbox-spot') : null;
+    if (!spot) return;
+    ev.preventDefault();
+    [].forEach.call(document.querySelectorAll('.bk-tbox-spot.is-over'), function (n) { n.classList.remove('is-over'); });
+    spot.classList.add('is-over');
+  }
+
+  function onTboxDrop(ev) {
+    var spot = ev.target && ev.target.closest ? ev.target.closest('.bk-tbox-spot') : null;
+    if (!spot) return;
+    ev.preventDefault();
+    placeTboxAt(spot);
+  }
+
   function selectPhoto(keyed, key) {
     commitInlineEdit();
     clearSelection();
@@ -389,6 +579,29 @@
     // The click that follows a press on text must not re-select the card, or it would end the edit.
     if (editingEl && t && (t === editingEl || editingEl.contains(t))) {
       stopNavEvent(ev);
+      return;
+    }
+    var spot = t && t.closest ? t.closest('.bk-tbox-spot') : null;
+    if (spot) {
+      stopNavEvent(ev);
+      placeTboxAt(spot);
+      return;
+    }
+    var tool = t && t.closest ? t.closest('[data-tbox-action]') : null;
+    if (tool) {
+      stopNavEvent(ev);
+      var boxId = tool.closest('[data-bk-tbox]').getAttribute('data-bk-tbox');
+      if (editingEl) commitInlineEdit();
+      post('tbox-action', { id: boxId, action: tool.getAttribute('data-tbox-action') });
+      return;
+    }
+    // An empty "Add photo" box (Photo left / right chosen, no photo yet): one click opens the picker.
+    var emptyPhoto = t && t.closest ? t.closest('.bk-sec-photo--empty[data-edit-key],.classic-about-photo--empty[data-edit-key],.stonecut-about-photo--empty[data-edit-key]') : null;
+    if (emptyPhoto) {
+      stopNavEvent(ev);
+      var emptyKey = emptyPhoto.getAttribute('data-edit-key');
+      selectPhoto(emptyPhoto, emptyKey);
+      post('photo-upload', { key: emptyKey });
       return;
     }
     var card = (t && cardFromPoint(ev.clientX, ev.clientY)) || (t && cardTargetFrom(t));
@@ -719,15 +932,33 @@
     });
   }
 
+  function cacheBustLogoUrl(url) {
+    var logo = String(url || '');
+    if (!logo) return '';
+    return logo + (logo.indexOf('?') >= 0 ? '&' : '?') + 'bk=' + Date.now();
+  }
+
   /** Header shows the name, the logo, or both. */
   function applyHeaderBrand(payload) {
     var mode = payload.mode === 'logo' || payload.mode === 'both' ? payload.mode : 'name';
     var logo = String(payload.logoUrl || '');
-    var h = parseInt(payload.height, 10);
+    var h = Math.min(parseInt(payload.height, 10), 64);
+    var src = payload.bust ? cacheBustLogoUrl(logo) : logo;
+    var sized = h >= 24 && h <= 64;
+    var scale = sized ? String(Math.round(h / 40 * 100) / 100) : '';
+    // The Classic phone header bar sizes itself from this too, so it lives on the page wrapper as well.
+    var holders = [].slice.call(document.querySelectorAll('[data-bk-nav-brand], .classic-home-page'));
+    holders.forEach(function (holder) {
+      if (sized) {
+        holder.style.setProperty('--bk-logo-h', h + 'px');
+        holder.style.setProperty('--bk-brand-scale', scale);
+      } else {
+        holder.style.removeProperty('--bk-logo-h');
+        holder.style.removeProperty('--bk-brand-scale');
+      }
+    });
     document.querySelectorAll('[data-bk-nav-brand]').forEach(function (el) {
       el.setAttribute('data-mode', mode);
-      if (h >= 24 && h <= 96) el.style.setProperty('--bk-logo-h', h + 'px');
-      else el.style.removeProperty('--bk-logo-h');
       var img = el.querySelector('.bk-nav-logo');
       if (!logo) {
         el.removeAttribute('data-has-logo');
@@ -741,7 +972,7 @@
         img.alt = '';
         el.insertBefore(img, el.firstChild);
       }
-      img.src = logo;
+      img.src = src;
     });
   }
 
@@ -791,6 +1022,8 @@
       // Buttons inside a smaller box still belong here, unless that box is its own page section.
       var ownerSection = node.closest('[data-bk-section]');
       if (ownerSection && ownerSection !== el && el.contains(ownerSection)) return;
+      // A button the current layout or screen size hides (e.g. Stonecut's header Book on a phone) isn't listed.
+      if (!node.getClientRects().length) return;
       if (buttons.length >= 6) return;
       buttons.push({
         key: node.getAttribute('data-cta-key'),
@@ -979,6 +1212,20 @@
       return;
     }
 
+    var abandoned = emptyTboxBeingEdited();
+    if (abandoned && !abandoned.contains(t) && !t.closest('.bk-tbox-spot')) {
+      var emptyId = abandoned.getAttribute('data-bk-tbox');
+      commitInlineEdit();
+      post('tbox-action', { id: emptyId, action: 'delete-empty' });
+    }
+
+    // Text box spots and its Move / Align / Delete bar act on click; pressing them must not select the section.
+    if (t.closest('.bk-tbox-spot, .bk-tbox-tools')) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      return;
+    }
+
     if (t.closest('.tattoo-nav-menu')) {
       stopNavEvent(ev);
       var sidebar = document.getElementById('tattoo-sidebar') || document.querySelector('.tattoo-sidebar');
@@ -1026,7 +1273,32 @@
     while (t && t.nodeType !== 1) t = t.parentNode;
     if (!t || !t.closest) return;
     var keyed = t.closest('[data-edit-key]');
-    if (!keyed) return;
+    if (!keyed) {
+      // Double-click on open space in a section: a new text box at the closest spot.
+      var section = t.closest('[data-bk-section]');
+      if (!section || t.closest('button, a, img, input, .bk-tbox')) return;
+      ev.preventDefault();
+      var T = window.__bkTbox;
+      if (!T) return;
+      var items = T.items(T.container(section));
+      var index = 0;
+      while (index < items.length) {
+        var r = items[index].getBoundingClientRect();
+        if (ev.clientY < r.top + r.height / 2) break;
+        index++;
+      }
+      clearTboxSpots();
+      var above = items[index - 1];
+      var anchorItem = above || items[0];
+      post('tbox-place', {
+        section: section.getAttribute('data-bk-section'),
+        anchor: anchorItem ? T.key(anchorItem) : '',
+        pos: above ? 'after' : 'before',
+        index: index,
+        moving: null
+      });
+      return;
+    }
     var key = keyed.getAttribute('data-edit-key');
     if (!isPhotoKey(key)) return;
     ev.preventDefault();
@@ -1039,6 +1311,11 @@
     if (!active) return;
     if (ev.key === 'Escape') {
       ev.preventDefault();
+      if (document.querySelector('.bk-tbox-spot')) {
+        clearTboxSpots();
+        post('tbox-mode', { on: false });
+        return;
+      }
       if (editingEl) {
         editingEl.blur();
       } else {
@@ -1088,6 +1365,9 @@
     installCardClicks();
     document.addEventListener('submit', onSubmitCapture, true);
     document.addEventListener('dblclick', onDblClick, true);
+    document.addEventListener('dragover', onTboxDragOver, true);
+    document.addEventListener('drop', onTboxDrop, true);
+    addTboxTools();
     document.addEventListener('keydown', onKeyDown, true);
     document.addEventListener('input', onInput, true);
     document.addEventListener('focusout', onFocusOut, true);
@@ -1106,6 +1386,10 @@
       document.removeEventListener('click', onClickCapture, true);
       document.removeEventListener('submit', onSubmitCapture, true);
       document.removeEventListener('dblclick', onDblClick, true);
+      document.removeEventListener('dragover', onTboxDragOver, true);
+      document.removeEventListener('drop', onTboxDrop, true);
+      clearTboxSpots();
+      leaveTboxes();
       document.removeEventListener('keydown', onKeyDown, true);
       document.removeEventListener('input', onInput, true);
       document.removeEventListener('focusout', onFocusOut, true);
@@ -1183,9 +1467,16 @@
       if (text.indexOf('\n') !== -1) el.innerText = text;
       else el.textContent = text;
     });
-    // Placement aliases for site display name
+    // A headline that got its own wording stops following the website name.
+    if (/^wc\.[a-z0-9]+\.heroTitle$/.test(key)) {
+      [].forEach.call(nodes, function (el) {
+        if (text.trim()) el.removeAttribute('data-bk-follows-name');
+        else el.setAttribute('data-bk-follows-name', '1');
+      });
+    }
+    // Placement aliases for site display name, and headlines that still show the name
     if (key === 'wc.site.displayName' || key === 'displayName') {
-      [].forEach.call(document.querySelectorAll('[data-edit-key^="displayName"]'), function (el) {
+      [].forEach.call(document.querySelectorAll('[data-edit-key^="displayName"], [data-bk-follows-name]'), function (el) {
         if (el === editingEl) return;
         el.textContent = text;
       });
@@ -1251,7 +1542,11 @@
     if (!data || data.source !== 'bk-design-shell') return;
     parentOrigin = ev.origin;
     flushPendingSection();
+    handleShellMessage(data);
+  });
 
+  /** One message from the editor: the web Design shell (postMessage) or the iPhone app (__bkNativeDesign). */
+  function handleShellMessage(data) {
     switch (data.type) {
       case 'ping':
         post('pong', { href: location.href, cardClicks: true });
@@ -1282,6 +1577,7 @@
         // A layout can show or hide photo slots, so refresh the open section's fields.
         var selectedCard = document.querySelector('[data-bk-design-selected]');
         if (selectedCard) post('section-refresh', describeCard(selectedCard));
+        addTboxTools();
         break;
       case 'page-sections':
         applyPageSections(data.payload || {});
@@ -1293,12 +1589,29 @@
           post('section-refresh', describeCard(movedCard));
         }
         break;
+      case 'tbox-spots':
+        if (data.payload && data.payload.on) showTboxSpots(data.payload.moving);
+        else clearTboxSpots();
+        break;
+      case 'tbox-focus': {
+        var newBox = document.querySelector('[data-bk-tbox="' + String((data.payload || {}).id || '').replace(/"/g, '') + '"]');
+        if (newBox) {
+          newBox.scrollIntoView({ block: 'center' });
+          // Ready to type straight away.
+          var field = newBox.querySelector('[data-edit-key]');
+          if (field) startInlineEdit(field);
+        }
+        break;
+      }
       case 'blocks':
         // Added sections changed in the editor: the site redraws them, then the order is re-applied.
         if (typeof window.__bkPreviewBlocks === 'function' && window.__bkPreviewBlocks(data.payload || {})) {
           stampEditableMarks();
           syncFrames();
         }
+        break;
+      case 'surface-gradients':
+        if (typeof window.__bkPreviewSurfaceGradients === 'function') window.__bkPreviewSurfaceGradients((data.payload || {}).webSurfaceGradients || {});
         break;
       case 'button-styles':
         if (typeof window.__bkPreviewButtonStyles === 'function') window.__bkPreviewButtonStyles((data.payload || {}).webButtonStyles || {});
@@ -1318,6 +1631,10 @@
           if (added.scrollIntoView) added.scrollIntoView({ block: 'center' });
           selectCard(added, added);
         }
+        break;
+      case 'header-cart':
+        document.documentElement.classList.toggle('bk-cart-off', (data.payload || {}).show === false);
+        syncFrames();
         break;
       case 'header-brand':
         applyHeaderBrand(data.payload || {});
@@ -1376,7 +1693,253 @@
       default:
         break;
     }
-  });
+  }
+
+  // The iPhone builder's preview (WKWebView, no parent frame) sends the same live changes directly,
+  // e.g. __bkNativeDesign('header-brand', { mode: 'both', logoUrl: '...', height: 48 }). Only defined there.
+  if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.bkPreviewEdit) {
+    window.__bkNativeDesign = function (type, payload) {
+      try {
+        if (type === 'native-sections') {
+          nativeTboxMode(!!(payload && payload.enabled));
+          nativeSetSections(!!(payload && payload.enabled));
+        } else if (type === 'native-tbox-spots') nativeTboxSpots(payload || {});
+        else if (type === 'native-tbox-blocks') nativeTboxBlocks(payload || {});
+        else if (type === 'native-clear-section') nativeClearSection(false);
+        else if (type === 'native-describe-section') nativeDescribeSelected();
+        else if (type === 'native-list-sections') nativeSectionList();
+        else if (type === 'native-select-section') nativeSelectSection(payload || {});
+        else handleShellMessage({ type: String(type || ''), payload: payload || {} });
+      } catch (e) { /* ignore */ }
+    };
+  }
+
+  /* iPhone builder: text boxes. The app's quick edit does the typing; this places and redraws them. */
+  var nativeTboxStyle = null;
+  var nativeTboxTouch = null;
+
+  /** While Edit is on, empty boxes stay visible and tappable. */
+  function nativeTboxMode(on) {
+    if (!on) {
+      clearTboxSpots();
+      if (nativeTboxStyle && nativeTboxStyle.parentNode) nativeTboxStyle.parentNode.removeChild(nativeTboxStyle);
+      nativeTboxStyle = null;
+      return;
+    }
+    if (nativeTboxStyle) return;
+    nativeTboxStyle = document.createElement('style');
+    nativeTboxStyle.textContent =
+      '.bk-tbox,.bk-tbox *,.bk-tbox-spot{pointer-events:auto!important;}' +
+      '.bk-tbox{display:block!important;outline:1px dashed rgba(0,122,255,.55);outline-offset:4px;}' +
+      // WebKit can't put the cursor in an empty field that has generated text, so the hint goes while typing.
+      '.bk-tbox [data-edit-key]{display:block;min-height:1.7em;-webkit-user-select:text!important;user-select:text!important;}' +
+      '.bk-tbox [data-edit-key]:not([contenteditable="true"]):empty::before{content:"Tap to type";opacity:.45;}' +
+      '.bk-tbox-spot{grid-column:1/-1;flex:0 0 auto;width:100%;box-sizing:border-box;margin:6px 0;padding:12px;text-align:center;' +
+      'border:2px dashed #007aff;border-radius:8px;color:#007aff;background:rgba(0,122,255,.08);font:600 13px/1 system-ui,sans-serif;' +
+      'letter-spacing:0;text-transform:none;position:relative;z-index:30;}';
+    document.head.appendChild(nativeTboxStyle);
+  }
+
+  /** Shows the spots, or takes them away if they're already up. `moving` is the box being moved. */
+  function nativeTboxSpots(payload) {
+    var shown = !!document.querySelector('.bk-tbox-spot');
+    if (payload.off || (shown && !payload.moving)) { clearTboxSpots(); return; }
+    nativeTboxMode(true);
+    showTboxSpots(payload.moving || null);
+    // The top banner takes no text boxes: bring the first spot into view if none is on screen.
+    var spots = [].slice.call(document.querySelectorAll('.bk-tbox-spot'));
+    var onScreen = spots.some(function (n) {
+      var r = n.getBoundingClientRect();
+      // The app's tools cover the bottom of the preview, so a spot down there doesn't count as seen.
+      return r.bottom > 0 && r.top < window.innerHeight * 0.6;
+    });
+    if (spots.length && !onScreen) spots[0].scrollIntoView({ block: 'center' });
+  }
+
+  /** Redraws the boxes after the app saves a change, keeping words typed since the page loaded. */
+  function nativeTboxBlocks(payload) {
+    var tenant = window.__bkBlocksTenant;
+    if (!tenant || !window.__bkPreviewBlocks) return;
+    var copy = Object.assign({}, tenant.webCopyOverrides || {}, payload.webCopyOverrides || {});
+    [].forEach.call(document.querySelectorAll('[data-bk-tbox]'), function (box) {
+      var field = box.querySelector('[data-edit-key]');
+      if (field) copy[field.getAttribute('data-edit-key')] = String(field.innerText || '').replace(/\u200b/g, '').trim();
+    });
+    clearTboxSpots();
+    window.__bkPreviewBlocks({ webBlocks: payload.webBlocks || {}, webCopyOverrides: copy, page: 'home' });
+    // A box was just placed: put away the other "add" slots too, so the next tap on Add shows both again.
+    if (payload.focusId && document.querySelector('[data-bk-empty-slot]') && window.__bkQuickEditShowEmptyTextSlots) {
+      window.__bkQuickEditShowEmptyTextSlots();
+    }
+    var fresh = payload.focusId && document.querySelector('[data-bk-tbox="' + String(payload.focusId).replace(/"/g, '') + '"]');
+    if (fresh) fresh.scrollIntoView({ block: 'center' });
+  }
+
+  // On `window`, so a tap on a spot is handled before the app's own quick-edit handlers see it.
+  if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.bkPreviewEdit) {
+    var tboxSpotFor = function (ev) {
+      return ev.target && ev.target.closest ? ev.target.closest('.bk-tbox-spot') : null;
+    };
+    window.addEventListener('touchstart', function (ev) {
+      nativeTboxTouch = tboxSpotFor(ev) && ev.touches[0] ? { x: ev.touches[0].clientX, y: ev.touches[0].clientY } : null;
+      if (nativeTboxTouch) ev.stopImmediatePropagation();
+    }, { capture: true, passive: true });
+    window.addEventListener('touchend', function (ev) {
+      var spot = tboxSpotFor(ev);
+      var start = nativeTboxTouch;
+      nativeTboxTouch = null;
+      if (!spot || !start) return;
+      var t = ev.changedTouches && ev.changedTouches[0];
+      // A scroll that began on a spot isn't a tap.
+      if (!t || Math.abs(t.clientX - start.x) > 10 || Math.abs(t.clientY - start.y) > 10) return;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      placeTboxAt(spot);
+    }, { capture: true, passive: false });
+    // Section selection listens for pointer events; a tap on a spot isn't a tap on its section.
+    ['pointerdown', 'pointerup'].forEach(function (type) {
+      window.addEventListener(type, function (ev) { if (tboxSpotFor(ev)) ev.stopImmediatePropagation(); }, true);
+    });
+    window.addEventListener('click', function (ev) {
+      var spot = tboxSpotFor(ev);
+      if (!spot) return;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      placeTboxAt(spot);
+    }, true);
+  }
+
+  /*
+   * iPhone builder: while Edit is on, tapping a page section (not its text, photos or buttons, which the
+   * app's own quick edit handles) selects it and tells the app which section it is, with the same
+   * details the web editor's section panel gets. The app then shows that section's tools.
+   */
+  var nativeSectionsOn = false;
+  var nativeScrollBound = false;
+
+  function nativePost(message) {
+    try { window.webkit.messageHandlers.bkPreviewEdit.postMessage(message); } catch (e) { /* ignore */ }
+  }
+
+  function nativeSectionPayload(card) {
+    var info = describeCard(card);
+    // Only a page section's own card gets Move / Hide / Photo (a service card inside Services doesn't).
+    var id = info.section ? info.section.id : '';
+    var sec = id ? card.closest('[data-bk-section]') : null;
+    info.sectionId = id;
+    info.isBlock = /^blk-/.test(id);
+    info.blockType = sec ? (sec.getAttribute('data-bk-block-type') || '') : '';
+    return info;
+  }
+
+  function nativeSelect(card) {
+    clearSelection();
+    clearHoverTarget();
+    card.setAttribute('data-bk-design-selected', '1');
+    selectFrame = ensureFrame('bk-design-select-frame', true);
+    selectFrame.setAttribute('data-label', describeCard(card).label);
+    syncFrames();
+    nativePost({ action: 'sectionSelect', info: nativeSectionPayload(card) });
+  }
+
+  function nativeClearSection(notify) {
+    clearSelection();
+    if (selectFrame) selectFrame.style.display = 'none';
+    if (notify) nativePost({ action: 'sectionClear' });
+  }
+
+  /** The page's header and footer (they aren't movable sections, so they're found by what they are). */
+  function chromeElement(kind) {
+    if (kind === 'header') return document.querySelector('.tattoo-nav, nav[data-bk-color-surface], [data-bk-surface-key$=".nav"], nav');
+    if (kind === 'footer') return document.querySelector('footer, [data-bk-surface-key$=".footer"]');
+    return null;
+  }
+
+  /** Tells the app the page's sections in order (for the Sections list), plus whether it has a header and footer. */
+  function nativeSectionList() {
+    nativePost({
+      action: 'sectionList',
+      page: 'home',
+      hasHeader: !!chromeElement('header'),
+      hasFooter: !!chromeElement('footer'),
+      items: [].map.call(document.querySelectorAll('[data-bk-section]'), function (n) {
+        return {
+          id: n.getAttribute('data-bk-section'),
+          label: n.getAttribute('data-bk-section-label') || '',
+          hidden: n.hasAttribute('data-bk-section-hidden')
+        };
+      })
+    });
+  }
+
+  /** Opens a section (by id), or the header or footer (by kind), as if it had been tapped. */
+  function nativeSelectSection(payload) {
+    var id = String((payload && payload.id) || '').replace(/"/g, '');
+    var el = id ? document.querySelector('[data-bk-section="' + id + '"]') : chromeElement(payload && payload.kind);
+    if (!el) return;
+    if (el.scrollIntoView) el.scrollIntoView({ block: id ? 'center' : 'start' });
+    nativeSelect(el);
+  }
+
+  function nativeDescribeSelected() {
+    var card = document.querySelector('[data-bk-design-selected]');
+    if (card) nativePost({ action: 'sectionSelect', info: nativeSectionPayload(card) });
+  }
+
+  // iOS only sends click events to things that look clickable, and quick edit consumes touchend, so a
+  // tap is read from pointer events: a short press that didn't move. Text, photos and buttons are left
+  // to quick edit by onNativeSectionTap.
+  var nativePress = null;
+
+  function onNativePointerDown(ev) {
+    if (!nativeSectionsOn || ev.isPrimary === false) { nativePress = null; return; }
+    nativePress = { x: ev.clientX, y: ev.clientY, at: Date.now(), target: ev.target };
+  }
+
+  function onNativePointerUp(ev) {
+    var start = nativePress;
+    nativePress = null;
+    if (!nativeSectionsOn || !start) return;
+    if (Math.abs(ev.clientX - start.x) > 10 || Math.abs(ev.clientY - start.y) > 10 || Date.now() - start.at > 600) return;
+    onNativeSectionTap(start.target);
+  }
+
+  function onNativeSectionTap(t) {
+    while (t && t.nodeType !== 1) t = t.parentNode;
+    if (!t || !t.closest || isFrameNode(t)) return;
+    // A text box is for typing, not for selecting the section it sits in.
+    if (t.closest('.bk-tbox, .bk-tbox-spot')) return;
+    // Edit mode lays a see-through button over each color band (for Background paint); a tap there is
+    // still a tap on that section. Real buttons, links, text and photos stay with quick edit.
+    var bandHit = t.closest('.bk-color-band-hit');
+    if (!bandHit && t.closest('[data-edit-key], [data-cta-key], a[href], button, input, select, textarea, label, [contenteditable="true"]')) return;
+    var card = cardTargetFrom(t);
+    if (!card) {
+      if (document.querySelector('[data-bk-design-selected]')) nativeClearSection(true);
+      return;
+    }
+    nativeSelect(card);
+  }
+
+  function nativeSetSections(on) {
+    nativeSectionsOn = on;
+    document.removeEventListener('pointerdown', onNativePointerDown, true);
+    document.removeEventListener('pointerup', onNativePointerUp, true);
+    if (on) {
+      document.addEventListener('pointerdown', onNativePointerDown, true);
+      document.addEventListener('pointerup', onNativePointerUp, true);
+      if (!nativeScrollBound) {
+        nativeScrollBound = true;
+        // The selection frame is position:fixed; keep it on the section while the preview scrolls.
+        document.addEventListener('scroll', function () {
+          if (nativeSectionsOn && document.querySelector('[data-bk-design-selected]')) syncFrames();
+        }, true);
+        window.addEventListener('resize', function () { if (nativeSectionsOn) syncFrames(); });
+      }
+    } else {
+      nativeClearSection(false);
+    }
+  }
 
   var lastPointer = { x: 0, y: 0 };
   function trackPointer(ev) {

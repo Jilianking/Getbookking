@@ -320,7 +320,7 @@ function themeAssetsReady(t) {
   } else if (/charter/i.test(String(themeId || ''))) {
     css = loadThemeStylesheet('/css/charter-theme.css?v=20260825e', 'bk-theme-css-charter');
   } else {
-    css = loadThemeStylesheet('/css/classic-theme.css?v=20260812m', 'bk-theme-css-classic');
+    css = loadThemeStylesheet('/css/classic-theme.css?v=20261215a', 'bk-theme-css-classic');
   }
   return Promise.all([fonts, css]);
 }
@@ -818,6 +818,7 @@ function applyPreviewThemeOverride(tenant) {
         if (ov[k] !== undefined && ov[k] !== '') tenant[k] = ov[k];
       }
       if (ov.webSurfaceColors !== undefined) tenant.webSurfaceColors = ov.webSurfaceColors;
+      if (ov.webSurfaceGradients !== undefined) tenant.webSurfaceGradients = ov.webSurfaceGradients;
       if (ov.webButtonColors !== undefined) tenant.webButtonColors = ov.webButtonColors;
       if (ov.webTextColors !== undefined) tenant.webTextColors = ov.webTextColors;
       if (ov.webTextFontSizes !== undefined) tenant.webTextFontSizes = ov.webTextFontSizes;
@@ -889,21 +890,40 @@ function siteNameSpan(tenant, fallback, styleKey) {
 }
 
 /**
+ * The big homepage headline (Classic, Luxe, Blade, Stonecut). It has its own wording, saved in
+ * webCopyOverrides[key], so changing it doesn't rename the site. Until it's set it shows the website
+ * name and follows it (data-bk-follows-name). A size or color saved before the headline had its own
+ * wording (legacyStyleKey, e.g. displayName.classic.hero) still applies.
+ */
+function heroTitleSpan(tenant, key, fallback, legacyStyleKey) {
+  var own = webCopyHasExplicit(tenant, key) ? webCopyOverrideText(tenant, key, '') : '';
+  var text = own || tenantSiteDisplayName(tenant, fallback);
+  return '<span data-edit-key="' + esc(key) + '"' + (own ? '' : ' data-bk-follows-name="1"') +
+    (legacyStyleKey ? ' data-bk-style-fallback="' + esc(legacyStyleKey) + '"' : '') + '>' + esc(text) + '</span>';
+}
+
+/**
  * Header brand: the shop name, its logo, or both, as chosen in the web editor (webHeaderBrand).
  * Without a logo it's always the name.
  */
-/** Logo height chosen in the editor (24–96 px), or 0 for the default. */
+/** Logo height chosen in the editor (24–64 px; larger saved sizes show as 64), or 0 for the default. */
 function logoHeightPx(v) {
   var n = parseInt(v, 10);
-  return isNaN(n) ? 0 : Math.max(24, Math.min(n, 96));
+  return isNaN(n) ? 0 : Math.max(24, Math.min(n, 64));
+}
+
+/** CSS custom properties for the header Size slider: logo height, and how much the name scales (1 at 40). */
+function brandSizeVars(tenant) {
+  var h = logoHeightPx(tenant && tenant.webLogoHeight);
+  return h ? '--bk-logo-h:' + h + 'px;--bk-brand-scale:' + (Math.round(h / 40 * 100) / 100) : '';
 }
 
 function navBrandHtml(tenant, nameHtml) {
   var mode = tenant && (tenant.webHeaderBrand === 'logo' || tenant.webHeaderBrand === 'both') ? tenant.webHeaderBrand : 'name';
   var logo = tenant && tenant.logoUrl ? String(tenant.logoUrl) : '';
-  var h = logoHeightPx(tenant && tenant.webLogoHeight);
+  var vars = brandSizeVars(tenant);
   return '<span class="bk-nav-brand" data-bk-nav-brand data-mode="' + mode + '"' + (logo ? ' data-has-logo="1"' : '') +
-    (h ? ' style="--bk-logo-h:' + h + 'px"' : '') + '>' +
+    (vars ? ' style="' + vars + '"' : '') + '>' +
     (logo ? '<img class="bk-nav-logo" src="' + esc(logo) + '" alt="">' : '') +
     '<span class="bk-nav-name">' + nameHtml + '</span></span>';
 }
@@ -1384,6 +1404,7 @@ function resolvedWebThemeId(tenant) {
 
 function mapLoadedTenant(id, data, slug) {
       var row = { id: id, slug: data.slug || slug, displayName: data.displayName, businessName: data.businessName || '', logoUrl: data.logoUrl, tagline: data.tagline,
+        seoTitle: data.seoTitle || '', seoDescription: data.seoDescription || '',
         canonicalDomain: (data.canonicalDomain || '').toString().trim().toLowerCase(),
         smsEnabled: data.smsEnabled === true,
         smsStatus: (data.smsStatus || '').toString(),
@@ -1424,12 +1445,14 @@ function mapLoadedTenant(id, data, slug) {
         webTextColors: coerceStyleMap(data.webTextColors),
         webTextFontSizes: coerceStyleMap(data.webTextFontSizes),
         webSurfaceColors: coerceStyleMap(data.webSurfaceColors),
+        webSurfaceGradients: data.webSurfaceGradients && typeof data.webSurfaceGradients === 'object' ? data.webSurfaceGradients : {},
         webButtonColors: coerceStyleMap(data.webButtonColors),
         webButtonStyles: data.webButtonStyles && typeof data.webButtonStyles === 'object' ? data.webButtonStyles : {},
         webSectionLayouts: coerceStyleMap(data.webSectionLayouts),
         webPage: data.webPage && typeof data.webPage === 'object' ? data.webPage : {},
         webBlocks: data.webBlocks && typeof data.webBlocks === 'object' ? data.webBlocks : {},
         webHeaderBrand: (data.webHeaderBrand || '').toString(),
+        webHeaderCart: data.webHeaderCart !== false,
         webTabIcon: (data.webTabIcon || '').toString(),
         webLogoHeight: typeof data.webLogoHeight === 'number' ? data.webLogoHeight : 0,
         webSectionPhotos: data.webSectionPhotos && typeof data.webSectionPhotos === 'object' ? data.webSectionPhotos : {},
@@ -1829,9 +1852,9 @@ function init() {
         return;
       }
       if (isShop) {
-        if (!tenant.shopEnabled) {
-          var shopBase = tenantBaseUrl(tenant);
-          document.getElementById('root').innerHTML = '<div class="container"><div class="card"><p>Shop is not enabled.</p><p><a href="' + esc(shopBase + '/home') + '">Back to home</a></p></div></div>';
+        if (!tenantShowShopPage(tenant)) {
+          // Off, or on with nothing in it yet.
+          document.getElementById('root').innerHTML = publicSitePageUnavailableHtml(tenant);
           applyBranding(tenant);
           return;
         }
@@ -3013,6 +3036,62 @@ function tenantHasColorTokens(tenant) {
  * Per-band fills from tenant `webSurfaceColors` (`data-bk-surface-key`).
  * Unlisted bands keep the palette role (`data-bk-color-surface`).
  */
+/* Gradient and fade-out backgrounds (tenant.webSurfaceGradients): { surfaceKey: { from, to, dir } }.
+ * `to` is a #RRGGBB color or "transparent" (fade out into what's behind). Only these shapes are ever turned into CSS. */
+var SURFACE_GRADIENT_DIRS = {
+  down: 'to bottom', up: 'to top', right: 'to right', left: 'to left',
+  diagonal: '135deg', 'down-right': '135deg', 'down-left': '225deg', 'up-right': '45deg', 'up-left': '315deg',
+  radial: 'radial'
+};
+var SURFACE_GRADIENT_SKIP = { 'charter.hero': 1, 'luxe.hero': 1 };
+
+function surfaceGradientsFrom(raw) {
+  var out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  Object.keys(raw).forEach(function (key) {
+    var g = raw[key];
+    if (!g || typeof g !== 'object') return;
+    var from = String(g.from || '').trim();
+    var to = String(g.to || '').trim().toLowerCase() === 'transparent' ? 'transparent' : String(g.to || '').trim();
+    var dir = Object.prototype.hasOwnProperty.call(SURFACE_GRADIENT_DIRS, g.dir) ? g.dir : 'down';
+    if (!/^#[0-9a-fA-F]{6}$/.test(from)) return;
+    if (to !== 'transparent' && !/^#[0-9a-fA-F]{6}$/.test(to)) return;
+    out[key] = { from: from, to: to, dir: dir };
+  });
+  return out;
+}
+
+function surfaceGradientCss(g) {
+  if (g.dir === 'radial') return 'radial-gradient(circle at 50% 50%, ' + g.from + ', ' + g.to + ')';
+  return 'linear-gradient(' + SURFACE_GRADIENT_DIRS[g.dir] + ', ' + g.from + ', ' + g.to + ')';
+}
+
+/** Paints gradients over the plain colors set just before. Elements with no gradient are left alone. */
+function applyWebSurfaceGradients(tenant) {
+  var raw;
+  if (tenant && Object.prototype.hasOwnProperty.call(tenant, 'webSurfaceGradients')) raw = tenant.webSurfaceGradients;
+  else if (window.__bkNativeSurfaceGradients != null) raw = window.__bkNativeSurfaceGradients;
+  else raw = window.__bkCachedWebSurfaceGradients;
+  var grads = surfaceGradientsFrom(raw);
+  window.__bkCachedWebSurfaceGradients = grads;
+  [].forEach.call(document.querySelectorAll('[data-bk-surface-key]'), function (el) {
+    var key = (el.getAttribute('data-bk-surface-key') || '').trim();
+    var g = grads[key];
+    if (!g || SURFACE_GRADIENT_SKIP[key] || el.tagName === 'NAV' || /bookingPage$/.test(key)) {
+      el.removeAttribute('data-bk-gradient');
+      return;
+    }
+    el.style.setProperty('background', surfaceGradientCss(g), 'important');
+    el.setAttribute('data-bk-gradient', '1');
+  });
+}
+
+/** Web editor and iPhone preview: gradients from unsaved changes. */
+window.__bkPreviewSurfaceGradients = function (map) {
+  window.__bkCachedWebSurfaceGradients = map || {};
+  applyWebSurfaceColors({ webSurfaceColors: window.__bkCachedWebSurfaceColors || {}, webSurfaceGradients: map || {} });
+};
+
 function applyWebSurfaceColors(tenant) {
   if (!tenant) return;
   var colors;
@@ -3121,6 +3200,7 @@ function applyWebSurfaceColors(tenant) {
       }
     }
   });
+  applyWebSurfaceGradients(tenant);
 }
 
 var BUTTON_LOOKS = { solid: 1, outline: 1, pill: 1, link: 1 };
@@ -3328,6 +3408,8 @@ function applySectionLayouts(tenant) {
       else document.documentElement.removeAttribute(attr);
     });
   });
+  // A layout or alignment change can move the text a box sits by.
+  if (typeof alignTextBoxes === 'function') requestAnimationFrame(alignTextBoxes);
 }
 
 function coerceStyleMap(raw) {
@@ -3345,6 +3427,7 @@ function coerceStyleMap(raw) {
 /** Restores per-blue-box color / size from tenant `webTextColors` + `webTextFontSizes`.
  * Palette-only patches omit those maps — use native session overrides when set (including `{}`). */
 function applyWebTextStyles(tenant) {
+  scheduleFitHeadlines();
   var tenantObj = tenant || {};
   var hasColorMap = Object.prototype.hasOwnProperty.call(tenantObj, 'webTextColors');
   var hasSizeMap = Object.prototype.hasOwnProperty.call(tenantObj, 'webTextFontSizes');
@@ -3388,22 +3471,164 @@ function applyWebTextStyles(tenant) {
     if (isSheetOnlyEditKey(k)) return;
     // Each place the shop name shows (header, hero, footer) has its own size and color.
     // Older sites saved one style under "displayName"; it still applies until that spot is changed.
-    var legacyName = k === 'displayName.classic.nav' || k === 'displayName.classic.hero' ||
-      k === 'displayName.classic.footer' || k === 'displayName.footer';
-    var col = colors[k] || (legacyName ? colors.displayName : '');
+    // Homepage headlines got their own wording later; a style saved under the old spot still applies.
+    var fb = el.getAttribute('data-bk-style-fallback') || '';
+    var spot = fb || k;
+    var legacyName = spot === 'displayName.classic.nav' || spot === 'displayName.classic.hero' ||
+      spot === 'displayName.classic.footer' || spot === 'displayName.footer';
+    var col = colors[k] || (fb ? colors[fb] : '') || (legacyName ? colors.displayName : '');
     if (col && col.charAt(0) === '#') {
       try { el.style.setProperty('color', col, 'important'); }
       catch (e) { el.style.color = col; }
     } else if (hasColorMap) {
       el.style.removeProperty('color');
     }
-    var sz = parseInt(sizes[k] != null ? sizes[k] : (legacyName ? sizes.displayName : ''), 10);
+    var sz = parseInt(sizes[k] != null ? sizes[k] : (fb && sizes[fb] != null ? sizes[fb] : (legacyName ? sizes.displayName : '')), 10);
     if (sz >= 10 && sz <= 96) {
       try { el.style.setProperty('font-size', sz + 'px', 'important'); }
       catch (e2) { el.style.fontSize = sz + 'px'; }
     } else if (hasSizeMap) {
       el.style.removeProperty('font-size');
     }
+  });
+}
+
+/* ── Big headlines fit their space ──
+ * A headline keeps its size (the template's, or the one chosen in the editor) unless it doesn't fit,
+ * which happens with long words on phones. Then the headline and everything in it shrink together,
+ * to no smaller than the target's minimum; if a word is still too wide at that size, it breaks onto the next
+ * line (a header name shows "…" instead). */
+// [what to fit, smallest size in px]. Header names (Classic, Blade) can go smaller than headlines before they get "…".
+// Header names are fitted separately (fitClassicHeaderName): the size chosen in the editor is kept up to what the bar holds.
+var FIT_TARGETS = [
+  ['.classic-hero-name, .luxe-hero-text h1, .blade-hero-title, .stonecut-title', 18],
+  // Stonecut's phone header is its big name lockup, so the name shrinks to fit the width like a headline.
+  ['.stonecut-nav .stonecut-logo-stack .bk-nav-name', 18]
+];
+var fitQueued = false;
+var fitBound = false;
+var fitWatcher = null;
+
+function scheduleFitHeadlines() {
+  if (!fitBound) {
+    fitBound = true;
+    var resizeTimer = 0;
+    window.addEventListener('resize', function() {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(scheduleFitHeadlines, 120);
+    });
+    // Web fonts change the width of every word once they load. A font can start loading after the first
+    // fit (document.fonts.ready has already resolved by then), so also listen for each later one, and for
+    // the page's stylesheets and images finishing.
+    if (document.fonts) {
+      if (document.fonts.ready) document.fonts.ready.then(scheduleFitHeadlines);
+      if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', scheduleFitHeadlines);
+    }
+    window.addEventListener('load', scheduleFitHeadlines);
+    // Template stylesheets are added by script and can arrive after that. ("load" doesn't bubble, hence capture.)
+    document.addEventListener('load', function(e) {
+      if (e.target && e.target.tagName === 'LINK') scheduleFitHeadlines();
+    }, true);
+    // Anything else that changes a headline's box (a late template stylesheet, a size set by the app's editor).
+    if (window.ResizeObserver) fitWatcher = new ResizeObserver(function() { scheduleFitHeadlines(); });
+  }
+  if (fitQueued) return;
+  fitQueued = true;
+  requestAnimationFrame(function() {
+    fitQueued = false;
+    fitHeadlines();
+    if (typeof alignTextBoxes === 'function') alignTextBoxes();
+  });
+}
+
+/** Fits when nothing spills out of the headline and it ends inside the screen (same margin as its left side). */
+function fitsWidth(el) {
+  if (el.scrollWidth > el.clientWidth + 1) return false;
+  var box = el.getBoundingClientRect();
+  var screen = document.documentElement.clientWidth || window.innerWidth;
+  return box.right <= screen - Math.max(0, Math.min(box.left, 24)) + 1;
+}
+
+function fitHeadlines() {
+  FIT_TARGETS.forEach(function(t) { fitTarget(t[0], t[1]); });
+  fitClassicHeaderName();
+}
+
+/**
+ * Header names and logos stay inside the bar's own height, whatever size is chosen. Each template's CSS says how
+ * much room the brand has (--bk-brand-max, in px); the name is capped at 26px on phones (36px beyond) and shrinks
+ * until it fits, down to 12px. The Size slider and the Text size stepper can ask for more; the header stops at what fits.
+ */
+function fitClassicHeaderName() {
+  var phone = !!(window.matchMedia && window.matchMedia('(max-width: 768px)').matches);
+  [].forEach.call(document.querySelectorAll('[data-bk-nav-brand] .bk-nav-name'), function(box) {
+    if (fitWatcher && !box.bkFitWatched) {
+      box.bkFitWatched = true;
+      fitWatcher.observe(box);
+    }
+    box.style.zoom = '';
+    var maxH = parseFloat(getComputedStyle(box).getPropertyValue('--bk-brand-max'));
+    var brand = box.closest('.bk-nav-brand');
+    var inner = box.querySelector('[data-edit-key]') || box;
+    var size = parseFloat(getComputedStyle(inner).fontSize) || 0;
+    if (!maxH || !size || (brand && brand.getAttribute('data-mode') === 'logo') || !box.getClientRects().length) return;
+    box.classList.add('bk-measure');
+    var cap = phone ? 26 : 36;
+    var floor = Math.min(1, 12 / size);
+    var z = Math.max(Math.min(1, cap / size), floor);
+    box.style.zoom = String(z);
+    while (box.getBoundingClientRect().height > maxH + 0.5 && z > floor + 0.001) {
+      z = Math.max(z - 0.04, floor);
+      box.style.zoom = String(z);
+    }
+    box.classList.remove('bk-measure');
+    // Check it again as drawn (clamping can differ from the measuring pass) and keep shrinking if it still doesn't fit.
+    box.style.zoom = String(z);
+    while (box.getBoundingClientRect().height > maxH + 0.5 && z > floor + 0.001) {
+      z = Math.max(z - 0.04, floor);
+      box.style.zoom = String(z);
+    }
+    box.style.zoom = z < 1 ? String(z) : '';
+  });
+}
+
+function fitTarget(selector, minPx) {
+  [].forEach.call(document.querySelectorAll(selector), function(h) {
+    if (fitWatcher && !h.bkFitWatched) {
+      h.bkFitWatched = true;
+      fitWatcher.observe(h);
+    }
+    var nodes = [h].concat([].slice.call(h.querySelectorAll('*')));
+    // Undo an earlier fit first, so a wider screen gets the full size back.
+    nodes.forEach(function(n) {
+      if (!n.hasAttribute('data-bk-fit-orig')) return;
+      var orig = n.getAttribute('data-bk-fit-orig').split('|');
+      if (orig[0]) n.style.setProperty('font-size', orig[0], orig[1] || '');
+      else n.style.removeProperty('font-size');
+      n.removeAttribute('data-bk-fit-orig');
+    });
+    h.classList.remove('bk-fit-break');
+    if (!h.clientWidth || fitsWidth(h)) return;
+    var sizes = nodes.map(function(n) { return parseFloat(getComputedStyle(n).fontSize) || 0; });
+    // The smallest size is for the headline's own words.
+    var main = h.querySelector('[data-edit-key$="heroTitle"]') || h.querySelector('[data-edit-key]') || h;
+    var mainSize = parseFloat(getComputedStyle(main).fontSize) || 0;
+    if (!mainSize || mainSize <= minPx) {
+      h.classList.add('bk-fit-break');
+      return;
+    }
+    nodes.forEach(function(n) {
+      n.setAttribute('data-bk-fit-orig', n.style.getPropertyValue('font-size') + '|' + n.style.getPropertyPriority('font-size'));
+    });
+    var floor = minPx / mainSize;
+    var scale = 1;
+    while (!fitsWidth(h) && scale > floor + 0.001) {
+      scale = Math.max(scale - 0.05, floor);
+      nodes.forEach(function(n, i) {
+        if (sizes[i]) n.style.setProperty('font-size', (sizes[i] * scale).toFixed(1) + 'px', 'important');
+      });
+    }
+    if (!fitsWidth(h)) h.classList.add('bk-fit-break');
   });
 }
 
@@ -3508,9 +3733,19 @@ function sectionPhotoAllowed(id) {
 function sectionPhotoFor(tenant, id) {
   var all = tenant && tenant.webSectionPhotos;
   var p = all && typeof all === 'object' ? all[id] : null;
+  // Photo left / right picked but no photo yet: the editor preview shows an empty "Add photo" box. Never on the live site.
+  if (p && p.placeholder === true && !p.url && sectionPhotoAllowed(id) && isWebDesignPreview()) {
+    return { url: '', side: p.side === 'right' ? 'right' : 'left', placeholder: true, id: id };
+  }
   if (!p || !p.url || !sectionPhotoAllowed(id)) return null;
   if (!/^https:\/\//.test(String(p.url))) return null;
-  return { url: String(p.url), side: p.side === 'right' ? 'right' : 'left' };
+  var ratio = Number(p.ratio);
+  return {
+    url: String(p.url),
+    side: p.side === 'right' ? 'right' : 'left',
+    // The crop frame picked in the editor (1 = square, 0.8 = portrait, 1.778 = wide). Older photos have none: portrait.
+    ratio: ratio > 0.4 && ratio < 3.5 ? ratio : 0.8
+  };
 }
 
 /** A section's built-in photo ([data-bk-own-media]): 'right' or 'none' when changed in the editor, else ''. */
@@ -3521,9 +3756,20 @@ function ownPhotoSideFor(tenant, id) {
   return p.side === 'right' || p.side === 'none' ? p.side : '';
 }
 
-function sectionPhotoHtml(photo) {
-  return '<div class="bk-sec-photo"><img src="' + esc(photo.url) + '" alt="" loading="lazy"></div>';
+/** Wide frames (Wide, Cinema) sit full width above or below the words; the others sit beside them. */
+function photoShape(photo) {
+  return photo && photo.ratio >= 1.5 ? 'wide' : 'beside';
 }
+
+function sectionPhotoHtml(photo) {
+  if (photo.placeholder) {
+    return '<div class="bk-sec-photo bk-sec-photo--empty" data-edit-key="sectionPhoto:' + esc(photo.id) + '" role="button" aria-label="Add photo"><span>Add photo</span></div>';
+  }
+  return '<div class="bk-sec-photo" style="--bk-photo-ratio:' + (Number(photo.ratio) || 0.8) + '"><img src="' + esc(photo.url) + '" alt="" loading="lazy"></div>';
+}
+
+/* About layouts that already have a picture of their own; their Layout choices place it, so no second one is added. */
+var OWN_ABOUT_MEDIA = /classic-about-media|stonecut-about-media/;
 
 /** Puts the section's own content in a column beside the photo, inside the section's root element. */
 function wrapSectionWithPhoto(html, photo) {
@@ -3531,7 +3777,7 @@ function wrapSectionWithPhoto(html, photo) {
   var close = html.lastIndexOf('</');
   if (open === -1 || close <= open) return html;
   return html.slice(0, open + 1) +
-    '<div class="bk-sec-photo-grid" data-photo-side="' + photo.side + '">' + sectionPhotoHtml(photo) +
+    '<div class="bk-sec-photo-grid" data-photo-side="' + photo.side + '" data-photo-shape="' + photoShape(photo) + '">' + sectionPhotoHtml(photo) +
     '<div class="bk-sec-photo-body">' + html.slice(open + 1, close) + '</div></div>' +
     html.slice(close);
 }
@@ -3559,9 +3805,16 @@ function applySectionPhotoToElement(el, photo) {
     grid.appendChild(bodyEl);
     el.appendChild(grid);
   } else {
-    grid.querySelector('.bk-sec-photo img').src = photo.url;
+    // Swap the box for the new one (an empty "Add photo" box becomes the photo, and back).
+    var holder = document.createElement('div');
+    holder.innerHTML = sectionPhotoHtml(photo);
+    var fresh = holder.firstChild;
+    var old = grid.querySelector('.bk-sec-photo');
+    if (old) grid.replaceChild(fresh, old);
+    else grid.insertBefore(fresh, grid.firstChild);
   }
   grid.setAttribute('data-photo-side', photo.side);
+  grid.setAttribute('data-photo-shape', photoShape(photo));
 }
 
 /** Editor preview: section photos from unsaved changes. */
@@ -3569,10 +3822,13 @@ function previewSectionPhotos(map) {
   var tenant = { webSectionPhotos: map || {} };
   [].forEach.call(document.querySelectorAll('[data-bk-section]'), function (el) {
     var id = el.getAttribute('data-bk-section');
-    applySectionPhotoToElement(el, sectionPhotoFor(tenant, id));
+    var hasOwn = !!el.querySelector('.classic-about-media,.stonecut-about-media');
+    applySectionPhotoToElement(el, hasOwn ? null : sectionPhotoFor(tenant, id));
     var own = ownPhotoSideFor(tenant, id);
     if (own) el.setAttribute('data-own-photo-side', own);
     else el.removeAttribute('data-own-photo-side');
+    // The photo column may have appeared or gone, so boxes go back to their places.
+    if (window.__bkBlocksTenant) placeTextBoxesIn(el, window.__bkBlocksTenant, id);
   });
 }
 
@@ -3596,14 +3852,18 @@ function renderPageSections(tenant, pageId, list) {
   window.__bkBlocksTenant = tenant;
   window.__bkPreviewBlocks = previewPageBlocks;
   window.__bkPreviewSectionPhotos = previewSectionPhotos;
+  window.__bkTbox = textBoxTools;
   list = list.concat(pageBlockSections(tenant, pageId));
+  window.__bkSectionIds = list.filter(function (s) { return s.html; }).map(function (s) { return s.id; });
   return orderPageSections(list, settings.order).map(function (section) {
     if (!section.html) return '';
     var saved = settings.sections[section.id];
     var hidden = !!(saved && saved.hidden === true);
     if (hidden && !editing) return '';
     var photo = sectionPhotoFor(tenant, section.id);
-    return stampPageSection(photo ? wrapSectionWithPhoto(section.html, photo) : section.html, section, hidden, ownPhotoSideFor(tenant, section.id));
+    if (photo && OWN_ABOUT_MEDIA.test(section.html)) photo = null;
+    var body = photo ? wrapSectionWithPhoto(section.html, photo) : section.html;
+    return stampPageSection(htmlWithTextBoxes(body, tenant, section.id), section, hidden, ownPhotoSideFor(tenant, section.id));
   }).join('');
 }
 
@@ -3615,6 +3875,7 @@ function renderPageSections(tenant, pageId, list) {
 
 var BLOCK_TYPES = {
   text: { label: 'Text box' },
+  custom: { label: 'Custom section' },
   faq: { label: 'FAQ' },
   policies: { label: 'Policies' },
   hours: { label: 'Hours and map' }
@@ -3635,6 +3896,7 @@ var BLOCK_DEFAULT_ITEMS = {
 
 var BLOCK_DEFAULT_TITLES = {
   text: 'A few words',
+  custom: 'A few words',
   faq: 'Questions',
   policies: 'Policies',
   hours: 'Hours and location'
@@ -3656,11 +3918,108 @@ function blockTitleHtml(tenant, id, type) {
   return '<h2 class="bk-block-title">' + wcSpan(tenant, blockKey(id, 'title'), BLOCK_DEFAULT_TITLES[type] || '') + '</h2>';
 }
 
-function textBlockHtml(tenant, id) {
-  return blockTitleHtml(tenant, id, 'text') +
+/* Small built-in icons for a text section (set by the AI assistant): outline shapes in the section's accent color. */
+var BLOCK_ICONS = {
+  tree: '<path d="M12 3l5 6h-3l4 5h-4l3 4H7l3-4H6l4-5H7z"/><path d="M12 18v3"/>',
+  snowflake: '<path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9"/><path d="M9.5 4.5L12 6.5l2.5-2M9.5 19.5L12 17.5l2.5 2"/>',
+  gift: '<rect x="4" y="9" width="16" height="11" rx="1.5"/><path d="M12 9v11M3 9h18M12 9c-2-4-6-4-5-1.2.6 1.2 3 1.2 5 1.2zM12 9c2-4 6-4 5-1.2-.6 1.2-3 1.2-5 1.2z"/>',
+  star: '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 17l-5.2 2.7 1-5.9-4.3-4.1 5.9-.8z"/>',
+  heart: '<path d="M12 20s-7-4.4-8.5-9A4.7 4.7 0 0112 6.6 4.7 4.7 0 0120.5 11C19 15.6 12 20 12 20z"/>',
+  scissors: '<circle cx="6.5" cy="6.5" r="2.5"/><circle cx="6.5" cy="17.5" r="2.5"/><path d="M8.5 8l11 9M8.5 16l11-9"/>',
+  calendar: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  check: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.7 2.7L16 9.5"/>',
+  sparkle: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M18.5 16.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/>',
+  phone: '<rect x="7" y="3" width="10" height="18" rx="2.2"/><path d="M11 18h2"/>',
+  pin: '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0113 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>',
+  card: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10.5h18M7 15h3"/>',
+  chat: '<path d="M5 5h14a1.5 1.5 0 011.5 1.5v8A1.5 1.5 0 0119 16h-7l-4.5 3.5V16H5a1.5 1.5 0 01-1.5-1.5v-8A1.5 1.5 0 015 5z"/>',
+  camera: '<path d="M4 8h3l1.5-2.5h7L17 8h3a1 1 0 011 1v9a1 1 0 01-1 1H4a1 1 0 01-1-1V9a1 1 0 011-1z"/><circle cx="12" cy="13.5" r="3.5"/>'
+};
+
+/** Where a section button goes: one of the site's own pages, or an owner-entered web, email, or phone link. '' when unusable. */
+function blockLinkHref(tenant, link) {
+  var value = String(link || '').trim().toLowerCase();
+  var pages = { home: '/home', book: '/book', shop: '/shop', gallery: '/gallery', about: '/about', team: '/team' };
+  if (pages[value]) return tenantBaseUrl(tenant) + pages[value];
+  return footerExternalUrl(link);
+}
+
+function blockIconHtml(block, iconName, size) {
+  var paths = BLOCK_ICONS[iconName !== undefined ? iconName : (block && block.icon)];
+  if (!paths) return '';
+  var color = /^#[0-9a-fA-F]{6}$/.test(String(block && block.accent || '')) ? ' style="color:' + block.accent + '"' : '';
+  var px = size || 44;
+  return '<div class="bk-block-icon" aria-hidden="true"' + color + '><svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" ' +
+    'stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">' + paths + '</svg></div>';
+}
+
+function textBlockHtml(tenant, id, block) {
+  var kicker = webCopyOverrideText(tenant, blockKey(id, 'kicker'), '');
+  var ctaLabel = webCopyOverrideText(tenant, blockKey(id, 'cta'), '');
+  var href = ctaLabel ? blockLinkHref(tenant, block && block.link) : '';
+  return blockIconHtml(block) +
+    (kicker ? '<p class="bk-block-kicker">' + wcSpan(tenant, blockKey(id, 'kicker'), '') + '</p>' : '') +
+    blockTitleHtml(tenant, id, 'text') +
     '<p class="bk-block-body">' +
     wcSpanMultiline(tenant, blockKey(id, 'body'), 'Tell visitors what makes you different, share news, or add anything else you’d like them to know.') +
-    '</p>';
+    '</p>' +
+    (href ? '<p class="bk-block-cta-wrap"><a class="bk-block-cta" data-cta-key="' + esc(blockKey(id, 'cta')) + '" href="' + esc(href) + '"' +
+      (/^https?:/i.test(href) && href.indexOf(tenantBaseUrl(tenant)) !== 0 ? ' target="_blank" rel="noopener noreferrer"' : '') + '>' +
+      wcSpan(tenant, blockKey(id, 'cta'), '') + '</a></p>' : '');
+}
+
+/* Custom sections (built by the AI assistant or in the editor): a heading, words, a button, and optional
+   pieces (cards or numbered steps). Layouts: column, banner, cards, steps. A photo (webSectionPhotos) makes any
+   of them a split. Words: wc.block.{id}.kicker|title|body|cta and, per piece, t{n} (title) and b{n} (text). */
+var CUSTOM_LAYOUTS = { column: 1, banner: 1, cards: 1, steps: 1 };
+
+function customLayout(block) {
+  return CUSTOM_LAYOUTS[block && block.layout] ? block.layout : 'column';
+}
+
+function customColumns(block) {
+  var n = parseInt(block && block.cols, 10);
+  return isNaN(n) ? 3 : Math.max(2, Math.min(n, 4));
+}
+
+/** The pieces of a cards or steps section. Pieces left empty in the editor are left off the live site. */
+function customPiecesHtml(tenant, id, block, layout) {
+  var editing = isWebDesignPreview();
+  var icons = Array.isArray(block.itemIcons) ? block.itemIcons : [];
+  var out = '';
+  var shown = 0;
+  for (var i = 1; i <= blockItemCount(block); i++) {
+    var tKey = blockKey(id, 't' + i);
+    var bKey = blockKey(id, 'b' + i);
+    var t = webCopyOverrideText(tenant, tKey, layout === 'steps' ? 'Step ' + i : 'Title');
+    var b = webCopyOverrideText(tenant, bKey, 'Describe it here.');
+    if (!editing && !t && !b) continue;
+    shown++;
+    var lead = layout === 'steps'
+      ? '<span class="bk-block-step-num" aria-hidden="true">' + shown + '</span>'
+      : blockIconHtml(block, icons[i - 1] || '', 34);
+    out += '<div class="bk-block-piece">' + lead +
+      '<h3 class="bk-block-piece-title">' + wcSpan(tenant, tKey, layout === 'steps' ? 'Step ' + i : 'Title') + '</h3>' +
+      '<p class="bk-block-piece-text">' + wcSpanMultiline(tenant, bKey, 'Describe it here.') + '</p></div>';
+  }
+  if (!out) return '';
+  return '<div class="bk-block-pieces bk-block-pieces--' + layout + '" style="--bk-cols:' + customColumns(block) + '">' + out + '</div>';
+}
+
+function customBlockHtml(tenant, id, block) {
+  var layout = customLayout(block);
+  var head = textBlockHtml(tenant, id, block);
+  // Words left empty never show the "Tell visitors…" sample on the live site.
+  if (!isWebDesignPreview() && !webCopyOverrideText(tenant, blockKey(id, 'body'), '')) {
+    head = head.replace(/<p class="bk-block-body">[\s\S]*?<\/p>/, '');
+  }
+  // The button goes after the pieces, not between the words and the pieces.
+  var ctaAt = head.indexOf('<p class="bk-block-cta-wrap">');
+  var cta = ctaAt === -1 ? '' : head.slice(ctaAt);
+  if (ctaAt !== -1) head = head.slice(0, ctaAt);
+  var pieces = layout === 'cards' || layout === 'steps' ? customPiecesHtml(tenant, id, block, layout) : '';
+  return head + pieces + cta;
 }
 
 /** FAQ and policies: a heading plus question/answer pairs. Pairs cleared in the editor are left off the site. */
@@ -3716,7 +4075,8 @@ function hoursBlockHtml(tenant, id) {
 }
 
 function blockInnerHtml(tenant, id, block) {
-  if (block.type === 'text') return textBlockHtml(tenant, id);
+  if (block.type === 'text') return textBlockHtml(tenant, id, block);
+  if (block.type === 'custom') return customBlockHtml(tenant, id, block);
   if (block.type === 'faq' || block.type === 'policies') return listBlockHtml(tenant, id, block, block.type);
   if (block.type === 'hours') return hoursBlockHtml(tenant, id);
   return '';
@@ -3727,6 +4087,7 @@ var BLOCK_LEFT_THEMES = { 'blade-v1': 1, 'studio-12-v1': 1, 'stonecut-v1': 1 };
 
 function blockAlign(tenant, block) {
   if (block.align === 'left' || block.align === 'center') return block.align;
+  if (block.type === 'custom' && customLayout(block) === 'banner') return 'center';
   var theme = (tenant && (tenant.resolvedWebThemeId || resolvedWebThemeId(tenant))) || '';
   return BLOCK_LEFT_THEMES[theme] ? 'left' : 'center';
 }
@@ -3742,8 +4103,16 @@ function blockLabel(tenant, id, block) {
 function blockSectionHtml(tenant, id, block) {
   var inner = blockInnerHtml(tenant, id, block);
   if (!inner) return '';
-  var align = blockAlign(tenant, block) === 'center' ? ' bk-block--center' : '';
-  return '<section class="bk-block bk-block--' + esc(block.type) + align + '" data-bk-block="' + esc(id) +
+  var cls = 'bk-block bk-block--' + esc(block.type) + (blockAlign(tenant, block) === 'center' ? ' bk-block--center' : '');
+  var extra = '';
+  if (block.type === 'custom') {
+    var radius = { square: 1, soft: 1, round: 1 }[block.radius] ? block.radius : 'soft';
+    var space = { tight: 1, normal: 1, roomy: 1 }[block.space] ? block.space : 'normal';
+    var accent = /^#[0-9a-fA-F]{6}$/.test(String(block.accent || '')) ? block.accent : '';
+    cls += ' bk-layout-' + customLayout(block);
+    extra = ' data-bk-radius="' + radius + '" data-bk-space="' + space + '"' + (accent ? ' style="--bk-block-accent:' + accent + '"' : '');
+  }
+  return '<section class="' + cls + '"' + extra + ' data-bk-block="' + esc(id) +
     '" data-bk-surface-key="block.' + esc(id) +
     '" data-bk-block-type="' + esc(block.type) + '"><div class="bk-block-inner">' + inner + '</div></section>';
 }
@@ -3802,8 +4171,187 @@ function previewPageBlocks(payload) {
       last = fresh;
     }
   });
+  [].forEach.call(document.querySelectorAll('[data-bk-section]'), function (el) {
+    placeTextBoxesIn(el, tenant, el.getAttribute('data-bk-section'));
+  });
+  alignTextBoxes();
   return true;
 }
+
+/* Text boxes placed anywhere inside a section: tenant.webBlocks entries
+   { type: 'inline', page, section, index, align }. `index` counts the section's own items (0 = first).
+   Their words are webCopyOverrides wc.block.{id}.body; an empty box never shows on the live site. */
+function textBoxesFor(tenant, sectionId) {
+  var all = tenant && tenant.webBlocks;
+  if (!all || typeof all !== 'object') return [];
+  return Object.keys(all).filter(function (id) {
+    var b = all[id];
+    return /^blk-[a-z0-9]{1,24}$/.test(id) && b && b.type === 'inline' && textBoxHome(b.section) === sectionId;
+  }).map(function (id) {
+    // A box moved here from another template's section goes at the end; its saved spot is untouched.
+    var moved = all[id].section !== sectionId;
+    return {
+      id: id, index: moved ? 999 : (parseInt(all[id].index, 10) || 0), align: all[id].textAlign,
+      anchor: moved ? '' : String(all[id].anchor || ''), pos: all[id].pos === 'before' ? 'before' : 'after'
+    };
+  }).sort(function (a, b) { return a.index - b.index || (a.id < b.id ? -1 : 1); });
+}
+
+/** Closest matching section, in order, for templates that don't have the one a box was saved in. */
+var TEXT_BOX_NEAREST = {
+  promo: ['book', 'info', 'about', 'location'], book: ['info', 'promo', 'location'],
+  info: ['location', 'book', 'promo'], location: ['info', 'book', 'promo'],
+  about: ['philosophy', 'promo'], philosophy: ['about', 'promo'],
+  featured: ['gallery', 'services', 'about'], gallery: ['featured', 'about'],
+  services: ['featured', 'about'], process: ['services', 'about'], shop: ['featured', 'gallery', 'services'],
+  reviews: ['about']
+};
+
+/** Which section on the page shows a box saved in `id`. Deleted added sections are not replaced. */
+function textBoxHome(id) {
+  var present = window.__bkSectionIds;
+  if (!present || present.indexOf(id) !== -1 || /^blk-/.test(id)) return id;
+  var near = (TEXT_BOX_NEAREST[id] || []).filter(function (n) { return present.indexOf(n) !== -1; })[0];
+  return near || present[0];
+}
+
+/* Side-by-side layouts: boxes go inside a text column, never between the columns or inside a picture. */
+var TEXT_BOX_COLUMNS = '.blade-info-half,.stonecut-info-card,.stonecut-about-copy,.classic-about-copy,.s12-phil-copy,.s12-info-half:not(.s12-info-map)';
+var TEXT_BOX_MEDIA = '.stonecut-about-media,.classic-about-media,.s12-phil-media,.s12-info-map';
+
+/** The element whose children are the section's items: single wrappers are stepped through. */
+function textBoxContainer(section) {
+  return textBoxStepIn(section.querySelector('.bk-sec-photo-body') || section);
+}
+
+function textBoxStepIn(el) {
+  for (;;) {
+    var kids = textBoxItems(el);
+    if (kids.length !== 1 || !kids[0].children.length || !/^(DIV|SECTION)$/.test(kids[0].tagName) ||
+        kids[0].hasAttribute('data-edit-key') || kids[0].classList.contains('bk-tbox-stack')) return el;
+    el = kids[0];
+  }
+}
+
+function textBoxItems(container) {
+  return [].filter.call(container.children, function (k) {
+    return !k.hasAttribute('data-bk-tbox') && !k.classList.contains('bk-tbox-spot') && !k.classList.contains('bk-color-band-hit');
+  });
+}
+
+/** Every place-able item in the section, looking inside text columns. */
+function textBoxAllItems(section) {
+  var all = [];
+  textBoxItems(textBoxContainer(section)).forEach(function (item) {
+    if (item.matches(TEXT_BOX_MEDIA)) return;
+    if (!item.matches(TEXT_BOX_COLUMNS)) { all.push(item); return; }
+    all = all.concat(textBoxItems(textBoxStepIn(item)));
+  });
+  return all;
+}
+
+function textBoxIsButton(el) {
+  return el.classList.contains('bk-tbox-stack') || el.hasAttribute('data-cta-key') || el.tagName === 'A' || el.tagName === 'BUTTON';
+}
+
+/** What a box remembers it sits under or above: the item's button or text key. */
+function textBoxItemKey(el) {
+  var own = el.getAttribute('data-cta-key') || el.getAttribute('data-edit-key');
+  if (own) return own;
+  var inside = [].filter.call(el.querySelectorAll('[data-cta-key],[data-edit-key]'), function (n) {
+    return !n.closest('[data-bk-tbox]');
+  })[0];
+  if (inside) return inside.getAttribute('data-cta-key') || inside.getAttribute('data-edit-key');
+  // Grids and the like carry no key of their own; name them so boxes can still hold on to them.
+  if (el.classList.contains('bk-home-shop')) return 'shopGrid';
+  return el.classList.length ? 'el:' + el.classList[0] : '';
+}
+
+/** A button and the boxes around it travel together, so layouts that move the button move them too. */
+function textBoxStack(item) {
+  if (item.classList.contains('bk-tbox-stack')) return item;
+  var stack = document.createElement('div');
+  stack.className = 'bk-tbox-stack';
+  item.parentNode.insertBefore(stack, item);
+  stack.appendChild(item);
+  return stack;
+}
+
+/** Undoes `textBoxStack` for stacks that no longer hold a box or a spot. */
+function textBoxUnstack(section) {
+  [].forEach.call(section.querySelectorAll('.bk-tbox-stack'), function (stack) {
+    if (stack.querySelector('[data-bk-tbox], .bk-tbox-spot')) return;
+    while (stack.firstChild) stack.parentNode.insertBefore(stack.firstChild, stack);
+    stack.parentNode.removeChild(stack);
+  });
+}
+
+/** Puts one box where it belongs: `anchor` is an item's key, 'photo' (under it) or 'end' (full width). */
+function textBoxInsert(section, node, where) {
+  if (where.anchor === 'end') { section.appendChild(node); return; }
+  if (where.anchor === 'photo') { (section.querySelector('.bk-sec-photo') || section).appendChild(node); return; }
+  var items = textBoxAllItems(section);
+  var at = -1;
+  for (var i = 0; where.anchor && i < items.length; i++) {
+    if (textBoxItemKey(items[i]) === where.anchor) { at = i; break; }
+  }
+  if (at === -1) {
+    // The item isn't on this template or layout any more: fall back to its place in the order.
+    var near = items[where.index];
+    if (near) near.parentNode.insertBefore(node, near);
+    else textBoxContainer(section).appendChild(node);
+    return;
+  }
+  var item = items[at];
+  if (textBoxIsButton(item)) {
+    var stack = textBoxStack(item);
+    var button = [].filter.call(stack.children, function (k) { return textBoxIsButton(k); })[0];
+    stack.insertBefore(node, where.pos === 'before' ? button : null);
+    return;
+  }
+  var next = items[at + 1] && items[at + 1].parentNode === item.parentNode ? items[at + 1] : null;
+  item.parentNode.insertBefore(node, where.pos === 'before' ? item : next);
+}
+
+/** A box lines up with the text it sits by: left, centered or right, whichever that text is (unless a side was chosen). */
+function alignTextBoxes() {
+  [].forEach.call(document.querySelectorAll('.bk-tbox'), function (box) {
+    var ref = box.previousElementSibling;
+    while (ref && (ref.hasAttribute('data-bk-tbox') || ref.classList.contains('bk-tbox-spot'))) ref = ref.previousElementSibling;
+    var shown = window.getComputedStyle(ref || box.parentNode).textAlign;
+    var side = shown === 'center' ? 'center' : (shown === 'right' || shown === 'end' ? 'right' : 'left');
+    if (box.getAttribute('data-bk-tbox-side') !== side) box.setAttribute('data-bk-tbox-side', side);
+  });
+}
+
+/** Removes and re-adds a section's text boxes. */
+function placeTextBoxesIn(section, tenant, sectionId) {
+  [].forEach.call(section.querySelectorAll('[data-bk-tbox]'), function (n) { n.parentNode.removeChild(n); });
+  textBoxUnstack(section);
+  textBoxesFor(tenant, sectionId).forEach(function (box) {
+    var node = document.createElement('div');
+    var align = box.align === 'left' || box.align === 'right' || box.align === 'center' ? box.align : '';
+    node.className = 'bk-tbox' + (align ? ' bk-tbox--' + align : '');
+    node.setAttribute('data-bk-tbox', box.id);
+    node.innerHTML = '<div class="bk-tbox-text">' + wcSpanMultiline(tenant, blockKey(box.id, 'body'), '') + '</div>';
+    textBoxInsert(section, node, box);
+  });
+}
+
+function htmlWithTextBoxes(html, tenant, sectionId) {
+  if (!textBoxesFor(tenant, sectionId).length) return html;
+  var holder = document.createElement('div');
+  holder.innerHTML = html;
+  if (!holder.firstElementChild) return html;
+  placeTextBoxesIn(holder.firstElementChild, tenant, sectionId);
+  return holder.innerHTML;
+}
+
+/** The web editor's design bridge uses the same rules for its placement spots. */
+var textBoxTools = {
+  container: textBoxContainer, items: textBoxAllItems, key: textBoxItemKey, columns: TEXT_BOX_COLUMNS,
+  isButton: textBoxIsButton, stack: textBoxStack, unstack: textBoxUnstack
+};
 
 /* ── footer.js ── */
 /* The Get Bookking footer: one shared footer whose blocks a shop switches on or off in the web
@@ -4245,7 +4793,11 @@ function minimalBookLegalFooterHtml(tenant) {
 
 function publicSitePageUnavailableHtml(tenant) {
   var base = tenantBaseUrl(tenant);
-  return '<div class="container"><div class="card"><p>This page isn’t available.</p><p><a href="' + esc(base + '/home') + '">Back to home</a></p></div></div>';
+  var cta = tenantShowBookPage(tenant)
+    ? '<p><a class="bk-provider-book-cta" style="background:' + esc(tenantColors(tenant).accent) + ';color:' + esc(tenantColors(tenant).accentFg) + '" href="' + esc(base + '/book') + '">Book now</a></p>'
+    : '';
+  return '<div class="container"><div class="card"><p>This page isn’t available yet.</p>' + cta +
+    '<p><a style="color:inherit;text-decoration:underline" href="' + esc(base + '/home') + '">Back to home</a></p></div></div>';
 }
 
 function tenantShowBookPage(tenant) {
@@ -6109,7 +6661,11 @@ function bookingSuccessHtml(tenant) {
 /* Shop, cart, and checkout. */
 
 function tenantShowShopPage(tenant) {
-  return tenant.shopEnabled === true;
+  if (tenant.shopEnabled !== true) return false;
+  // A shop with no products is hidden from visitors (the owner still sees it in the editor).
+  // Products load before the page is drawn; until then the shop is assumed to have some.
+  if (!isTemplatePreview() && Array.isArray(tenant._products) && tenant._products.length === 0) return false;
+  return true;
 }
 
 function tenantHasShopProducts(tenant) {
@@ -6239,6 +6795,8 @@ function updateShopCartNavCount(tenantId) {
   var cart = readShopCart(tenantId);
   var n = 0;
   for (var i = 0; i < cart.lines.length; i++) n += cart.lines[i].qty || 0;
+  // With the header cart switched off, the icon still appears once there's something to check out.
+  document.documentElement.classList.toggle('bk-cart-filled', n > 0);
   if (n > 0) {
     navCount.textContent = String(n);
     navCount.style.display = '';
@@ -8223,6 +8781,8 @@ function bindShopPage(tenant) {
   var drawer = document.getElementById('bk-shop-cart-drawer');
   var cartBtn = document.getElementById('bk-shop-nav-cart');
   if (!modal || !drawer || !cartBtn) return;
+  document.documentElement.classList.toggle('bk-cart-off', tenant.webHeaderCart === false);
+  updateShopCartNavCount(tenant.id);
   bindClassicMobileCartPlacement(cartBtn);
   bindShopCartLineDelegate();
   bindShopChromeDelegate();
@@ -8303,8 +8863,16 @@ function providerGalleryPageHtml(tenant, provider) {
     '</div></div>';
 }
 
+function tenantHasGalleryPhotos(tenant) {
+  return (tenant.galleryImages || []).some(function(u) { return u && String(u).trim(); });
+}
+
 function tenantShowGalleryPage(tenant) {
-  return tenant.showGalleryPage !== false;
+  if (tenant.showGalleryPage === false) return false;
+  // A gallery with no photos is hidden from visitors. The owner still sees it in the editor.
+  // Team shops also fill it from artist portfolios, which load later, so they keep the owner's setting.
+  if (!isTemplatePreview() && !isTeamPlan(tenant) && !tenantHasGalleryPhotos(tenant)) return false;
+  return true;
 }
 
 function maxCellsFromGalleryLayout(layoutStr, defaultCols, defaultRows) {
@@ -8383,7 +8951,9 @@ function galleryItemEditAttr(item, gi) {
 function galleryPageEmptyHint(tenant) {
   return isTeamPlan(tenant)
     ? 'No gallery photos yet. Add studio photos in Design \u2192 Gallery, or artist portfolios in Design \u2192 Team.'
-    : 'No gallery images yet. Add them in the app.';
+    : (isTemplatePreview()
+      ? 'Your gallery is empty. This page stays hidden from visitors until you add a photo.'
+      : 'No gallery images yet.');
 }
 
 function galleryTeamFilterHtml(tenant) {
@@ -9620,7 +10190,7 @@ function classicHomePage(tenant, services, opts) {
   if (tenantShowGalleryPage(tenant)) heroActions += '<a href="' + galleryUrl + '" class="classic-btn-ghost" data-cta-key="wc.classic.heroGallery">' + wcSpan(tenant, 'wc.classic.heroGallery', 'View work') + '</a>';
   var heroTitleRow =
     '<div class="classic-hero-title-row">' +
-    '<h1 class="classic-hero-name">' + siteNameSpan(tenant, opts.defaultName, 'displayName.classic.hero') + '</h1>' +
+    '<h1 class="classic-hero-name">' + heroTitleSpan(tenant, 'wc.classic.heroTitle', opts.defaultName, 'displayName.classic.hero') + '</h1>' +
     '<div class="classic-hero-nav-actions">' +
     '<button type="button" class="tattoo-nav-menu classic-hero-nav-menu" aria-label="Menu">' + hamburgerMenuSvg() + '</button>' +
     '</div></div>';
@@ -9755,7 +10325,7 @@ function classicHomePage(tenant, services, opts) {
 
   var shopPreviewSection = (function(){
     if (!tenantShowShopPage(tenant) || !tenant._products || !tenant._products.length) return '';
-    var cards = luxeTenantProductCardsHtml(tenant);
+    var cards = luxeTenantProductCardsHtml(tenant, { limit: HOME_SHOP_LIMIT });
     if (!cards) return '';
     var base = tenantBaseUrl(tenant);
     return '<section class="classic-shop-preview-home" id="shop" data-bk-color-surface="card"' +
@@ -9764,7 +10334,7 @@ function classicHomePage(tenant, services, opts) {
         '<p class="classic-section-eyebrow">' + wcSpan(tenant, 'wc.classic.shopEyebrow', 'Retail') + '</p>' +
         '<h2 style="font-family:var(--font-display);font-size:1.6rem;font-weight:600;margin:0 0 8px">' + wcSpan(tenant, 'wc.classic.shopHeading', 'Shop') + '</h2>' +
         '<p style="color:#888;max-width:420px;margin:0 auto 12px;text-align:center;line-height:1.45">' + wcSpan(tenant, 'wc.classic.shopLead', 'Studio retail, curated for clients—see everything on the full shop.') + '</p>' +
-        '<div class="luxe-shop-grid" style="max-width:960px;margin:0 auto">' + cards + '</div>' +
+        '<div class="luxe-shop-grid bk-home-shop" style="max-width:960px;margin:0 auto">' + cards + '</div>' +
         '<p style="text-align:center;margin-top:28px"><a href="' + base + '/shop" class="classic-btn-ghost" data-cta-key="wc.classic.shopViewAll">' + wcSpan(tenant, 'wc.classic.shopViewAll', 'View full shop →') + '</a></p>' +
       '</div>') +
       '</section>';
@@ -9826,8 +10396,11 @@ function classicHomePage(tenant, services, opts) {
       ? ('<h2>' + siteTextSpanWithInlineEm('classicAboutHeading', aboutHeadingCustom) + '</h2>')
       : ('<h2>' + siteTextSpanWithInlineEm('classicAboutHeading', opts.aboutHeading) + '</h2>');
   }
-  var aboutPhotoHtml = tenant.classicAboutImageUrl
-    ? '<img class="classic-about-photo" data-edit-key="classicAboutImage" src="' + esc(tenant.classicAboutImageUrl) + '" alt="">'
+  // A photo added to About on another template (Photo left / right) shows here until one is chosen for this spot.
+  var aboutPhotoUrl = tenant.classicAboutImageUrl ||
+    (((tenant.webSectionPhotos || {}).about || {}).url || '');
+  var aboutPhotoHtml = /^https:\/\//.test(aboutPhotoUrl)
+    ? '<img class="classic-about-photo" data-edit-key="classicAboutImage" src="' + esc(aboutPhotoUrl) + '" alt="">'
     : '<div class="classic-about-photo classic-about-photo--empty" data-edit-key="classicAboutImage" role="button" aria-label="Add about photo"></div>';
   var aboutHtml = tenantShowAboutPage(tenant)
     ? '<section id="about" class="classic-about-section" data-bk-color-surface="about"' +
@@ -9855,7 +10428,8 @@ function classicHomePage(tenant, services, opts) {
     { id: 'about', label: 'About', html: aboutHtml },
     { id: 'team', label: 'Team', html: teamHtml }
   ]);
-  return '<div class="tattoo-page classic-home classic-home-page">' +
+  var brandVars = brandSizeVars(tenant);
+  return '<div class="tattoo-page classic-home classic-home-page"' + (brandVars ? ' style="' + brandVars + '"' : '') + '>' +
     nav + heroHtml + sections + footerHtml + galleryLightboxShellHtml() + sidebar +
     '</div>';
 }
@@ -10170,12 +10744,16 @@ function luxeContactSectionHtml(tenant) {
   '</section>' + legal;
 }
 
+/** How many products a home page shows; the rest are on the shop page ("View full shop"). */
+var HOME_SHOP_LIMIT = 4;
+
 function luxeTenantProductCardsHtml(tenant, opts) {
   if (!tenant._products || !tenant._products.length) return '';
   opts = opts || {};
   var keyPrefix = (opts.surfaceKeyPrefix && String(opts.surfaceKeyPrefix).trim()) || '';
   var productCards = '';
-  for (var pi = 0; pi < tenant._products.length; pi++) {
+  var count = opts.limit ? Math.min(opts.limit, tenant._products.length) : tenant._products.length;
+  for (var pi = 0; pi < count; pi++) {
     var prod = tenant._products[pi];
     var prodImg = prod.imageUrl ? '<img src="' + esc(prod.imageUrl) + '" alt="" loading="lazy">' : '<div class="luxe-product-placeholder" aria-hidden="true"></div>';
     var priceHtml = '';
@@ -10196,7 +10774,7 @@ function luxeTenantProductCardsHtml(tenant, opts) {
         surfaceAttrs = studio12BkCardSurfaceAttrs(tenant, keyPrefix + pid);
       }
     }
-    productCards += '<button type="button" class="luxe-product-card luxe-product-card--btn"' + surfaceAttrs + ' data-product-id="' + esc(prod.id) + '">' + prodImg + (prod.category ? '<p class="luxe-product-category">' + esc(prod.category) + '</p>' : '') + '<h3>' + esc(prod.name) + '</h3>' + priceHtml + '</button>';
+    productCards += '<button type="button" class="luxe-product-card luxe-product-card--btn"' + surfaceAttrs + ' data-product-id="' + esc(prod.id) + '">' + prodImg + (prod.category ? '<p class="luxe-product-category">' + esc(prod.category) + '</p>' : '') + '<h3>' + esc(prod.name) + '</h3>' + (prod.description ? '<p class="luxe-product-desc">' + esc(String(prod.description).trim()) + '</p>' : '') + priceHtml + '</button>';
   }
   return productCards;
 }
@@ -10289,7 +10867,7 @@ function luxeHomePage(tenant, services) {
     '<button type="button" class="bk-hero-image-hit luxe-hero-image-hit" data-edit-key="heroImage" aria-label="Change hero image"></button>' +
     '<div class="luxe-hero-inner">' +
       '<div class="luxe-hero-text bk-fade-up">' +
-        '<h1>' + siteNameSpan(tenant, 'Welcome', 'displayName.luxe.hero') + '</h1>' +
+        '<h1>' + heroTitleSpan(tenant, 'wc.luxe.heroTitle', 'Welcome', 'displayName.luxe.hero') + '</h1>' +
         '<p>' + siteTextSpan('luxeHeroTagline', luxeHeroLine) + '</p>' +
         luxeHeroCta +
       '</div>' +
@@ -10329,7 +10907,7 @@ function luxeHomePage(tenant, services) {
 
   var shopPreviewSection = (function(){
     if (!tenantShowShopPage(tenant) || !tenant._products || !tenant._products.length) return '';
-    var cards = luxeTenantProductCardsHtml(tenant, { surfaceKeyPrefix: 'luxe.homeProduct.' });
+    var cards = luxeTenantProductCardsHtml(tenant, { surfaceKeyPrefix: 'luxe.homeProduct.', limit: HOME_SHOP_LIMIT });
     if (!cards) return '';
     var base = tenantBaseUrl(tenant);
     return '<section class="luxe-shop-preview-home" id="shop" data-bk-color-surface="card"' +
@@ -10338,7 +10916,7 @@ function luxeHomePage(tenant, services) {
         '<p class="luxe-section-label">' + wcSpan(tenant, 'wc.luxe.shopEyebrow', 'Retail') + '</p>' +
         '<h2 class="luxe-section-heading">' + wcSpan(tenant, 'wc.luxe.shopHeading', 'Shop') + '</h2>' +
         '<p style="color:#888;max-width:420px;margin:0 auto;text-align:center;line-height:1.45">' + wcSpan(tenant, 'wc.luxe.shopLead', 'Studio retail, curated for clients—see everything on the full shop.') + '</p>' +
-        '<div class="luxe-shop-grid" style="max-width:960px;margin:0 auto">' + cards + '</div>' +
+        '<div class="luxe-shop-grid bk-home-shop" style="max-width:960px;margin:0 auto">' + cards + '</div>' +
         '<p style="text-align:center;margin-top:28px"><a href="' + base + '/shop" class="luxe-shop-view-all" data-cta-key="wc.luxe.shopViewAll">' + wcSpan(tenant, 'wc.luxe.shopViewAll', 'View full shop →') + '</a></p>' +
       '</div>') +
       '</section>';
@@ -10681,7 +11259,7 @@ function bladeHomePage(tenant, services) {
     '</div>' + servicesBody + '</div></section>';
   var shopPreviewSection = (function(){
     if (!tenantShowShopPage(tenant) || !tenant._products || !tenant._products.length) return '';
-    var cards = luxeTenantProductCardsHtml(tenant, { surfaceKeyPrefix: 'blade.homeProduct.' });
+    var cards = luxeTenantProductCardsHtml(tenant, { surfaceKeyPrefix: 'blade.homeProduct.', limit: HOME_SHOP_LIMIT });
     if (!cards) return '';
     var base = tenantBaseUrl(tenant);
     return '<section class="blade-shop-preview" id="shop" data-bk-color-surface="card"' + bladeBkSurfaceKeyAttr(tenant, 'blade.shop') + ' data-bk-band-tappable>' +
@@ -10689,7 +11267,7 @@ function bladeHomePage(tenant, services) {
         '<p class="luxe-section-label">' + wcSpan(tenant, 'wc.blade.shopEyebrow', 'Retail') + '</p>' +
         '<h2 class="luxe-section-heading">' + wcSpan(tenant, 'wc.blade.shopHeading', 'Shop') + '</h2>' +
         '<p style="color:#888;max-width:420px;margin:8px auto 0;text-align:center">' + wcSpan(tenant, 'wc.blade.shopLead', 'Studio retail, curated for clients—see everything on the full shop.') + '</p>' +
-        '<div class="luxe-shop-grid" style="max-width:960px;margin:0 auto">' + cards + '</div>' +
+        '<div class="luxe-shop-grid bk-home-shop" style="max-width:960px;margin:0 auto">' + cards + '</div>' +
         '<p style="text-align:center;margin-top:28px"><a href="' + base + '/shop" class="blade-btn-ghost" data-cta-key="wc.blade.shopViewAll">' + wcSpan(tenant, 'wc.blade.shopViewAll', 'View full shop →') + '</a></p>' +
       '</div>') +
       '</section>';
@@ -10825,7 +11403,7 @@ function bladeHomePage(tenant, services) {
     bkColorBandHitButtonHtml() +
     '<div class="blade-hero-left" data-bk-hero-band-tappable>' +
     '<div class="blade-hero-eyebrow">' + heroEyebrowSpan + '</div>' +
-    '<h1 class="blade-hero-title"><em>' + siteTextSpan('bladeHeroTagline', emLine) + '</em>' + siteNameSpan(tenant, 'Studio', 'displayName.blade.hero') + '</h1>' +
+    '<h1 class="blade-hero-title"><em>' + siteTextSpan('bladeHeroTagline', emLine) + '</em>' + heroTitleSpan(tenant, 'wc.blade.heroTitle', 'Studio', 'displayName.blade.hero') + '</h1>' +
     '<p class="blade-hero-desc">' + siteTextSpan('bladeHeroDescription', heroDesc) + '</p>' +
     '<div class="blade-hero-cta">' +
     heroPrimary +
@@ -11142,14 +11720,14 @@ function stonecutHomePage(tenant, services) {
   var heroCta = heroCtaInner ? ('<div class="stonecut-hero-cta">' + heroCtaInner + '</div>') : '';
   var shopPreviewSection = (function(){
     if (!tenantShowShopPage(tenant) || !tenant._products || !tenant._products.length) return '';
-    var cards = luxeTenantProductCardsHtml(tenant, { surfaceKeyPrefix: 'stonecut.homeProduct.' });
+    var cards = luxeTenantProductCardsHtml(tenant, { surfaceKeyPrefix: 'stonecut.homeProduct.', limit: HOME_SHOP_LIMIT });
     if (!cards) return '';
     return '<section class="stonecut-section stonecut-shop-preview" id="shop" data-bk-color-surface="card"' +
       stonecutBkSurfaceKeyAttr(tenant, 'stonecut.shop') + ' data-bk-band-tappable>' +
       bkColorBandInnerWrap('<div class="stonecut-eyebrow bk-fade-up">' + wcSpan(tenant, 'wc.stonecut.shopEyebrow', 'Retail') + '</div>' +
       '<h2 class="stonecut-heading bk-fade-up">' + wcSpan(tenant, 'wc.stonecut.shopHeading', 'Shop') + '</h2>' +
       '<p class="stonecut-shop-lead bk-fade-up">' + wcSpan(tenant, 'wc.stonecut.shopLead', 'Studio retail, curated for clients—see everything on the full shop.') + '</p>' +
-      '<div class="stonecut-shop-grid bk-fade-up">' + cards + '</div>' +
+      '<div class="stonecut-shop-grid bk-home-shop bk-fade-up">' + cards + '</div>' +
       '<a href="' + base + '/shop" class="stonecut-btn stonecut-btn-primary" data-cta-key="wc.stonecut.shopFull" style="margin-top:28px;display:inline-block">' + wcSpan(tenant, 'wc.stonecut.shopFull', 'Full shop') + '</a>') +
       '</section>';
   })();
@@ -11174,7 +11752,7 @@ function stonecutHomePage(tenant, services) {
     stonecutBkSurfaceKeyAttr(tenant, 'stonecut.hero') + '>' +
     bkHeroBandHitButtonHtml() +
     '<div class="stonecut-hero-left bk-fade-up" data-bk-hero-band-tappable>' +
-    '<h1 class="stonecut-title">' + stonecutIndustryEmHtml(tenant, '') + siteNameSpan(tenant, 'Studio', 'displayName.stonecut.hero') + '</h1>' +
+    '<h1 class="stonecut-title">' + stonecutIndustryEmHtml(tenant, '') + heroTitleSpan(tenant, 'wc.stonecut.heroTitle', 'Studio', 'displayName.stonecut.hero') + '</h1>' +
     taglineHtml +
     cityTagHtml +
     heroCta +
@@ -11597,7 +12175,7 @@ function bindStudio12Page() {
 
 function studio12HomeShopSectionHtml(tenant) {
   if (!tenantShouldBindShopCart(tenant)) return '';
-  var cards = luxeTenantProductCardsHtml(tenant, { surfaceKeyPrefix: 'studio12.homeProduct.' });
+  var cards = luxeTenantProductCardsHtml(tenant, { surfaceKeyPrefix: 'studio12.homeProduct.', limit: HOME_SHOP_LIMIT });
   if (!cards) return '';
   var base = tenantBaseUrl(tenant);
   return '<section class="s12-services s12-shop-home" id="shop" data-bk-color-surface="card"' +
@@ -11606,7 +12184,7 @@ function studio12HomeShopSectionHtml(tenant) {
     '<div class="s12-section-label">' + wcSpan(tenant, 'wc.s12.shopSectionLabel', 'Retail') + '</div>' +
     '<h2 class="s12-section-title">' + wcSpan(tenant, 'wc.s12.shopTitleLead', 'Shop') + '<em>' + wcSpan(tenant, 'wc.s12.shopTitleEm', '') + '</em></h2>' +
     '<p style="text-align:center;color:#888;max-width:420px;margin:0 auto;line-height:1.45">' + wcSpan(tenant, 'wc.s12.shopLead', 'Studio retail, curated for clients—see everything on the full shop.') + '</p>' +
-    '<div class="luxe-shop-grid" style="max-width:960px;margin:0 auto">' + cards + '</div>' +
+    '<div class="luxe-shop-grid bk-home-shop" style="max-width:960px;margin:0 auto">' + cards + '</div>' +
     '<p style="text-align:center;margin-top:28px"><a class="s12-btn-outline" href="' + base + '/shop" data-cta-key="wc.s12.shopViewAll">' + wcSpan(tenant, 'wc.s12.shopViewAll', 'View full shop') + '</a></p>') +
     '</section>';
 }

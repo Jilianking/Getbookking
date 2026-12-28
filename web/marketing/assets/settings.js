@@ -283,7 +283,7 @@
     body.appendChild(card);
     var help = document.createElement("p");
     help.className = "set-ai-help";
-    help.innerHTML = 'New to this? <a href="/ai-assistant" target="_blank" rel="noopener">See how to connect, step by step</a>.';
+    help.innerHTML = 'New to this? <a href="/ai" target="_blank" rel="noopener">See how to connect, step by step</a>.';
     body.appendChild(help);
 
     function when(iso) {

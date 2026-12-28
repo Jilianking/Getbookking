@@ -209,7 +209,11 @@ function minimalBookLegalFooterHtml(tenant) {
 
 function publicSitePageUnavailableHtml(tenant) {
   var base = tenantBaseUrl(tenant);
-  return '<div class="container"><div class="card"><p>This page isn’t available.</p><p><a href="' + esc(base + '/home') + '">Back to home</a></p></div></div>';
+  var cta = tenantShowBookPage(tenant)
+    ? '<p><a class="bk-provider-book-cta" style="background:' + esc(tenantColors(tenant).accent) + ';color:' + esc(tenantColors(tenant).accentFg) + '" href="' + esc(base + '/book') + '">Book now</a></p>'
+    : '';
+  return '<div class="container"><div class="card"><p>This page isn’t available yet.</p>' + cta +
+    '<p><a style="color:inherit;text-decoration:underline" href="' + esc(base + '/home') + '">Back to home</a></p></div></div>';
 }
 
 function tenantShowBookPage(tenant) {

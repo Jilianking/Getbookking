@@ -36,8 +36,10 @@ struct DemoPersonaPickerView: View {
 
     private func startDemo(_ persona: DemoPersona) {
         isStartingDemo = true
-        authViewModel.demoLogin(persona: persona)
-        isStartingDemo = false
+        Task {
+            await authViewModel.demoLogin(persona: persona)
+            isStartingDemo = false
+        }
     }
 }
 

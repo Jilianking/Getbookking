@@ -26,23 +26,16 @@ struct MessagesView: View {
     @State private var channelFilter: MessageInboxChannel = .all
     @State private var showMessagingSettings = false
     @StateObject private var messagingSettingsViewModel = ManagerSettingsViewModel()
+    /// Unread dots, shared with the web app.
+    @ObservedObject private var readState = MessageReadState.shared
     var drawerState: DrawerState
     let sectionTitle: String
 
     private var visibleSummaries: [SmsThreadSummary] {
-        let access = authViewModel.teamAccess
-        let inbox = viewModel.threadSummaries.filter { !$0.isHiddenFromInbox }
-        if access.isOwner || access.accessRole == .manager {
-            // Studio inbox only — personal-line texts stay with that teammate.
-            return inbox.filter(\.isStudioLine)
-        }
-        if access.usesOwnSms, let uid = authViewModel.currentUserUid {
-            return inbox.filter { summary in
-                guard let assigned = summary.assignedMemberUid else { return false }
-                return assigned == uid
-            }
-        }
-        return []
+        viewModel.threadSummaries.visibleInbox(
+            access: authViewModel.teamAccess,
+            currentUserUid: authViewModel.currentUserUid
+        )
     }
 
     private var channelSummaries: [SmsThreadSummary] {
@@ -112,7 +105,8 @@ struct MessagesView: View {
                                             summary: summary,
                                             viewModel: viewModel,
                                             showsDivider: index < filteredSummaries.count - 1,
-                                            showsChannelLabel: channelFilter != .instagram
+                                            showsChannelLabel: channelFilter != .instagram,
+                                            isUnread: !authViewModel.isDemoMode && readState.isUnread(summary)
                                         )
                                     }
                                     .appTourAnchor(
@@ -138,6 +132,25 @@ struct MessagesView: View {
                                                 showDeleteConfirm = true
                                             } label: {
                                                 Label("Delete", systemImage: "trash")
+                                            }
+                                        }
+                                    }
+                                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                                        if !isSelecting && !authViewModel.isDemoMode {
+                                            if readState.isUnread(summary) {
+                                                Button {
+                                                    readState.markRead(summary)
+                                                } label: {
+                                                    Label("Read", systemImage: "envelope.open")
+                                                }
+                                                .tint(AppDesign.textSecondary)
+                                            } else {
+                                                Button {
+                                                    readState.markUnread(summary)
+                                                } label: {
+                                                    Label("Unread", systemImage: "envelope.badge")
+                                                }
+                                                .tint(AppDesign.brandWarm)
                                             }
                                         }
                                     }
@@ -346,6 +359,7 @@ struct MessagesView: View {
                 }
             }
             .task {
+                if !authViewModel.isDemoMode { readState.start() }
                 viewModel.startThreadsListening(
                     isDemoMode: authViewModel.isDemoMode,
                     sessionStore: sessionStore
@@ -540,6 +554,7 @@ struct ThreadRow: View {
     @ObservedObject var viewModel: MessagesViewModel
     var showsDivider: Bool = true
     var showsChannelLabel: Bool = true
+    var isUnread: Bool = false
 
     private var displayName: String {
         viewModel.resolvedDisplayName(for: summary)
@@ -549,15 +564,15 @@ struct ThreadRow: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 AppAvatarView(
-                    tenantLogoURL: nil,
                     accountPhotoURL: nil,
                     displayNameFallback: displayName.hasPrefix("@") ? String(displayName.dropFirst()) : displayName,
                     size: 44
                 )
                 VStack(alignment: .leading, spacing: 4) {
                     Text(displayName)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.subheadline.weight(isUnread ? .bold : .semibold))
                         .foregroundStyle(AppDesign.textPrimary)
+                        .accessibilityLabel(isUnread ? "\(displayName), unread" : displayName)
                     if summary.isInstagram, showsChannelLabel {
                         Text("Instagram")
                             .font(.caption2)
@@ -579,6 +594,15 @@ struct ThreadRow: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
+            .overlay(alignment: .leading) {
+                if isUnread {
+                    Circle()
+                        .fill(AppDesign.brandWarm)
+                        .frame(width: 8, height: 8)
+                        .padding(.leading, 4)
+                        .accessibilityHidden(true)
+                }
+            }
 
             if showsDivider {
                 Divider()
@@ -609,6 +633,9 @@ struct MessageThreadView: View {
     @State private var showThreadError = false
     @State private var showClientProfile = false
     @StateObject private var clientsViewModel = ClientsViewModel()
+    @Environment(\.scenePhase) private var scenePhase
+    /// Instagram: the client message "Seen" was last sent for.
+    @State private var seenSentFor: Date?
     @FocusState private var isComposerFocused: Bool
     @State private var mediaPreviewSelection: MessageMediaPreviewSelection?
     @State private var interactiveBackOffset: CGFloat = 0
@@ -680,7 +707,7 @@ struct MessageThreadView: View {
                 GeometryReader { geo in
                     ScrollView {
                         LazyVStack(spacing: 12) {
-                            ForEach(visibleMessages, id: \.stableId) { message in
+                            ForEach(displayMessages, id: \.stableId) { message in
                                 HStack(spacing: 10) {
                                     if chrome.isSelecting {
                                         MessageSelectCircle(isOn: message.id.map { chrome.selectedIds.contains($0) } ?? false)
@@ -700,7 +727,8 @@ struct MessageThreadView: View {
                                             isComposerFocused = false
                                             chrome.start(with: message.id)
                                         } : nil,
-                                        isInstagram: isInstagramThread
+                                        isInstagram: isInstagramThread,
+                                        instagramChatLink: instagramChatLink
                                     )
                                     .allowsHitTesting(!chrome.isSelecting)
                                 }
@@ -825,8 +853,8 @@ struct MessageThreadView: View {
             )
             refreshClientDisplayName()
             await loadMessages()
+            markThreadRead()
             if isInstagramThread, !authViewModel.isDemoMode {
-                InstagramInboxAPI.markSeen(threadId: threadId)
                 InstagramInboxAPI.repairMedia(threadId: threadId)
             }
             await refreshConsentStatus()
@@ -838,6 +866,11 @@ struct MessageThreadView: View {
         }
         .onChange(of: viewModel.threadSummaries) { _, _ in
             refreshClientDisplayName()
+            // A new message while the conversation is open is read right away.
+            markThreadRead()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { markThreadRead() }
         }
         .onChange(of: viewModel.lastError) { _, err in
             showThreadError = err != nil
@@ -934,6 +967,51 @@ struct MessageThreadView: View {
     /// Messages minus ones removed with "Delete from Get Bookking".
     private var visibleMessages: [Message] {
         messages.filter { !$0.hiddenFromInbox }
+    }
+
+    /// Photos the client sent back to back (Instagram sends each as its own message) show as one
+    /// swipeable bubble. Not while selecting, so each message can still be picked on its own.
+    private var displayMessages: [Message] {
+        let list = visibleMessages
+        guard isInstagramThread, !chrome.isSelecting else { return list }
+        var out: [Message] = []
+        for message in list {
+            if let last = out.last, Self.photosJoin(last, message) {
+                var joined = message
+                joined.mediaUrls = last.mediaUrls + message.mediaUrls
+                joined.mediaKinds = Self.kinds(of: last) + Self.kinds(of: message)
+                out[out.count - 1] = joined
+            } else {
+                out.append(message)
+            }
+        }
+        return out
+    }
+
+    private static func kinds(of message: Message) -> [String] {
+        message.mediaUrls.enumerated().map { index, raw in
+            index < message.mediaKinds.count ? message.mediaKinds[index] : InstagramMediaGroup.guessKind(raw)
+        }
+    }
+
+    /// Only plain photos/videos (no words, no shared post, no voice message), same sender, within a minute.
+    private static func photosJoin(_ a: Message, _ b: Message) -> Bool {
+        func plainMedia(_ m: Message) -> Bool {
+            !m.igUnsent && m.igShare == nil && m.paymentKind == nil && !m.mediaUrls.isEmpty
+                && m.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && !kinds(of: m).contains("audio")
+        }
+        return a.sender == b.sender && plainMedia(a) && plainMedia(b)
+            && abs(b.createdAt.timeIntervalSince(a.createdAt)) <= 60
+    }
+
+    /// "Open in Instagram" for a photo that won't load: this client's chat in the Instagram app.
+    private var instagramChatLink: URL? {
+        guard isInstagramThread else { return nil }
+        let handle = (viewModel.summary(for: threadId)?.igUsername ?? "")
+            .trimmingCharacters(in: CharacterSet(charactersIn: "@ ").union(.whitespacesAndNewlines))
+        if !handle.isEmpty, let url = URL(string: "https://ig.me/m/\(handle)") { return url }
+        return URL(string: "https://www.instagram.com/direct/inbox/")
     }
 
     private var canSelectMessages: Bool {
@@ -1149,6 +1227,17 @@ struct MessageThreadView: View {
         showClientProfile = true
     }
 
+    /// Clears the unread dot and, on Instagram, lets the client see "Seen". Only while the app is on screen.
+    private func markThreadRead() {
+        guard scenePhase == .active, !authViewModel.isDemoMode,
+              let summary = viewModel.summary(for: threadId) else { return }
+        MessageReadState.shared.markRead(summary)
+        if isInstagramThread, let inbound = summary.lastInboundAt, seenSentFor.map({ inbound > $0 }) ?? true {
+            seenSentFor = inbound
+            InstagramInboxAPI.markSeen(threadId: threadId)
+        }
+    }
+
     private func refreshClientDisplayName() {
         if isInstagramThread {
             clientPhone = ""
@@ -1197,7 +1286,14 @@ struct MessageThreadView: View {
     private func sendMessage() {
         let body = newMessage.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty else { return }
-        isLoading = true
+        // Instagram replies appear right away as "Sending…" and the box clears, so there's no wait;
+        // if it fails the words go back in the box with the error.
+        let instant = isInstagramThread && !authViewModel.isDemoMode
+        if instant {
+            newMessage = ""
+        } else {
+            isLoading = true
+        }
         Task {
             let summary = viewModel.summary(for: threadId)
             let ok = await viewModel.sendMessage(
@@ -1212,8 +1308,10 @@ struct MessageThreadView: View {
                 if ok {
                     newMessage = ""
                     isComposerFocused = false
+                } else if instant, newMessage.isEmpty {
+                    newMessage = body
                 }
-                isLoading = false
+                if !instant { isLoading = false }
             }
         }
     }
@@ -1274,6 +1372,8 @@ struct MessageBubble: View {
     var onSelect: (() -> Void)? = nil
     /// Instagram conversation: videos/reels play, stories get a label.
     var isInstagram: Bool = false
+    /// Instagram: "Open in Instagram" when a photo won't load.
+    var instagramChatLink: URL? = nil
 
     private var isAdmin: Bool { message.sender == .admin }
 
@@ -1293,7 +1393,12 @@ struct MessageBubble: View {
                         // Instagram media, and texts with a video, use the player tiles.
                         if (isInstagram && (message.hasMedia || message.igShare != nil))
                             || (message.hasMedia && message.mediaKinds.contains("video")) {
-                            InstagramMediaGroup(message: message, isAdmin: isAdmin, onOpenPhotos: onOpenMedia)
+                            InstagramMediaGroup(
+                                message: message,
+                                isAdmin: isAdmin,
+                                onOpenPhotos: onOpenMedia,
+                                chatLink: instagramChatLink
+                            )
                         } else if message.hasMedia {
                             MessageMediaBubble(
                                 urls: message.mediaUrls,
@@ -1307,6 +1412,7 @@ struct MessageBubble: View {
                                 content: text.isEmpty ? " " : message.content,
                                 isAdmin: isAdmin
                             )
+                                .opacity(message.isPending ? 0.55 : 1)
                                 .padding()
                                 .background(isAdmin ? AppDesign.messageSentBackground : AppDesign.searchBackground)
                                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -1316,6 +1422,10 @@ struct MessageBubble: View {
                 }
                 if let seenAt {
                     Text("Seen \(seenAt.formatted(date: .omitted, time: .shortened))")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                } else if message.isPending {
+                    Text("Sending…")
                         .font(.caption2)
                         .foregroundColor(.secondary)
                 } else {

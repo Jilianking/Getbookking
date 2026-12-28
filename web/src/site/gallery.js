@@ -27,8 +27,16 @@ function providerGalleryPageHtml(tenant, provider) {
     '</div></div>';
 }
 
+function tenantHasGalleryPhotos(tenant) {
+  return (tenant.galleryImages || []).some(function(u) { return u && String(u).trim(); });
+}
+
 function tenantShowGalleryPage(tenant) {
-  return tenant.showGalleryPage !== false;
+  if (tenant.showGalleryPage === false) return false;
+  // A gallery with no photos is hidden from visitors. The owner still sees it in the editor.
+  // Team shops also fill it from artist portfolios, which load later, so they keep the owner's setting.
+  if (!isTemplatePreview() && !isTeamPlan(tenant) && !tenantHasGalleryPhotos(tenant)) return false;
+  return true;
 }
 
 function maxCellsFromGalleryLayout(layoutStr, defaultCols, defaultRows) {
@@ -107,7 +115,9 @@ function galleryItemEditAttr(item, gi) {
 function galleryPageEmptyHint(tenant) {
   return isTeamPlan(tenant)
     ? 'No gallery photos yet. Add studio photos in Design \u2192 Gallery, or artist portfolios in Design \u2192 Team.'
-    : 'No gallery images yet. Add them in the app.';
+    : (isTemplatePreview()
+      ? 'Your gallery is empty. This page stays hidden from visitors until you add a photo.'
+      : 'No gallery images yet.');
 }
 
 function galleryTeamFilterHtml(tenant) {

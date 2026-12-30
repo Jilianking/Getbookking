@@ -12,6 +12,8 @@
         { "source": "/pay/balance", "destination": "/pay-balance.html" },
         { "source": "/*/pay", "destination": "/pay.html" },
         { "source": "/*/pay/balance", "destination": "/pay-balance.html" },
+        { "source": "/*/appointments", "destination": "/embed.html" },
+        { "source": "/*/appointments/pay", "destination": "/embed.html" },
         { "source": "**", "function": "shopPage" }
       ],
       "headers": [
@@ -26,6 +28,18 @@
               "key": "Content-Security-Policy",
               "value": "frame-ancestors 'self' https://getbookking.com https://www.getbookking.com https://getbooking.com https://www.getbooking.com https://test-app-96812.web.app https://test-app-96812-marketing.web.app http://localhost:* http://127.0.0.1:*"
             }
+          ]
+        },
+        {
+          "source": "/*/appointments",
+          "headers": [
+            { "key": "Content-Security-Policy", "value": "frame-ancestors *" }
+          ]
+        },
+        {
+          "source": "/*/appointments/pay",
+          "headers": [
+            { "key": "Content-Security-Policy", "value": "frame-ancestors *" }
           ]
         },
         {
@@ -166,6 +180,12 @@
               "key": "Cache-Control",
               "value": "public, max-age=31536000, immutable"
             }
+          ]
+        },
+        {
+          "source": "/widget.js",
+          "headers": [
+            { "key": "Cache-Control", "value": "public, max-age=300, must-revalidate" }
           ]
         }
       ]

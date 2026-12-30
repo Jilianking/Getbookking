@@ -84,35 +84,68 @@ final class ShopBlockedTimeStore: ObservableObject {
 
     func hasBlocks(on date: Date) -> Bool { !blocks(on: date).isEmpty }
 
-    /// Saves a new block, or replaces `editing` with the new values.
-    func save(date: Date, allDay: Bool, startMinutes: Int, endMinutes: Int, label: String, replacing editing: ScheduleBlock?) async -> Bool {
-        let key = Self.ymd.string(from: date)
-        var nextRanges = ranges
-        var nextDays = days
-        var nextLabels = dayLabels
-        if let editing {
-            if editing.kind == .range { nextRanges.removeAll { $0.id == editing.id } }
-            else { nextDays.removeAll { $0 == editing.dateYmd }; nextLabels[editing.dateYmd] = nil }
+    static let maxDays = 180
+
+    /// The entry on another date that matches `block` (same kind, hours and label).
+    private func twin(of block: ScheduleBlock, on date: Date) -> ScheduleBlock? {
+        blocks(on: date).first {
+            $0.kind == block.kind && $0.startMinutes == block.startMinutes
+                && $0.endMinutes == block.endMinutes && ($0.label ?? "") == (block.label ?? "")
         }
-        let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
-        if allDay {
-            if !nextDays.contains(key) { nextDays.append(key) }
-            nextDays.sort()
-            nextLabels[key] = trimmed.isEmpty ? nil : String(trimmed.prefix(40))
-        } else {
-            let id = editing?.kind == .range ? editing!.id : "blk_" + UUID().uuidString.prefix(12).lowercased()
-            nextRanges.append(BlockedTimeRange(id: id, dateYmd: key, startMinutes: startMinutes, endMinutes: endMinutes, label: trimmed))
+    }
+
+    /// Back-to-back days that match are one run, such as a week of vacation. Oldest first.
+    func run(containing block: ScheduleBlock) -> [ScheduleBlock] {
+        guard let day = Self.ymd.date(from: block.dateYmd) else { return [block] }
+        var out = [block]
+        for step in [-1, 1] {
+            for offset in 1..<Self.maxDays {
+                guard let date = Calendar.current.date(byAdding: .day, value: step * offset, to: day),
+                      let match = twin(of: block, on: date) else { break }
+                if step < 0 { out.insert(match, at: 0) } else { out.append(match) }
+            }
         }
+        return out
+    }
+
+    /// The shop's lists without the given entries.
+    private func without(_ targets: [ScheduleBlock]) -> (ranges: [BlockedTimeRange], days: [String], labels: [String: String]) {
+        let ids = Set(targets.filter { $0.kind == .range }.map(\.id))
+        let offDays = Set(targets.filter { $0.kind == .allDay }.map(\.dateYmd))
+        var labels = dayLabels
+        offDays.forEach { labels[$0] = nil }
+        return (ranges.filter { !ids.contains($0.id) }, days.filter { !offDays.contains($0) }, labels)
+    }
+
+    /// Saves a block on every day from `date` through `endDate`, replacing the `targets` being edited.
+    func save(date: Date, endDate: Date, allDay: Bool, startMinutes: Int, endMinutes: Int, label: String, replacing targets: [ScheduleBlock]) async -> Bool {
+        var (nextRanges, nextDays, nextLabels) = without(targets)
+        let trimmed = String(label.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
+        let lastKey = Self.ymd.string(from: endDate)
+        var day = date
+        var count = 0
+        while Self.ymd.string(from: day) <= lastKey && count < Self.maxDays {
+            let key = Self.ymd.string(from: day)
+            if allDay {
+                if !nextDays.contains(key) { nextDays.append(key) }
+                if !trimmed.isEmpty { nextLabels[key] = trimmed }
+            } else {
+                // Keep the id when the same entry is only being changed.
+                let keepId = count == 0 && targets.count == 1 && targets[0].kind == .range
+                let id = keepId ? targets[0].id : "blk_" + UUID().uuidString.prefix(12).lowercased()
+                nextRanges.append(BlockedTimeRange(id: id, dateYmd: key, startMinutes: startMinutes, endMinutes: endMinutes, label: trimmed))
+            }
+            count += 1
+            guard let next = Calendar.current.date(byAdding: .day, value: 1, to: day) else { break }
+            day = next
+        }
+        nextDays.sort()
         return await write(ranges: nextRanges, days: nextDays, labels: nextLabels)
     }
 
-    func delete(_ block: ScheduleBlock) async -> Bool {
-        var nextRanges = ranges
-        var nextDays = days
-        var nextLabels = dayLabels
-        if block.kind == .range { nextRanges.removeAll { $0.id == block.id } }
-        else { nextDays.removeAll { $0 == block.dateYmd }; nextLabels[block.dateYmd] = nil }
-        return await write(ranges: nextRanges, days: nextDays, labels: nextLabels)
+    func delete(_ targets: [ScheduleBlock]) async -> Bool {
+        let next = without(targets)
+        return await write(ranges: next.ranges, days: next.days, labels: next.labels)
     }
 
     private func write(ranges nextRanges: [BlockedTimeRange], days nextDays: [String], labels nextLabels: [String: String]) async -> Bool {
@@ -147,7 +180,7 @@ final class ShopBlockedTimeStore: ObservableObject {
     }
 }
 
-/// Add or edit a block: date, all day or a time range, optional label.
+/// Add or edit a block: start and end date, all day or a time range, optional label.
 struct BlockTimeSheet: View {
     @ObservedObject var store: ShopBlockedTimeStore
     let editing: ScheduleBlock?
@@ -155,6 +188,9 @@ struct BlockTimeSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var date: Date
+    @State private var endDate: Date
+    @State private var wholeRun = false
+    @State private var run: [ScheduleBlock] = []
     @State private var allDay: Bool
     @State private var start: Date
     @State private var end: Date
@@ -169,6 +205,7 @@ struct BlockTimeSheet: View {
         let cal = Calendar.current
         let day = editing.flatMap { ShopBlockedTimeStore.ymd.date(from: $0.dateYmd) } ?? cal.startOfDay(for: initialDate)
         _date = State(initialValue: day)
+        _endDate = State(initialValue: day)
         _allDay = State(initialValue: editing?.kind == .allDay)
         let s = editing?.kind == .range ? editing!.startMinutes : 12 * 60
         let e = editing?.kind == .range ? editing!.endMinutes : 13 * 60
@@ -185,8 +222,18 @@ struct BlockTimeSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                if run.count > 1 {
+                    Section {
+                        Picker("Change", selection: $wholeRun) {
+                            Text("Just this day").tag(false)
+                            Text("All \(run.count) days").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                    }
+                }
                 Section {
-                    DatePicker("Date", selection: $date, displayedComponents: .date)
+                    DatePicker("Starts", selection: $date, displayedComponents: .date)
+                    DatePicker("Ends", selection: $endDate, in: date..., displayedComponents: .date)
                     Toggle("All day", isOn: $allDay)
                     if !allDay {
                         DatePicker("From", selection: $start, displayedComponents: .hourAndMinute)
@@ -195,7 +242,7 @@ struct BlockTimeSheet: View {
                     TextField("Label (optional) — Lunch, Time off…", text: $label)
                         .textInputAutocapitalization(.sentences)
                 } footer: {
-                    Text("Online booking won't offer this time. Existing appointments stay booked.")
+                    Text((dayCount > 1 ? "\(dayCount) days. " : "") + "Online booking won't offer this time. Existing appointments stay booked.")
                 }
                 if let msg = localError ?? store.errorMessage {
                     Section { Text(msg).foregroundStyle(.red).font(.footnote) }
@@ -203,7 +250,7 @@ struct BlockTimeSheet: View {
                 if editing != nil {
                     Section {
                         Button(role: .destructive) { showDeleteConfirm = true } label: {
-                            HStack { Spacer(); Text("Delete blocked time"); Spacer() }
+                            HStack { Spacer(); Text(targets.count > 1 ? "Delete all \(targets.count) days" : "Delete blocked time"); Spacer() }
                         }
                         .disabled(store.isSaving)
                     }
@@ -224,14 +271,44 @@ struct BlockTimeSheet: View {
                     }
                 }
             }
-            .confirmationDialog("Delete this blocked time?", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
+            .onAppear {
+                if let editing, run.isEmpty { run = store.run(containing: editing) }
+            }
+            // Moving the start date keeps the same number of days.
+            .onChange(of: date) { old, new in
+                let span = Calendar.current.dateComponents([.day], from: old, to: endDate).day ?? 0
+                endDate = Calendar.current.date(byAdding: .day, value: max(0, span), to: new) ?? new
+            }
+            .onChange(of: wholeRun) { _, all in
+                guard let editing else { return }
+                let first = all ? run.first?.dateYmd : editing.dateYmd
+                let last = all ? run.last?.dateYmd : editing.dateYmd
+                guard let start = first.flatMap({ ShopBlockedTimeStore.ymd.date(from: $0) }),
+                      let end = last.flatMap({ ShopBlockedTimeStore.ymd.date(from: $0) }) else { return }
+                date = start
+                // After the start date's own adjustment has run.
+                DispatchQueue.main.async { endDate = end }
+            }
+            .confirmationDialog(targets.count > 1 ? "Delete all \(targets.count) days?" : "Delete this blocked time?", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) {
-                    guard let editing else { return }
-                    Task { if await store.delete(editing) { dismiss() } }
+                    guard editing != nil else { return }
+                    let doomed = targets
+                    Task { if await store.delete(doomed) { dismiss() } }
                 }
                 Button("Cancel", role: .cancel) {}
             }
         }
+    }
+
+    /// The saved entries that Save replaces and Delete removes.
+    private var targets: [ScheduleBlock] {
+        guard let editing else { return [] }
+        return wholeRun ? run : [editing]
+    }
+
+    private var dayCount: Int {
+        let cal = Calendar.current
+        return (cal.dateComponents([.day], from: cal.startOfDay(for: date), to: cal.startOfDay(for: endDate)).day ?? 0) + 1
     }
 
     private func save() async {
@@ -242,7 +319,11 @@ struct BlockTimeSheet: View {
             localError = "The end time has to be after the start time."
             return
         }
-        if await store.save(date: date, allDay: allDay, startMinutes: s, endMinutes: e, label: label, replacing: editing) {
+        if dayCount > ShopBlockedTimeStore.maxDays {
+            localError = "Block up to \(ShopBlockedTimeStore.maxDays) days at a time."
+            return
+        }
+        if await store.save(date: date, endDate: endDate, allDay: allDay, startMinutes: s, endMinutes: e, label: label, replacing: targets) {
             dismiss()
         }
     }

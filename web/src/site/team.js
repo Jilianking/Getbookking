@@ -489,7 +489,8 @@ function resolveTeamBookProviders(tenant, renderTenantSite) {
 }
 
 function bookingProviderRoleLabel(industry) {
-  var k = String(industry || '').trim().toLowerCase();
+  // The widget sits on the owner's own website, so it doesn't name the trade.
+  var k = isWidgetFrame() ? 'custom' : String(industry || '').trim().toLowerCase();
   var map = {
     tattoos: 'Artist',
     hair: 'Stylist',

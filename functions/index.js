@@ -6631,10 +6631,24 @@ exports.createBookingRequestFromWeb = functions.https.onCall(async (data, contex
     });
   } else {
     // Shop calendars: length of the service, then save only if the time is still free.
-    if (!bookingData.durationMinutes && serviceId) {
+    let svcData = null;
+    if (serviceId) {
       const svc = await db.collection("tenants").doc(tenantId).collection("services").doc(serviceId).get().catch(() => null);
-      const mins = svc && svc.exists ? Number((svc.data() || {}).durationMinutes) : 0;
-      if (mins > 0) bookingData.durationMinutes = Math.round(mins);
+      svcData = svc && svc.exists ? svc.data() || {} : null;
+    }
+    const mins = svcData ? Math.round(Number(svcData.durationMinutes) || 0) : 0;
+    if (!bookingData.durationMinutes && mins > 0) bookingData.durationMinutes = mins;
+    if (svcData && await isInstantBook(tenantData, bookingData.assignedMemberUid)) {
+      // The service's own length, not one sent by the page.
+      if (mins > 0) bookingData.durationMinutes = mins;
+      const startDate = shopSlots.instantStart(tenantData, bookingData, bookingData.durationMinutes);
+      if (startDate) {
+        bookingData.status = "confirmed";
+        bookingData.instantBooked = true;
+        bookingData.requestedStartTime = admin.firestore.Timestamp.fromDate(startDate);
+        const priceCents = Math.round((Number(svcData.price) || 0) * 100);
+        if (priceCents > 0) bookingData.priceCents = priceCents;
+      }
     }
     ref = await shopSlots.reserveShopSlot(tenantId, tenantData, bookingData, !isSingleOperatorPlan(tenantData.subscriptionPlan));
   }
@@ -6663,8 +6677,18 @@ exports.createBookingRequestFromWeb = functions.https.onCall(async (data, contex
     { merge: true }
   );
 
-  return { requestId: ref.id };
+  return { requestId: ref.id, ...(bookingData.status === "confirmed" ? { confirmed: true } : {}) };
 });
+
+/** The shop books instantly, and so does the assigned artist when they set their own booking type. */
+async function isInstantBook(tenantData, memberUid) {
+  const type = (t) => String(t || "").trim().toLowerCase();
+  if (type(tenantData.workflow && tenantData.workflow.confirmationType) !== "instant_book") return false;
+  if (!memberUid) return true;
+  const member = await db.collection("users").doc(String(memberUid)).get();
+  const effective = resolveEffectiveBookingWorkflow(tenantData, member.data() || {}, null, memberUid);
+  return type(effective.confirmationType) === "instant_book";
+}
 
 function charterOccupyingStatus(status) {
   return charterOccupancy.occupyingStatus(status);
@@ -9378,9 +9402,8 @@ function bookingRequestAlertCopy(bookingData) {
   const assignee = ((bookingData && bookingData.assignedMemberName) || "")
     .toString()
     .trim();
-  const title = assignee
-    ? `Booking request for ${assignee}`.slice(0, 100)
-    : "Booking request";
+  const what = bookingData && bookingData.instantBooked === true ? "New booking" : "Booking request";
+  const title = assignee ? `${what} for ${assignee}`.slice(0, 100) : what;
   return { title, body: serviceName.slice(0, 200) };
 }
 

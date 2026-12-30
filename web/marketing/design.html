@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,300;6..72,400;6..72,500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="assets/design.css?v=60" />
+  <link rel="stylesheet" href="assets/design.css?v=72" />
 </head>
 <body>
   <div id="gateLoading" class="design-gate">
@@ -44,9 +44,31 @@
   </div>
 
   <div id="designApp" class="design-app hidden" aria-label="Website design editor">
+    <div class="design-wchoose" id="widgetChoose" hidden>
+      <div class="design-wchoose-in">
+        <h1>Where will customers book?</h1>
+        <p>Either way, every booking shows up in Get Bookking.</p>
+        <div class="design-wcards">
+          <div class="design-wcard">
+            <div class="design-wpic" aria-hidden="true"><i></i><div class="hero"><span>Book now</span></div><div class="tiles"><b></b><b></b><b></b></div></div>
+            <strong>Our website</strong>
+            <span>I need a website. Get Bookking builds it with me, with booking included.</span>
+            <button type="button" class="design-btn design-btn--save" data-widget-mode="ours">Build my website</button>
+          </div>
+          <div class="design-wcard">
+            <div class="design-wpic" aria-hidden="true"><i></i><u style="width:45%"></u><u style="width:75%"></u><div class="solo"><span>Book now</span></div><u style="width:65%"></u><u style="width:50%"></u></div>
+            <strong>My own website</strong>
+            <span>I already have one and want to keep it. Just add a Book now button for bookings.</span>
+            <button type="button" class="design-btn design-btn--ghost" data-widget-mode="own">Add booking to my website</button>
+          </div>
+        </div>
+        <p class="small">You can change this any time.</p>
+      </div>
+    </div>
     <header class="design-top">
       <a class="design-mark" id="doneBtn" href="/app" title="Done — back to shop"><img src="assets/brand/gb-crown.png" alt="" width="22" height="19" /></a>
       <div class="design-shop-name" id="shopTitle">Site</div>
+      <span class="design-wmode"><span id="widgetModeText">Using our website</span> · <button type="button" id="widgetModeChange">Change</button></span>
       <div class="design-top-rule" aria-hidden="true"></div>
       <!-- Mode tab strip -->
       <div class="design-top-tabs" role="tablist" aria-label="Editor mode">
@@ -112,6 +134,10 @@
         <button type="button" class="design-icon" data-panel="settings" title="Settings" aria-label="Settings">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5H4.4M7.6 5H13.5M2.5 11H8.4M11.6 11H13.5"/><circle cx="6" cy="5" r="1.65"/><circle cx="10" cy="11" r="1.65"/></svg>
         </button>
+        <button type="button" class="design-wtool" data-tool="booking"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3.25" width="11" height="10.25" rx="1.25"/><path d="M2.5 6.5h11M5.5 2.25v2M10.5 2.25v2"/></svg><span>Booking</span></button>
+        <button type="button" class="design-wtool" data-tool="look"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5v11"/></svg><span>Look</span></button>
+        <button type="button" class="design-wtool" data-tool="add"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 5 3 8l3 3M10 5l3 3-3 3"/></svg><span>Add to site</span></button>
+        <button type="button" class="design-wtool" data-tool="hours"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></svg><span>Hours</span></button>
       </nav>
 
       <aside class="design-panel" aria-label="Tool panel">
@@ -286,6 +312,27 @@
 
         <div id="panelBooking" class="design-panel-body hidden">
           <h2>Booking form</h2>
+          <div id="widgetTypes" hidden>
+            <div class="design-field">
+              <label for="widgetForm">What customers fill out</label>
+              <select id="widgetForm">
+                <option value="calendar">Calendar with open times</option>
+                <option value="standard">Request form, one page</option>
+                <option value="guided">Request form, step by step</option>
+              </select>
+            </div>
+            <div class="design-field">
+              <label for="widgetType">After they book</label>
+              <select id="widgetType"></select>
+            </div>
+            <p class="design-hint" id="widgetTypeHint"></p>
+            <div class="design-field" id="widgetDepositWrap" hidden>
+              <label for="widgetDeposit">Deposit amount ($)</label>
+              <input type="number" id="widgetDeposit" min="1" step="1" inputmode="decimal" />
+            </div>
+            <p class="design-hint">Saves right away. Your Get Bookking booking page uses these too.</p>
+            <p class="design-hint" id="widgetTypeStatus" aria-live="polite"></p>
+          </div>
           <div class="design-field">
             <label for="bookFormStyle">Form style</label>
             <select id="bookFormStyle">
@@ -323,6 +370,65 @@
             <button type="button" class="design-text-btn" id="addReviewBtn">Add review</button>
           </div>
         </div>
+        <div id="panelLook" class="design-panel-body" hidden>
+          <h2>Look</h2>
+          <p class="design-hint">Match the button and calendar to your website.</p>
+          <h3>Button color</h3>
+          <div class="wl-swatches" id="widgetSwatches"></div>
+          <h3><label for="widgetWords">Button words</label></h3>
+          <input type="text" class="wl-input" id="widgetWords" maxlength="30" />
+          <h3>Button shape</h3>
+          <div class="wl-seg" id="widgetShape">
+            <button type="button" data-shape="round">Round</button>
+            <button type="button" data-shape="soft">Soft</button>
+            <button type="button" data-shape="square">Square</button>
+          </div>
+          <h3>Calendar color</h3>
+          <div class="wl-row"><span id="widgetCalLabel">Same as the button</span><label class="wl-change">Change<input type="color" id="widgetCalColor" aria-label="Calendar color" /></label></div>
+          <button type="button" class="design-text-btn" id="widgetCalReset" hidden>Use the button color</button>
+          <h3>Your button</h3>
+          <div class="wl-demo"><span id="widgetSample">Book now</span></div>
+          <h3>Background</h3>
+          <div class="wl-row"><span id="widgetBgLabel">Your theme color</span><label class="wl-change">Change<input type="color" id="widgetBgColor" aria-label="Background color" /></label></div>
+          <button type="button" class="design-text-btn" id="widgetBgReset" hidden>Use my theme color</button>
+          <h3>Top of the popup</h3>
+          <label class="wl-check"><input type="checkbox" id="widgetShowName" /> Shop name</label>
+          <label class="wl-check"><input type="checkbox" id="widgetShowLogo" /> Logo</label>
+          <div class="wl-logo">
+            <div class="design-logo-thumb" data-logo-thumb aria-hidden="true"></div>
+            <button type="button" class="design-btn design-btn--ghost design-btn--small" data-logo-upload>Upload logo</button>
+            <button type="button" class="design-text-btn" data-logo-remove>Remove</button>
+          </div>
+          <p class="design-hint">The same logo as your website and app.</p>
+          <p class="design-hint">Changes show on your website on their own. No need to copy the code again.</p>
+        </div>
+        <div id="panelAdd" class="design-panel-body" hidden>
+          <h2>Add to site</h2>
+          <p class="wa-note"><b>Before you start:</b> check your services, how long each takes, and your hours.</p>
+          <p class="wa-note hidden-unless" id="widgetBookOff" hidden>Your Book page is turned off, so the button won’t show booking. Turn it on under Pages in “our website” mode.</p>
+          <h3>1. Copy your code</h3>
+          <textarea class="wa-code" id="widgetCode" rows="9" readonly spellcheck="false" aria-label="Your booking button code"></textarea>
+          <button type="button" class="design-btn design-btn--save wa-wide" id="widgetCopy">Copy code</button>
+          <h3>2. Paste it on your website</h3>
+          <p class="design-hint">The button shows up exactly where you paste it.</p>
+          <div class="wl-row">WordPress <em>Custom HTML block (WordPress.com may need a Business plan)</em></div>
+          <div class="wl-row">Shopify <em>Custom Liquid section</em></div>
+          <div class="wl-row">Someone else runs it <em>Send them the code</em></div>
+          <p class="design-hint">Any other builder: paste it where you can add HTML. If your plan doesn’t allow code, use the link below instead.</p>
+          <h3>GoDaddy?</h3>
+          <p class="design-hint">Don’t paste the code. Add their own button, name it “Book now”, and link it to your booking link. Set it to open in a new tab.</p>
+          <button type="button" class="design-btn design-btn--ghost wa-wide" id="widgetCopyLink">Copy link</button>
+          <p class="design-hint" id="widgetCopyStatus" aria-live="polite"></p>
+          <h3>3. Check it</h3>
+          <p class="design-hint">Open your website and click Book now. Your calendar should open.</p>
+          <p class="design-hint">You can also use your link in your Instagram bio and Google business profile.</p>
+        </div>
+        <div id="panelHours" class="design-panel-body" hidden>
+          <h2>Hours &amp; time off</h2>
+          <p class="design-hint">Your popup only offers times when you’re open and free.</p>
+          <button type="button" class="design-btn design-btn--save wa-wide" id="widgetHoursOpen">Set hours &amp; time off</button>
+        </div>
+        <p class="wa-note" id="widgetSaveError" hidden>Couldn’t save that change. Check your connection and try again.</p>
         <div id="panelSettings" class="design-panel-body hidden">
           <h2>Your web address</h2>
           <div class="design-address" id="addressBox">
@@ -363,6 +469,8 @@
           <p class="design-hint">Leave the title empty to use your business name. Changes save with the Save button at the top.</p>
         </div>
       </aside>
+
+      <section class="design-wstage" id="widgetStage" aria-label="Booking preview"></section>
 
       <main class="design-canvas-wrap">
         <div class="design-canvas-bar">
@@ -501,8 +609,11 @@
   <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-storage-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-functions-compat.js"></script>
   <script src="js/firebase-config.js"></script>
   <script src="assets/design-palettes.js?v=1"></script>
-  <script src="assets/design-app.js?v=117"></script>
+  <script src="assets/design-hours.js?v=2"></script>
+  <script src="assets/design-widget.js?v=9"></script>
+  <script src="assets/design-app.js?v=121"></script>
 </body>
 </html>

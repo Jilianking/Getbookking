@@ -46,6 +46,12 @@ function parsePath(customHostSlug) {
   var parts = path ? path.split('/') : [];
   var host = (location.hostname || '').toLowerCase();
   var hostTenant = tenantSlugFromBookingHost(host) || (customHostSlug || '');
+  // Widget frame: /{slug}/appointments is the book page, /{slug}/appointments/pay the deposit page.
+  var embedAt = hostTenant && (parts[0] || '').toLowerCase() !== hostTenant.toLowerCase() ? 0 : 1;
+  if ((parts[embedAt] || '').toLowerCase() === 'appointments') {
+    parts.splice(embedAt, 1);
+    if (!parts[embedAt]) parts.splice(embedAt, 0, 'book');
+  }
 
   var tenantSlug = '';
   var memberSlug = '';
@@ -924,6 +930,13 @@ function bkHeroBandHitButtonHtml() {
   return bkColorBandHitButtonHtml();
 }
 
+/** Email and phone fields show the format to type; others show their own hint or label. */
+function fieldPlaceholder(f, fallback) {
+  if (f.type === 'email') return 'you@example.com';
+  if (f.type === 'phone') return '(xxx) xxx-xxxx';
+  return f.placeholder || f.label || fallback || '';
+}
+
 function field(f, services, presel) {
   var key = (f.key||'').replace(/[^a-zA-Z0-9_]/g,'');
   var name = 'f_'+key;
@@ -994,7 +1007,7 @@ function field(f, services, presel) {
     inp = '<textarea id="'+name+'" name="'+name+'" data-key="'+esc(f.key)+'" placeholder="'+esc(f.placeholder || f.label || key)+'"'+req+'></textarea>';
   } else {
     var typ = f.type === 'email' ? 'email' : f.type === 'phone' ? 'tel' : 'text';
-    inp = '<input type="'+typ+'" id="'+name+'" name="'+name+'" data-key="'+esc(f.key)+'" placeholder="'+esc(f.placeholder || f.label || key)+'"'+req+bookingNameFieldAttrs(f)+'>';
+    inp = '<input type="'+typ+'" id="'+name+'" name="'+name+'" data-key="'+esc(f.key)+'" placeholder="'+esc(fieldPlaceholder(f, key))+'"'+req+bookingNameFieldAttrs(f)+'>';
   }
   return lab + inp;
 }
@@ -1269,7 +1282,7 @@ function resolvedWebThemeId(tenant) {
 }
 
 function mapLoadedTenant(id, data, slug) {
-      var row = { id: id, slug: data.slug || slug, displayName: data.displayName, businessName: data.businessName || '', logoUrl: data.logoUrl, tagline: data.tagline,
+      var row = { id: id, bookingWidget: data.bookingWidget || null, slug: data.slug || slug, displayName: data.displayName, businessName: data.businessName || '', logoUrl: data.logoUrl, tagline: data.tagline,
         seoTitle: data.seoTitle || '', seoDescription: data.seoDescription || '',
         canonicalDomain: (data.canonicalDomain || '').toString().trim().toLowerCase(),
         smsEnabled: data.smsEnabled === true,
@@ -1656,7 +1669,9 @@ function init() {
       return;
     }
     applyPreviewThemeOverride(tenant);
+    if (isWidgetFrame()) applyWidgetLook(tenant);
     applyBranding(tenant);
+    if (isWidgetFrame()) paintWidgetHeader(tenant);
     mountPoweredByBadge();
     if (p.isPayPath) {
       document.getElementById('root').innerHTML = depositPayPageHtml(tenant);
@@ -2464,10 +2479,10 @@ function init() {
             // Deposit due: go to the shop's secure payment page (paying confirms the booking).
             var payUrl = res && res.data && res.data.payUrl;
             if (payUrl) {
-              window.location.href = payUrl;
+              window.location.href = isWidgetFrame() ? widgetPayUrl(tenant, payUrl) : payUrl;
               return;
             }
-            var doneHtml = bookingSuccessHtml(tenant);
+            var doneHtml = bookingSuccessHtml(tenant, !!(res && res.data && res.data.confirmed));
             document.getElementById('root').innerHTML = (usesThemedChrome(tenant) || isStudio12Theme(tenant)) ? doneHtml : '<div class="container">' + doneHtml + '</div>';
             applyBranding(tenant);
             if (usesThemedChrome(tenant) || isStudio12Theme(tenant)) bindTattooSidebar();

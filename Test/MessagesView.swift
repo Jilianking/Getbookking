@@ -67,7 +67,11 @@ struct MessagesView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
+            // Wide screens (iPhone Duo unfolded): list on the left, open conversation on the right.
+            GeometryReader { geo in
+            let wide = geo.size.width >= 700
+            let listWidth: CGFloat = 320
+            ZStack(alignment: .topLeading) {
                 VStack(spacing: 0) {
                     AppFilterChipBar(
                         filters: MessageInboxChannel.allCases.map { (filter: $0, title: $0.title) },
@@ -177,8 +181,10 @@ struct MessagesView: View {
                         )
                     }
                 }
-                .allowsHitTesting(selectedThreadId == nil)
-                .accessibilityHidden(selectedThreadId != nil)
+                .frame(width: wide ? listWidth : nil)
+                .frame(maxWidth: wide ? listWidth : .infinity, alignment: .leading)
+                .allowsHitTesting(wide || selectedThreadId == nil)
+                .accessibilityHidden(!wide && selectedThreadId != nil)
 
                 if let threadId = selectedThreadId {
                     MessageThreadView(
@@ -193,9 +199,17 @@ struct MessagesView: View {
                             pendingThreadComposerDraft = ""
                         }
                     )
+                    .padding(.leading, wide ? listWidth : 0)
                     .transition(.move(edge: .trailing))
                     .zIndex(1)
+                } else if wide {
+                    Text("Select a conversation")
+                        .font(.subheadline)
+                        .foregroundStyle(AppDesign.textSecondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(.leading, listWidth)
                 }
+            }
             }
             .appScreenBackground()
             .appNavigationChrome()

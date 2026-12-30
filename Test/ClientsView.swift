@@ -49,13 +49,21 @@ struct ClientsView: View {
                             Section(header: sectionHeader(section.letter)) {
                                 ForEach(section.clients) { client in
                                     if let clientId = client.id {
-                                        NavigationLink(value: clientId) {
+                                        // The row draws its own arrow, so the link sits behind it invisibly
+                                        // instead of adding the list's second arrow.
+                                        ZStack {
                                             ClientRow(client: client)
+                                            NavigationLink(value: clientId) { EmptyView() }
+                                                .opacity(0)
                                         }
                                     } else {
                                         ClientRow(client: client)
                                     }
                                 }
+                                // The row is already a card, so the list's own white band and divider
+                                // lines behind it only show up as rough edges on wide screens.
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
                             }
                         }
                     }

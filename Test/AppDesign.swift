@@ -161,6 +161,12 @@ extension View {
         background(AppDesign.background)
     }
 
+    /// Keeps content centered at a comfortable width on wide screens (iPhone Duo unfolded, iPad).
+    /// On a normal phone the screen is narrower than `maxWidth`, so nothing changes.
+    func readableWidth(_ maxWidth: CGFloat = 560) -> some View {
+        frame(maxWidth: maxWidth).frame(maxWidth: .infinity)
+    }
+
     func appListSurface() -> some View {
         scrollContentBackground(.hidden)
             .background(AppDesign.background)

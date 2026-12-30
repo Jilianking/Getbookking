@@ -72,6 +72,27 @@ function isShopCalendar(tenant) {
 }
 
 /**
+ * "Instant book": the start time for a booking that can be confirmed without the shop, or null.
+ * The time must be ahead of now, inside open hours and clear of blocked time. Anything else
+ * stays a request for the shop to look at. (Other bookings are checked by reserveShopSlot.)
+ */
+function instantStart(tenant, bookingData, serviceMinutes, now = new Date()) {
+  const date = String(bookingData.scheduledDate || "");
+  const start = bookingData.scheduledStartMin;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(start)) return null;
+  const tz = occ.tenantTimeZone(tenant);
+  const startDate = occ.instantFromIsoAndMin(date, start, tz);
+  if (!startDate || startDate.getTime() <= now.getTime()) return null;
+  if (date > occ.addDaysToIso(occ.isoDateInTz(now, tz), HORIZON_DAYS)) return null;
+  if (occ.isFullDayBlocked(tenant, date)) return null;
+  const end = start + (serviceMinutes > 0 ? serviceMinutes : DEFAULT_MINUTES);
+  const day = occ.daySchedule(tenant, date);
+  if (day.closed || !day.ranges.some((r) => start >= r.openMin && end <= r.closeMin)) return null;
+  if (occ.partialBlocks(tenant, date).some((b) => start < b.endMin && b.startMin < end)) return null;
+  return startDate;
+}
+
+/**
  * Save a non-charter web booking. When it has a date and time, it is saved only if that time
  * is still free for the same artist; otherwise the client is asked to pick another time.
  */
@@ -175,4 +196,4 @@ function registerShopSlotFunctions(exportsObj, deps) {
     });
 }
 
-module.exports = { registerShopSlotFunctions, reserveShopSlot, isShopCalendar, slotOf, overlaps };
+module.exports = { registerShopSlotFunctions, reserveShopSlot, isShopCalendar, slotOf, overlaps, instantStart };

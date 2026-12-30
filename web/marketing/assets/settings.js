@@ -1583,6 +1583,8 @@
     }).then(function (tenantSnap) {
       if (!tenantSnap) return;
       state.tenant = tenantSnap.exists ? (tenantSnap.data() || {}) : {};
+      // Design's "Set your hours" link opens straight on Scheduling & hours.
+      if (!state.stack.length && /[?&]open=schedule(&|$)/.test(location.search)) state.stack.push("schedule");
       paint();
     }).catch(function (err) {
       $("hubRows").textContent = callableError(err);

@@ -12,6 +12,8 @@ if (/(?:^|[?&])bk_design=1(?:&|$)/.test(location.search || '')) {
   document.documentElement.classList.add('bk-design-mode');
 }
 
+if (isWidgetFrame()) startWidgetFrame();
+
 if (typeof firebase === 'undefined' || typeof firebaseConfig === 'undefined') {
   document.getElementById('root').innerHTML = '<div class="container"><div class="card"><p class="error">Firebase failed to load.</p></div></div>';
   return;

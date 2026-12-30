@@ -1,6 +1,7 @@
 [
   "00-setup.js",
   "core.js",
+  "widget-frame.js",
   "styles.js",
   "sections.js",
   "blocks.js",

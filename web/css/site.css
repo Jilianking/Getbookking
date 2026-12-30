@@ -3480,3 +3480,17 @@ html.bk-cart-off.bk-design-mode #bk-shop-nav-cart { display: none !important; }
   .stonecut-page .stonecut-nav.scrolled .stonecut-logo-wordmark .bk-nav-name,
   .stonecut-page .stonecut-nav.scrolled .stonecut-logo-wordmark .bk-nav-name [data-edit-key] { font-size: .85em !important; white-space: normal !important; line-height: 1.1 !important; }
 }
+
+    /* Booking widget on another website (/{slug}/embed): the form only, as tall as its content. */
+    #bk-widget-head { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 8px 16px 0; text-align: center; color: var(--bk-fg); }
+    #bk-widget-head img { max-height: 56px; max-width: 200px; object-fit: contain; }
+    #bk-widget-head h1 { margin: 0; font-size: 22px; line-height: 1.25; }
+    html.bk-widget, html.bk-widget body { height: auto !important; min-height: 0 !important; overflow-x: hidden; }
+    html.bk-widget #root, html.bk-widget #root > div,
+    html.bk-widget .container, html.bk-widget .booking-page-band { min-height: 0 !important; }
+    html.bk-widget #root nav,
+    html.bk-widget #root footer,
+    html.bk-widget .tattoo-sidebar,
+    html.bk-widget .booking-page-header,
+    html.bk-widget .luxe-contact { display: none !important; }
+    html.bk-widget .booking-page-band { padding-top: 16px !important; padding-bottom: 8px !important; }

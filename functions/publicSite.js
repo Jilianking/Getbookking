@@ -13,6 +13,7 @@ const PUBLIC_SITE_KEYS = [
   "displayName",
   "businessName",
   "logoUrl",
+  "bookingWidget",
   "tagline",
   "smsEnabled",
   "smsStatus",

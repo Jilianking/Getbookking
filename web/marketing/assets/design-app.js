@@ -1566,6 +1566,7 @@
     if (!state.tenant.logoUrl && !state.tenant.webHeaderBrand) updates.webHeaderBrand = 'both';
     await persistTenant(updates);
     fillLogo();
+    if (widgetUi) widgetUi.render();
     postHeaderBrand();
     setStatus('Logo uploaded', 'is-ok');
   }
@@ -1604,6 +1605,7 @@
           onConfirm: async function () {
             await persistTenant({ logoUrl: '', webHeaderBrand: 'name' });
             fillLogo();
+            if (widgetUi) widgetUi.render();
             postHeaderBrand();
           }
         });
@@ -3887,6 +3889,7 @@
   function commitFields(fields) {
     queueUpdate({ formSchema: fields.map(toFirestoreField) });
     syncBookFieldsSummary();
+    if (widgetUi) widgetUi.render();
   }
 
   function reviewsForEdit() {
@@ -4003,6 +4006,8 @@
           if (!field.key) field.key = slugifyField(field.label, fields, index);
         } else if (kind === 'type') {
           field.type = input.value;
+          // The old hint belonged to the old type.
+          field.placeholder = '';
         } else if (kind === 'required') {
           field.required = !!input.checked;
         } else if (kind === 'options') {
@@ -4742,6 +4747,7 @@
     renderFieldsEditor();
     renderServices();
     renderReviews();
+    if (widgetUi) widgetUi.render();
     if ($('panelMeta') && state.panel === 'booking') {
       var count = state.booking.services.length;
       $('panelMeta').textContent = count ? (count + (count === 1 ? ' service' : ' services')) : '';
@@ -4791,6 +4797,9 @@
     if ($('bookSubmitColorText') && document.activeElement !== $('bookSubmitColorText')) $('bookSubmitColorText').value = clean;
     queueUpdate({ webButtonColors: map });
   }
+
+  // "Using my own website": the choice screen and its tools (design-widget.js).
+  var widgetUi = null;
 
   function bindBookingPanel() {
     if ($('bookFormStyle')) {
@@ -4888,6 +4897,7 @@
     loadBookingServices();
     loadShopProducts();
     showGate('designApp');
+    widgetUi.start();
     requestAnimationFrame(function () { syncEditBar(); });
     loadPreview();
   }
@@ -4898,6 +4908,7 @@
     bindPalettes();
     bindTextBoxButton();
     bindBookingPanel();
+    widgetUi = window.BkDesignWidget({ state: state, db: db, setPanel: setPanel, normalizeHex: normalizeHex, fillLogo: fillLogo, fields: fieldsForEdit });
     bindConfirmModal();
     if ($('sectionDoneBtn')) {
       $('sectionDoneBtn').addEventListener('click', function () {

@@ -192,12 +192,14 @@ function bookingNameFieldAttrs(f) {
 /** `/book` submit — keyed on all templates except Charter. */
 function bookingSubmitButtonHtml(tenant, extraAttrs) {
   extraAttrs = extraAttrs || '';
+  var instant = String((tenant && tenant.workflow && tenant.workflow.confirmationType) || '').toLowerCase() === 'instant_book';
+  var words = instant ? 'Book now' : 'Request booking';
   if (isCharterTheme(tenant)) {
     return '<button type="submit" class="booking-submit" data-cta-key="wc.book.submit"' + extraAttrs + '>' +
-      wcSpan(tenant, 'wc.book.submit', 'Request booking') + '</button>';
+      wcSpan(tenant, 'wc.book.submit', words) + '</button>';
   }
   return '<button type="submit" class="booking-submit" data-cta-key="wc.book.submit"' + extraAttrs + '>' +
-    wcSpan(tenant, 'wc.book.submit', 'Request booking') + '</button>';
+    wcSpan(tenant, 'wc.book.submit', words) + '</button>';
 }
 
 /** Minimal footer for /book when theme has no site footer (e.g. default tattoo). */
@@ -286,6 +288,8 @@ function bookingModeResolved(tenant) {
   }
   if (!tenant) return 'form';
   if (isCharterPlan(tenant) || isCharterTheme(tenant)) return 'calendar_slots';
+  // Instant book needs an exact time, so it always books by calendar.
+  if (String((tenant.workflow && tenant.workflow.confirmationType) || '').toLowerCase() === 'instant_book') return 'calendar_slots';
   // Any of these fields can flip calendar — do not let a stale "form" win over calendar_slots.
   var candidates = [];
   if (tenant.workflow && tenant.workflow.bookingMode != null && tenant.workflow.bookingMode !== '') {
@@ -535,7 +539,11 @@ function formCalendarWizardHtml(tenant, fields, services, presel, provider) {
       '<div class="booking-cal-times-block" data-cal-times-block hidden>' +
         '<p class="booking-cal-day-title" data-cal-day-heading>Pick a time</p>' +
         '<div class="booking-cal-slots" data-cal-slots></div>' +
-        '<p class="booking-cal-hint">Times follow studio hours. We’ll confirm your appointment after you request.</p>' +
+        '<p class="booking-cal-hint">' +
+          (String((tenant && tenant.workflow && tenant.workflow.confirmationType) || '').toLowerCase() === 'instant_book'
+            ? 'Times follow opening hours. Your appointment is confirmed when you book.'
+            : 'Times follow opening hours. We’ll confirm your appointment after you request.') +
+        '</p>' +
       '</div>' +
     '</div>';
   panelIdx++;
@@ -550,7 +558,11 @@ function formCalendarWizardHtml(tenant, fields, services, presel, provider) {
     '<div class="booking-cal-panel" data-cal-panel="' + panelIdx + '" data-cal-kind="summary" hidden>' +
       '<p class="booking-cal-day-title">Review</p>' +
       '<dl class="booking-cal-summary" data-cal-summary></dl>' +
-      '<p class="booking-cal-hint" data-cal-deposit-note>No payment is collected on this step — we confirm by message. Deposits (if required) are arranged after we accept.</p>' +
+      '<p class="booking-cal-hint" data-cal-deposit-note>' +
+        (String((tenant && tenant.workflow && tenant.workflow.confirmationType) || '').toLowerCase() === 'instant_book'
+          ? 'No payment is collected on this step. Your appointment is confirmed when you book.'
+          : 'No payment is collected on this step — we confirm by message. Deposits (if required) are arranged after we accept.') +
+      '</p>' +
     '</div>';
 
   return {
@@ -623,10 +635,20 @@ function setupCalendarBookingForm(fm, tenant, services) {
   }
   function openSlots(date) {
     var slots = calendarSlotsForDay(tenant, date, 30);
+    var dur = serviceMinutes();
+    // The whole service has to fit before closing and clear of blocked time.
+    if (!isCharterPlan(tenant)) {
+      var ranges = calendarDaySchedule(tenant, date).ranges;
+      var blocks = calendarPartialBlocksForDay(tenant, date);
+      slots = slots.filter(function(sl) {
+        return !calendarStartOverlapsBlock(sl.min, dur, blocks) && ranges.some(function(r) {
+          return sl.min >= r.openMin && sl.min + dur <= r.closeMin;
+        });
+      });
+    }
     if (!busy.length) return slots;
     var iso = isoOf(date);
     var who = (staffInput && staffInput.value) || '';
-    var dur = serviceMinutes();
     return slots.filter(function(sl) {
       for (var i = 0; i < busy.length; i++) {
         var b = busy[i];
@@ -1157,7 +1179,7 @@ function guidedFieldHtml(f, services, presel) {
   }
   var typ = f.type === 'email' ? 'email' : f.type === 'phone' ? 'tel' : 'text';
   return '<label class="booking-guided-field-label" for="' + name + '">' + label + '</label>' +
-    '<input class="field-input" type="' + typ + '" id="' + name + '" name="' + name + '" data-key="' + esc(key) + '" data-field-label="' + esc(f.label || key) + '" placeholder="' + esc(f.placeholder || f.label || key) + '"' + req + bookingNameFieldAttrs(f) + '>';
+    '<input class="field-input" type="' + typ + '" id="' + name + '" name="' + name + '" data-key="' + esc(key) + '" data-field-label="' + esc(f.label || key) + '" placeholder="' + esc(fieldPlaceholder(f, key)) + '"' + req + bookingNameFieldAttrs(f) + '>';
 }
 
 function formGuidedFieldsHtml(fields, services, presel, skipService) {
@@ -1264,7 +1286,7 @@ function guidedSheetFieldBodyHtml(f) {
     '</div>';
   }
   var typ = f.type === 'email' ? 'email' : f.type === 'phone' ? 'tel' : 'text';
-  return '<input class="field-input" type="' + typ + '" id="' + name + '_sheet" data-sheet-input data-key="' + esc(key) + '" placeholder="' + esc(f.placeholder || f.label || '') + '">';
+  return '<input class="field-input" type="' + typ + '" id="' + name + '_sheet" data-sheet-input data-key="' + esc(key) + '" placeholder="' + esc(fieldPlaceholder(f)) + '">';
 }
 
 function formGuidedProjectMobileHtml(projectFields, services, presel) {
@@ -1364,7 +1386,7 @@ function guidedWizardProgressHtml(totalSteps) {
 }
 
 function guidedStepDefaultTitle(tenant, key) {
-  var industry = String((tenant && tenant.industry) || 'custom').trim().toLowerCase();
+  var industry = isWidgetFrame() ? 'custom' : String((tenant && tenant.industry) || 'custom').trim().toLowerCase();
   var defaults = {
     custom: { service: 'Service', project: 'Project details', contact: 'About you', confirm: 'Confirm' },
     barber: { service: 'Service', project: 'Cut', contact: 'You', confirm: 'Confirm' },
@@ -1538,7 +1560,7 @@ function guidedPanelNeedsContinueBtn(panel) {
 
 function formSchemaPhoneMeta(fm) {
   var label = 'Mobile phone';
-  var placeholder = '(555) 123-4567';
+  var placeholder = '(xxx) xxx-xxxx';
   var required = true;
   try {
     var enc = fm.getAttribute('data-guided-form-schema-encoded');
@@ -1547,7 +1569,6 @@ function formSchemaPhoneMeta(fm) {
       for (var i = 0; i < fields.length; i++) {
         if (fields[i].key === 'phone') {
           if (fields[i].label) label = String(fields[i].label);
-          if (fields[i].placeholder) placeholder = String(fields[i].placeholder);
           required = fields[i].required !== false;
           break;
         }
@@ -1999,10 +2020,12 @@ function setupGuidedBookingForm(fm, initDropzonesFn) {
 }
 
 /** Thank-you view after booking: large business name + confirmation (tattoo matches /book layout). */
-function bookingSuccessHtml(tenant) {
+function bookingSuccessHtml(tenant, confirmed) {
   var name = esc(tenantSiteDisplayName(tenant, 'Thank you'));
-  var lead = '✓ Request received';
-  var detail = 'Thanks for reaching out. We\'ll review your details and get back to you soon.';
+  var lead = confirmed ? '✓ You\'re booked' : '✓ Request received';
+  var detail = confirmed
+    ? 'Your appointment is confirmed. See you then.'
+    : 'Thanks for reaching out. We\'ll review your details and get back to you soon.';
   if (isStudio12Theme(tenant)) {
     return '' +
       '<div class="tattoo-page studio12-page studio12-sub" style="' + tenantPageStyle(tenant, 'page') + '">' +

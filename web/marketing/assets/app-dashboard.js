@@ -1949,6 +1949,9 @@
     var d = day || (edit && edit.date ? new Date(edit.date + "T00:00:00") : calState.day || startOfDay(new Date()));
     $("calBlockTitle").textContent = edit ? "Blocked time" : "Block time";
     $("calBlockDate").value = isoDate(d);
+    $("calBlockEndDate").value = isoDate(d);
+    calState.blockStartWas = isoDate(d);
+    setUpBlockScope(calState.blockEdit);
     var allDay = !!(edit && edit.kind === "day");
     $("calBlockAllDay").checked = allDay;
     var startMin = edit && edit.kind === "range" ? edit.startMin : 12 * 60;
@@ -1964,19 +1967,124 @@
     setBlockSheetOpen(true);
   }
 
+  var BLOCK_MAX_DAYS = 180;
+
+  function shiftYmd(ymd, days) {
+    var d = new Date(ymd + "T12:00:00");
+    d.setDate(d.getDate() + days);
+    return isoDate(d);
+  }
+
+  /** The saved entry on a date that matches the one being edited (same kind, hours and label). */
+  function blockTwinOn(edit, ymd) {
+    var day = new Date(ymd + "T00:00:00");
+    if (edit.kind === "day") {
+      return isDayBlocked(day) && dayOffLabel(day) === (edit.label || "") ? { kind: "day", date: ymd } : null;
+    }
+    var hit = blockedRangesOn(day).filter(function (r) {
+      return r.startMin === edit.startMin && r.endMin === edit.endMin && r.label === (edit.label || "");
+    })[0];
+    return hit ? { kind: "range", date: ymd, id: hit.id } : null;
+  }
+
+  /** Back-to-back days that match are one run, such as a week of vacation. */
+  function blockRun(edit) {
+    var run = [{ kind: edit.kind, date: edit.date, id: edit.id }];
+    [-1, 1].forEach(function (step) {
+      for (var i = 1; i < BLOCK_MAX_DAYS; i++) {
+        var twin = blockTwinOn(edit, shiftYmd(edit.date, step * i));
+        if (!twin) break;
+        if (step < 0) run.unshift(twin);
+        else run.push(twin);
+      }
+    });
+    return run;
+  }
+
+  function setUpBlockScope(edit) {
+    calState.blockRun = edit ? blockRun(edit) : [];
+    var many = calState.blockRun.length > 1;
+    $("calBlockScope").classList.toggle("hidden", !many);
+    document.querySelector('input[name="calBlockScope"][value="day"]').checked = true;
+    if (many) $("calBlockScopeAll").textContent = "All " + calState.blockRun.length + " days";
+  }
+
+  function blockScopeAll() {
+    var all = document.querySelector('input[name="calBlockScope"][value="all"]');
+    return !!(all && all.checked && (calState.blockRun || []).length > 1);
+  }
+
+  /** The saved entries that Save replaces and Delete removes. */
+  function blockTargets() {
+    var edit = calState.blockEdit;
+    if (!edit) return [];
+    return blockScopeAll() ? calState.blockRun : [edit];
+  }
+
+  function syncBlockScope() {
+    var edit = calState.blockEdit;
+    if (!edit) return;
+    var run = calState.blockRun;
+    var start = blockScopeAll() ? run[0].date : edit.date;
+    $("calBlockDate").value = start;
+    $("calBlockEndDate").value = blockScopeAll() ? run[run.length - 1].date : edit.date;
+    calState.blockStartWas = start;
+    paintBlockOverlap();
+  }
+
+  /** Moving the start date keeps the same number of days. */
+  function syncBlockDates(ev) {
+    var start = $("calBlockDate").value;
+    var end = $("calBlockEndDate");
+    if (ev && ev.target === $("calBlockDate") && start && end.value && calState.blockStartWas) {
+      var span = Math.round((new Date(end.value + "T12:00:00") - new Date(calState.blockStartWas + "T12:00:00")) / 86400000);
+      end.value = shiftYmd(start, Math.max(0, span));
+    }
+    calState.blockStartWas = start;
+  }
+
+  function blockDays(f) {
+    var days = [];
+    for (var d = f.date; d <= f.endDate && days.length < BLOCK_MAX_DAYS; d = shiftYmd(d, 1)) days.push(d);
+    return days;
+  }
+
+  /** The shop's lists without the given entries. */
+  function withoutBlocks(targets) {
+    var tenant = (calState.session && calState.session.tenant) || {};
+    var ids = {};
+    var offDays = {};
+    targets.forEach(function (t) {
+      if (t.kind === "range") ids[t.id] = true;
+      else offDays[t.date] = true;
+    });
+    var labels = Object.assign({}, tenant.blockedDateLabels || {});
+    Object.keys(offDays).forEach(function (d) { delete labels[d]; });
+    return {
+      ranges: (Array.isArray(tenant.blockedTimeRanges) ? tenant.blockedTimeRanges : [])
+        .filter(function (r) { return !ids[String(r.id || "")]; }),
+      days: (Array.isArray(tenant.blockedDates) ? tenant.blockedDates : [])
+        .filter(function (d) { return !offDays[d]; }),
+      labels: labels
+    };
+  }
+
   function readBlockForm() {
     var dateVal = $("calBlockDate").value;
     if (!dateVal) return { error: "Pick a date." };
+    var endDate = $("calBlockEndDate").value || dateVal;
+    if (endDate < dateVal) return { error: "The end date can't be before the start date." };
+    if (endDate >= shiftYmd(dateVal, BLOCK_MAX_DAYS)) return { error: "Block up to " + BLOCK_MAX_DAYS + " days at a time." };
     var allDay = $("calBlockAllDay").checked;
     var label = $("calBlockLabel").value.trim().slice(0, 40);
-    if (allDay) return { date: dateVal, allDay: true, label: label };
+    if (allDay) return { date: dateVal, endDate: endDate, allDay: true, label: label };
     var a = $("calBlockStart").value;
     var b = $("calBlockEnd").value;
     if (!a || !b) return { error: "Pick a start and end time." };
     var startMin = parseInt(a.split(":")[0], 10) * 60 + parseInt(a.split(":")[1], 10);
     var endMin = parseInt(b.split(":")[0], 10) * 60 + parseInt(b.split(":")[1], 10);
     if (endMin <= startMin) return { error: "The end time has to be after the start time." };
-    return { date: dateVal, allDay: false, startMin: startMin, endMin: endMin, label: label };
+    return { date: dateVal, endDate: endDate, allDay: false, startMin: startMin, endMin: endMin, label: label };
   }
 
   function paintBlockOverlap() {
@@ -1985,9 +2093,9 @@
     var f = readBlockForm();
     var session = calState.session;
     if (f.error || !session) { el.classList.add("hidden"); return; }
-    var day = new Date(f.date + "T00:00:00");
     var hits = occupyingAll(session).filter(function (b) {
-      if (!sameDay(b.start, day)) return false;
+      var on = isoDate(b.start);
+      if (on < f.date || on > f.endDate) return false;
       if (f.allDay) return true;
       var s0 = b.start.getHours() * 60 + b.start.getMinutes();
       return s0 < f.endMin && s0 + b.durationMinutes > f.startMin;
@@ -2031,26 +2139,26 @@
       err.classList.remove("hidden");
       return;
     }
-    var tenant = session.tenant || {};
-    var ranges = (Array.isArray(tenant.blockedTimeRanges) ? tenant.blockedTimeRanges : []).slice();
-    var days = (Array.isArray(tenant.blockedDates) ? tenant.blockedDates : []).slice();
-    var labels = Object.assign({}, tenant.blockedDateLabels || {});
     var edit = calState.blockEdit;
+    var targets = blockTargets();
     // Remove the version being edited, then add the new one.
-    if (edit && edit.kind === "range") ranges = ranges.filter(function (r) { return String(r.id || "") !== edit.id; });
-    if (edit && edit.kind === "day") {
-      days = days.filter(function (d) { return d !== edit.date; });
-      delete labels[edit.date];
-    }
-    if (f.allDay) {
-      if (days.indexOf(f.date) === -1) days.push(f.date);
-      days.sort();
-      if (f.label) labels[f.date] = f.label;
-    } else {
-      var entry = { id: edit && edit.kind === "range" ? edit.id : newBlockId(), date: f.date, startMin: f.startMin, endMin: f.endMin };
+    var next = withoutBlocks(targets);
+    var ranges = next.ranges;
+    var days = next.days;
+    var labels = next.labels;
+    blockDays(f).forEach(function (date, index) {
+      if (f.allDay) {
+        if (days.indexOf(date) === -1) days.push(date);
+        if (f.label) labels[date] = f.label;
+        return;
+      }
+      // Keep the id when the same entry is only being changed.
+      var keep = edit && edit.kind === "range" && targets.length === 1 && index === 0;
+      var entry = { id: keep ? edit.id : newBlockId(), date: date, startMin: f.startMin, endMin: f.endMin };
       if (f.label) entry.label = f.label;
       ranges.push(entry);
-    }
+    });
+    days.sort();
     calState.blockBusy = true;
     $("calBlockSave").disabled = true;
     $("calBlockDelete").disabled = true;
@@ -2077,15 +2185,10 @@
     var edit = calState.blockEdit;
     var session = calState.session;
     if (!edit || !session || calState.blockBusy) return;
-    var tenant = session.tenant || {};
-    var ranges = (Array.isArray(tenant.blockedTimeRanges) ? tenant.blockedTimeRanges : []).filter(function (r) {
-      return !(edit.kind === "range" && String(r.id || "") === edit.id);
-    });
-    var days = (Array.isArray(tenant.blockedDates) ? tenant.blockedDates : []).filter(function (d) {
-      return !(edit.kind === "day" && d === edit.date);
-    });
-    var labels = Object.assign({}, tenant.blockedDateLabels || {});
-    if (edit.kind === "day") delete labels[edit.date];
+    var next = withoutBlocks(blockTargets());
+    var ranges = next.ranges;
+    var days = next.days;
+    var labels = next.labels;
     calState.blockBusy = true;
     $("calBlockSave").disabled = true;
     $("calBlockDelete").disabled = true;
@@ -2908,7 +3011,15 @@
     if (blockDel) blockDel.addEventListener("click", deleteBlock);
     var blockAll = $("calBlockAllDay");
     if (blockAll) blockAll.addEventListener("change", syncBlockAllDay);
-    ["calBlockDate", "calBlockStart", "calBlockEnd"].forEach(function (id) {
+    // Registered first, so the overlap note is worked out from the adjusted dates.
+    ["calBlockDate", "calBlockEndDate"].forEach(function (id) {
+      var el = $(id);
+      if (el) el.addEventListener("change", syncBlockDates);
+    });
+    [].forEach.call(document.querySelectorAll('input[name="calBlockScope"]'), function (el) {
+      el.addEventListener("change", syncBlockScope);
+    });
+    ["calBlockDate", "calBlockEndDate", "calBlockStart", "calBlockEnd"].forEach(function (id) {
       var el = $(id);
       if (el) el.addEventListener("change", paintBlockOverlap);
     });

@@ -32,6 +32,8 @@ const SHELL_COPY = path.join(ROOT, "functions", "siteShell.html");
 const TITLED_PAGES = [
   { file: path.join(ROOT, "web", "pay.html"), title: "Pay your deposit", description: "Secure payment to hold your booking." },
   { file: path.join(ROOT, "web", "pay-balance.html"), title: "Pay your balance", description: "Secure payment for your booking." },
+  // The booking widget's frame on other websites (web/marketing/widget.js).
+  { file: path.join(ROOT, "web", "embed.html"), title: "Book online", description: "Book online." },
 ];
 
 function titledPage(indexHtml, page) {

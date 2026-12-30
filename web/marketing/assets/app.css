@@ -4036,3 +4036,7 @@ a.app-msg-igcapbox:focus-visible { outline: 2px solid #8a5a2b; outline-offset: -
 }
 .app-media-viewer-pill.hidden { display: none; }
 @media (max-width: 640px) { .app-media-viewer-nav { display: none; } }
+
+.app-block-scope { display: flex; gap: 18px; border: 0; padding: 0; margin: 0 0 12px; font-size: 14px; }
+.app-block-scope.hidden { display: none; }
+.app-block-scope label { display: flex; align-items: center; gap: 7px; cursor: pointer; }

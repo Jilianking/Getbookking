@@ -826,10 +826,13 @@ struct InsightsBarChart: View {
                 }
             }
             .chartXAxis {
-                AxisMarks(values: labelKeys) { v in
-                    AxisValueLabel {
-                        if let k = v.as(String.self), let i = Int(k), i < buckets.count {
-                            Text(buckets[i].label).font(.caption2)
+                // Every bar gets a mark, but only ~5 of them draw a label,
+                // so dates never pile up on a wide or narrow screen.
+                AxisMarks(values: .automatic) { v in
+                    if let k = v.as(String.self), let i = Int(k), i < buckets.count,
+                       labelKeys.contains(k) {
+                        AxisValueLabel(collisionResolution: .disabled) {
+                            Text(buckets[i].label).font(.caption2).lineLimit(1).fixedSize()
                         }
                     }
                 }

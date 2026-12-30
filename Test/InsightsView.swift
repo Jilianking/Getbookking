@@ -16,6 +16,8 @@ struct InsightsView: View {
     /// Booked ahead: 0 = deposits + services, 1 = deposits paid, 2 = services still due.
     @State private var aheadMode = 0
     @State private var showReport = false
+    @State private var contentWidth: CGFloat = 0
+    private var wideContent: Bool { contentWidth >= 700 }
 
     // MARK: Redesign helpers
 
@@ -237,6 +239,28 @@ struct InsightsView: View {
         }
     }
 
+    private func tileButton(_ t: Tile, proxy: ScrollViewProxy, fillWidth: Bool) -> some View {
+        Button {
+            withAnimation { proxy.scrollTo(t.anchor, anchor: .top) }
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(t.label).font(.caption).foregroundStyle(AppDesign.textSecondary)
+                Text(t.value).font(.title3.weight(.bold)).foregroundStyle(AppDesign.textPrimary)
+                if let sub = t.sub {
+                    Text(sub).font(.caption2).foregroundStyle(AppDesign.textSecondary)
+                } else if t.points != nil {
+                    InsightsPointsLabel(pts: t.points, lowerIsBetter: t.lowerIsBetter)
+                } else {
+                    InsightsChangeLabel(pct: t.change, lowerIsBetter: t.lowerIsBetter)
+                }
+            }
+            .frame(minWidth: 104, maxWidth: fillWidth ? .infinity : nil, alignment: .leading)
+            .padding(12)
+            .appCard()
+        }
+        .buttonStyle(.plain)
+    }
+
     private let doneColor = AppDesign.accentGreen
     private let cancelColor = Color(hex: "#C9B8A0")
     private let noShowColor = Color(hex: "#A3432F")
@@ -247,31 +271,23 @@ struct InsightsView: View {
         let cmpLabel = viewModel.compare.shortLabel
         ScrollViewReader { proxy in
             VStack(alignment: .leading, spacing: 12) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
+                if wideContent {
+                    // Wide screens (iPhone Duo open): wrap the tiles so all of them show without scrolling.
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 10, alignment: .top)], alignment: .leading, spacing: 10) {
                         ForEach(tiles) { t in
-                            Button {
-                                withAnimation { proxy.scrollTo(t.anchor, anchor: .top) }
-                            } label: {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(t.label).font(.caption).foregroundStyle(AppDesign.textSecondary)
-                                    Text(t.value).font(.title3.weight(.bold)).foregroundStyle(AppDesign.textPrimary)
-                                    if let sub = t.sub {
-                                        Text(sub).font(.caption2).foregroundStyle(AppDesign.textSecondary)
-                                    } else if t.points != nil {
-                                        InsightsPointsLabel(pts: t.points, lowerIsBetter: t.lowerIsBetter)
-                                    } else {
-                                        InsightsChangeLabel(pct: t.change, lowerIsBetter: t.lowerIsBetter)
-                                    }
-                                }
-                                .frame(minWidth: 104, alignment: .leading)
-                                .padding(12)
-                                .appCard()
-                            }
-                            .buttonStyle(.plain)
+                            tileButton(t, proxy: proxy, fillWidth: true)
                         }
                     }
                     .padding(.horizontal, 16)
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(tiles) { t in
+                                tileButton(t, proxy: proxy, fillWidth: false)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                    }
                 }
 
                 if canSeeMoney {
@@ -498,6 +514,13 @@ struct InsightsView: View {
                 .padding(.horizontal, 16)
             }
         }
+        .background(
+            GeometryReader { g in
+                Color.clear
+                    .onAppear { contentWidth = g.size.width }
+                    .onChange(of: g.size.width) { _, w in contentWidth = w }
+            }
+        )
     }
 
     var body: some View {

@@ -29,6 +29,7 @@ struct LoginView: View {
                 .padding(.bottom, 24)
             }
             .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
             .appScreenBackground()
             // No navigation bar: it would push the crown and name lower than on the welcome screen.
             .toolbar(.hidden, for: .navigationBar)
@@ -147,6 +148,7 @@ struct LoginView: View {
         .padding(24)
         .appCard()
         .padding(.horizontal, 24)
+        .readableWidth(520)
     }
 
     private func openMarketingForgotPassword() {

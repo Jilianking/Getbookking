@@ -48,6 +48,8 @@ struct CalendarView: View {
 
     var body: some View {
         NavigationView {
+            GeometryReader { geo in
+            let contentWidth = geo.size.width
             ScrollView {
                 VStack(spacing: 0) {
                     AppScreenTitle(title: sectionTitle)
@@ -110,14 +112,33 @@ struct CalendarView: View {
                     .padding(.bottom, 12)
 
                     if viewMode == .month {
-                        MonthCalendarGrid(
-                            displayedMonth: $displayedMonth,
-                            selectedDate: $selectedDate,
-                            eventsByDay: eventsByDay
-                        )
-                        .padding(.bottom, 16)
+                        // Wide screens (iPhone Duo unfolded): month on the left, the day's
+                        // appointments on the right so they don't fall below the fold.
+                        // A normal phone is too narrow for this, so it keeps the stacked layout.
+                        if contentWidth >= 700 {
+                            HStack(alignment: .top, spacing: 8) {
+                                MonthCalendarGrid(
+                                    displayedMonth: $displayedMonth,
+                                    selectedDate: $selectedDate,
+                                    eventsByDay: eventsByDay
+                                )
+                                .frame(width: min(520, contentWidth * 0.5))
+                                .padding(.bottom, 16)
 
-                        appointmentsSection
+                                ScrollView { appointmentsSection }
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: max(320, geo.size.height - 280))
+                            }
+                        } else {
+                            MonthCalendarGrid(
+                                displayedMonth: $displayedMonth,
+                                selectedDate: $selectedDate,
+                                eventsByDay: eventsByDay
+                            )
+                            .padding(.bottom, 16)
+
+                            appointmentsSection
+                        }
                     } else if viewMode == .week {
                         CalendarWeekStrip(
                             displayedMonth: $displayedMonth,
@@ -139,6 +160,7 @@ struct CalendarView: View {
                         )
                     }
                 }
+            }
             }
             .refreshable {
                 await viewModel.loadEvents(

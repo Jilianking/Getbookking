@@ -10,6 +10,8 @@ struct MonthCalendarGrid: View {
     @Binding var displayedMonth: Date
     @Binding var selectedDate: Date
     let eventsByDay: [Date: [Event]]
+    /// Days closed all day are greyed out on stripes.
+    var isClosed: (Date) -> Bool = { _ in false }
 
     private let calendar = Calendar.current
     private let weekdaySymbols = Calendar.current.shortWeekdaySymbols
@@ -107,6 +109,8 @@ struct MonthCalendarGrid: View {
         let isToday = calendar.isDateInToday(day)
         let inDisplayedMonth = calendar.isDate(day, equalTo: displayedMonth, toGranularity: .month)
 
+        let closed = isClosed(day)
+
         Button {
             selectedDate = day
             if !calendar.isDate(day, equalTo: displayedMonth, toGranularity: .month) {
@@ -116,15 +120,20 @@ struct MonthCalendarGrid: View {
             VStack(spacing: 3) {
                 Text("\(calendar.component(.day, from: day))")
                     .font(.subheadline.weight(isSelected ? .semibold : .regular))
-                    .foregroundStyle(dayNumberColor(isSelected: isSelected, inMonth: inDisplayedMonth))
+                    .foregroundStyle(closed && !isSelected
+                        ? AppDesign.textSecondary.opacity(0.6)
+                        : dayNumberColor(isSelected: isSelected, inMonth: inDisplayedMonth))
                     .frame(width: 28, height: 28)
                     .background {
                         if isSelected {
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
                                 .fill(AppDesign.brandDark)
-                        } else if isToday {
-                            Circle()
-                                .stroke(AppDesign.brandWarm.opacity(0.85), lineWidth: 1.5)
+                        } else {
+                            if closed { ClosedDayStripes() }
+                            if isToday {
+                                Circle()
+                                    .stroke(AppDesign.brandWarm.opacity(0.85), lineWidth: 1.5)
+                            }
                         }
                     }
 
@@ -148,7 +157,7 @@ struct MonthCalendarGrid: View {
             .opacity(inDisplayedMonth ? 1 : 0.35)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(accessibilityLabel(for: day, events: events, isSelected: isSelected))
+        .accessibilityLabel(accessibilityLabel(for: day, events: events, isSelected: isSelected) + (closed ? ", closed" : ""))
     }
 
     private var gridColumns: [GridItem] {
@@ -220,5 +229,21 @@ struct MonthCalendarGrid: View {
             return isSelected ? "\(dayLabel), selected, no appointments" : dayLabel
         }
         return "\(dayLabel), \(events.count) confirmed appointment\(events.count == 1 ? "" : "s")"
+    }
+}
+
+struct ClosedDayStripes: View {
+    var body: some View {
+        Canvas { context, size in
+            var x: CGFloat = -size.height
+            while x < size.width {
+                var line = Path()
+                line.move(to: CGPoint(x: x, y: size.height))
+                line.addLine(to: CGPoint(x: x + size.height, y: 0))
+                context.stroke(line, with: .color(AppDesign.textSecondary.opacity(0.18)), lineWidth: 2)
+                x += 6
+            }
+        }
+        .clipShape(Circle())
     }
 }

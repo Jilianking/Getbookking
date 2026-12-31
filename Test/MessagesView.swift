@@ -665,9 +665,80 @@ struct MessageThreadView: View {
     @State private var confirmHideSelected = false
     @State private var showForwardSheet = false
     @State private var showShareSheet = false
+    /// The calendar that drops down under the header.
+    @State private var showCalendar = false
+    @State private var chatDeposit: ChatDepositRequest?
+    @State private var chatBooking: BookingRequest?
+    @StateObject private var scheduleViewModel = RequestsViewModel()
+    @StateObject private var blockedTime = ShopBlockedTimeStore()
 
     private let interactiveBackEdgeWidth: CGFloat = 28
     private let interactiveBackDismissThreshold: CGFloat = 110
+
+    private var calendarPanel: some View {
+        ChatCalendarPanel(
+            requestsViewModel: scheduleViewModel,
+            blockedTime: blockedTime,
+            canSwitchMember: authViewModel.teamAccess.canViewAllBookings
+                && authViewModel.teamAccess.showsStaffAssignmentUI(rosterCount: scheduleViewModel.teamFilterRoster.count),
+            onSendDeposit: (isInstagramThread && !instagramReplyOpen) || authViewModel.isDemoMode || sessionStore.tenantId == nil ? nil : { pick, allDayMinutes in
+                isComposerFocused = false
+                chatDeposit = ChatDepositRequest(start: pick.time ?? openingTime(on: pick.day), allDayMinutes: allDayMinutes)
+            },
+            depositNote: isInstagramThread ? "Instagram's reply window is closed, so a link can't be sent here." : nil,
+            onOpenBooking: openBooking,
+            onAddToMessage: { text in
+                let draft = newMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+                newMessage = draft.isEmpty ? text : draft + "\n\n" + text
+                showCalendar = false
+            },
+            onPickDay: { isComposerFocused = false }
+        )
+        .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { value in
+            let move = value.translation
+            guard move.height < -50, abs(move.height) > abs(move.width) * 1.5 else { return }
+            withAnimation(.easeOut(duration: 0.22)) { showCalendar = false }
+        })
+        // One shadow for the whole panel, not one per number.
+        .compositingGroup()
+        .shadow(color: Color.black.opacity(0.14), radius: 10, y: 6)
+    }
+
+    private func toggleCalendar() {
+        withAnimation(.easeOut(duration: 0.22)) { showCalendar.toggle() }
+        guard showCalendar else { return }
+        Task { await loadCalendarData() }
+    }
+
+    /// Also run when the chat opens, so booked days are already there when the calendar is tapped.
+    private func loadCalendarData() async {
+        blockedTime.start(tenantId: sessionStore.tenantId, ownerUid: sessionStore.ownerUid)
+        scheduleViewModel.sessionStore = sessionStore
+        // Prices first, so the "due" tags are right when the bookings appear.
+        if let tenantId = sessionStore.tenantId { await BookingBalance.loadServicePrices(tenantId: tenantId) }
+        await scheduleViewModel.loadRequests(isDemoMode: authViewModel.isDemoMode, sessionStore: sessionStore)
+    }
+
+    private func openBooking(_ booking: BookingRequest) {
+        isComposerFocused = false
+        Task {
+            chatBooking = await scheduleViewModel.enrichedBookingRequestWithClientContact(booking)
+        }
+    }
+
+    /// Start time for an all-day pick.
+    private func openingTime(on day: Date) -> Date {
+        let info = ChatCalendarSlots.day(
+            day,
+            weekly: blockedTime.weeklyHours ?? .defaultOfficeHours,
+            exceptions: blockedTime.hourExceptions,
+            closed: false,
+            blocked: [],
+            busy: []
+        )
+        let open = info.hours?.open ?? 9 * 60
+        return Calendar.current.date(bySettingHour: open / 60, minute: open % 60, second: 0, of: day) ?? day
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -699,6 +770,15 @@ struct MessageThreadView: View {
                 }
                 .buttonStyle(.plain)
                 Spacer()
+                Button {
+                    toggleCalendar()
+                } label: {
+                    Image(systemName: showCalendar ? "calendar.circle.fill" : "calendar")
+                        .font(.system(size: 20, weight: .medium))
+                        .foregroundStyle(AppDesign.textPrimary)
+                        .frame(width: 40, height: 40)
+                }
+                .accessibilityLabel(showCalendar ? "Hide calendar" : "Show calendar")
                 Button {
                     openClientProfile()
                 } label: {
@@ -777,6 +857,17 @@ struct MessageThreadView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Floats over the messages: resizing the list under it loops the layout.
+            .overlay(alignment: .top) {
+                if showCalendar {
+                    ViewThatFits(in: .vertical) {
+                        calendarPanel
+                        ScrollView { calendarPanel }
+                    }
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .clipped()
 
             if chrome.isSelecting {
                 MessageSelectionBar(
@@ -928,6 +1019,7 @@ struct MessageThreadView: View {
         } message: {
             Text(viewModel.lastError ?? "")
         }
+        .task(id: sessionStore.tenantId) { await loadCalendarData() }
         .onAppear {
             startListening()
             applyPendingComposerDraftIfNeeded()
@@ -937,6 +1029,41 @@ struct MessageThreadView: View {
         }
         .onDisappear {
             viewModel.stopListeningToMessages(threadId: threadId)
+        }
+        .sheet(item: $chatBooking, onDismiss: {
+            Task { await scheduleViewModel.refreshRequests(sessionStore: sessionStore) }
+        }) { booking in
+            BookingRequestDetailView(
+                request: booking,
+                viewModel: scheduleViewModel,
+                drawerState: drawerState,
+                teamAccess: authViewModel.teamAccess
+            )
+            .environmentObject(authViewModel)
+            .environmentObject(sessionStore)
+        }
+        .sheet(item: $chatDeposit, onDismiss: {
+            Task { await scheduleViewModel.refreshRequests(sessionStore: sessionStore) }
+        }) { deposit in
+            StaffScheduleClientAppointmentSheet(
+                client: clientsViewModel.resolveClient(name: clientName, phone: isInstagramThread ? "" : (clientPhone.isEmpty ? threadId : clientPhone)),
+                initialDate: deposit.start,
+                initialTime: deposit.start,
+                allDayMinutes: deposit.allDayMinutes,
+                viewModel: scheduleViewModel,
+                canPickArtist: authViewModel.teamAccess.canViewAllBookings
+                    && authViewModel.teamAccess.showsStaffAssignmentUI(rosterCount: scheduleViewModel.teamFilterRoster.count),
+                requiresDeposit: true,
+                depositAmount: authViewModel.teamAccess.depositAmount ?? scheduleViewModel.workflowDepositAmount,
+                studioCanSendSms: authViewModel.teamAccess.canSendClientSms,
+                sendDepositInChat: isInstagramThread ? { cents, url in
+                    sendPaymentRequest(kind: .deposit, amountCents: cents, url: url)
+                } : nil,
+                onConfirmed: {
+                    showCalendar = false
+                    sessionStore.invalidateBookings()
+                }
+            )
         }
         .sheet(isPresented: $showClientProfile, onDismiss: {
             Task {

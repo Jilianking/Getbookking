@@ -1,6 +1,6 @@
 /**
  * Booking balances on the web calendar: the Payment section in an appointment's details
- * (price, payments, balance due, Text pay link, Mark paid in cash) and the "$ due" tag.
+ * (price, payments, balance due, Text pay link, Record payment) and the deposit / "$ due" tags.
  * Server side: functions/balances.js (setBookingPrice, recordBookingCashPayment,
  * removeBookingCashPayment, createBookingBalanceLink). Card payments taken with Tap to Pay or
  * manual card in the iPhone app land in the booking's payments automatically.
@@ -12,6 +12,7 @@
   var OPEN = ["confirmed", "completed", "pending_deposit", "pending_payment", "pending_consultation", "new", "pending"];
   var KIND = { card: "Card", tap: "Tap to Pay", link: "Pay link", cash: "Cash" };
   var ROLE = { deposit: "Deposit", balance: "Balance", payment: "Payment" };
+  var METHOD = { cash: "Cash", card: "Card", applepay: "Apple Pay", venmo: "Venmo", other: "Other" };
 
   var ui = { id: null, mode: "view", busy: false, msg: "", msgOk: false, link: "" };
 
@@ -46,7 +47,7 @@
       Object.keys(p).forEach(function (id) {
         var e = p[id] || {};
         var cents = Math.max(0, (Number(e.cents) || 0) - (Number(e.refundedCents) || 0));
-        list.push({ id: id, kind: String(e.kind || "card"), role: String(e.role || "payment"), cents: cents, refunded: Number(e.refundedCents) || 0, at: toDate(e.at) });
+        list.push({ id: id, kind: String(e.kind || "card"), role: String(e.role || "payment"), cents: cents, refunded: Number(e.refundedCents) || 0, at: toDate(e.at), method: String(e.method || "cash"), note: String(e.note || "") });
       });
     } else if (Number(raw.paidCents) > 0) {
       // Older bookings: one payment, before balances existed.
@@ -70,6 +71,48 @@
     if (raw && raw.noShowAt) return 0;
     var m = model(raw, servicePriceCents);
     return m.tracked && m.balance ? m.balance : 0;
+  }
+
+  /** Calendar tags: deposit taken, what's still due, or paid in full. */
+  function tags(raw, status, servicePriceCents) {
+    var none = { deposit: 0, due: 0, paidInFull: false };
+    if (["confirmed", "completed", "pending_deposit", "pending_payment"].indexOf(String(status || "")) === -1) return none;
+    if (raw && raw.noShowAt) return none;
+    var m = model(raw, servicePriceCents);
+    if (!m.tracked) return none;
+    var deposit = m.list.reduce(function (a, e) { return a + (e.role === "deposit" ? e.cents : 0); }, 0);
+    return { deposit: deposit, due: m.balance || 0, paidInFull: m.balance === 0 && m.paid > 0 };
+  }
+
+  function recordForm(m, ctx) {
+    var editing = m.list.filter(function (p) { return p.id === ui.editId; })[0];
+    var d = ui.draft || (editing ? {
+      role: editing.role === "deposit" ? "deposit" : "balance",
+      method: editing.method || "cash",
+      amount: (editing.cents / 100).toFixed(2),
+      note: editing.note || "",
+    } : {});
+    var role = d.role || (m.paid ? "balance" : "deposit");
+    var method = d.method || "cash";
+    var amount = d.amount != null ? d.amount : defaultAmount(role, m, ctx);
+    var opt = function (v) { return '<option value="' + v + '"' + (role === v ? " selected" : "") + ">" + ROLE[v] + "</option>"; };
+    var chips = Object.keys(METHOD).map(function (k) {
+      return '<label class="app-pay-chip"><input type="radio" name="method" value="' + k + '"' + (method === k ? " checked" : "") + "><span>" + METHOD[k] + "</span></label>";
+    }).join("");
+    return '<form class="app-pay-form" data-pay-form="record"><label>For <select name="role">' + opt("deposit") + opt("balance") + "</select></label>" +
+      '<label>Amount <span class="app-pay-input"><i>$</i><input type="text" inputmode="decimal" name="amount" value="' + esc(amount) + '" autocomplete="off" required></span></label>' +
+      '<fieldset class="app-pay-chips"><legend>Paid with</legend>' + chips + "</fieldset>" +
+      '<label>Note (optional) <span class="app-pay-input"><input type="text" name="note" maxlength="120" value="' + esc(d.note || "") + '" autocomplete="off"></span></label>' +
+      '<p class="app-pay-note">This only records it. No money is moved or charged.</p>' +
+      '<div class="app-pay-form-actions">' +
+      (editing ? '<button type="button" class="app-pay-link is-danger" data-pay="remove" data-id="' + esc(editing.id) + '">Remove payment</button>' : "") +
+      '<button type="button" class="app-btn app-btn--ghost" data-pay="cancel">Cancel</button><button type="submit" class="app-btn app-btn--primary">' + (editing ? "Save changes" : "Save") + "</button></div></form>";
+  }
+
+  function defaultAmount(role, m, ctx) {
+    var cents = role === "deposit" ? Number(ctx.raw && ctx.raw.depositRequestCents) || ctx.defaultDepositCents || 0 : m.balance || 0;
+    if (m.balance) cents = Math.min(cents, m.balance);
+    return cents ? (cents / 100).toFixed(2) : "";
   }
 
   function firstName(name) {
@@ -103,13 +146,17 @@
     if (ui.mode === "price") {
       rows += '<form class="app-pay-form" data-pay-form="price"><label>Total price <span class="app-pay-input"><i>$</i><input type="text" inputmode="decimal" name="amount" value="' +
         (m.price == null ? "" : (m.price / 100).toFixed(2)) + '" autocomplete="off" required></span></label>' +
-        '<div class="app-pay-form-actions"><button type="button" class="app-btn app-btn--ghost" data-pay="cancel">Cancel</button><button type="submit" class="app-btn app-btn--primary">Save price</button></div></form>';
+        '<div class="app-pay-form-actions">' +
+        (ctx.raw && ctx.raw.priceCents != null ? '<button type="button" class="app-pay-link is-danger" data-pay="noprice">Remove price</button>' : "") +
+        '<button type="button" class="app-btn app-btn--ghost" data-pay="cancel">Cancel</button><button type="submit" class="app-btn app-btn--primary">Save price</button></div></form>';
     }
     m.list.forEach(function (e) {
       var when = e.at ? e.at.toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
-      var label = "Paid" + (when ? " " + when : "") + " · " + (e.kind === "cash" ? "Cash" : (ROLE[e.role] || "Payment") + (KIND[e.kind] && e.kind !== "card" ? " · " + KIND[e.kind] : ""));
+      var how = e.kind === "cash" ? " · " + (METHOD[e.method] || "Cash") : KIND[e.kind] && e.kind !== "card" ? " · " + KIND[e.kind] : "";
+      var label = "Paid" + (when ? " " + when : "") + " · " + (ROLE[e.role] || "Payment") + how;
       rows += '<div class="app-pay-row is-paid"><span>' + esc(label) + (e.refunded ? " <em>· " + money(e.refunded) + " refunded</em>" : "") + "</span><strong>" + money(e.cents) + "</strong>" +
-        (may && e.kind === "cash" && !e.legacy && ui.mode === "view" ? '<button type="button" class="app-pay-link is-danger" data-pay="remove" data-id="' + esc(e.id) + '">Remove</button>' : "") + "</div>";
+        (may && e.kind === "cash" && !e.legacy && ui.mode === "view" ? '<button type="button" class="app-pay-link is-danger" data-pay="edit" data-id="' + esc(e.id) + '">Edit</button>' : "") + "</div>" +
+        (e.note ? '<p class="app-pay-note">“' + esc(e.note) + '”</p>' : "");
     });
     var reqCents = Number(ctx.raw && ctx.raw.depositRequestCents) || 0;
     if (status === "pending_deposit") {
@@ -122,20 +169,16 @@
     } else {
       rows += '<div class="app-pay-row is-total"><span>Balance due</span><strong>' + money(m.balance) + "</strong></div>";
     }
-    if (ui.mode === "cash") {
-      rows += '<form class="app-pay-form" data-pay-form="cash"><label>Cash received <span class="app-pay-input"><i>$</i><input type="text" inputmode="decimal" name="amount" value="' +
-        (m.balance ? (m.balance / 100).toFixed(2) : "") + '" autocomplete="off" required></span></label>' +
-        '<p class="app-pay-note">A smaller amount leaves the rest due.</p>' +
-        '<div class="app-pay-form-actions"><button type="button" class="app-btn app-btn--ghost" data-pay="cancel">Cancel</button><button type="submit" class="app-btn app-btn--primary">Save cash</button></div></form>';
-    }
+    if (ui.mode === "record") rows += recordForm(m, ctx);
     var actions = "";
     if (may && ui.mode === "view" && status === "pending_deposit" && ctx.resendDeposit) {
       actions += '<div class="app-pay-actions"><button type="button" class="app-btn app-btn--primary" data-pay="resend">Resend deposit link</button></div>';
     }
-    if (may && ui.mode === "view" && status !== "pending_deposit" && m.balance && m.balance > 0) {
+    // Same buttons with or without a price. Without one, the pay link asks for it first.
+    if (may && ui.mode === "view" && status !== "pending_deposit" && m.balance !== 0) {
       actions += '<div class="app-pay-actions">' +
         '<button type="button" class="app-btn app-btn--ghost" data-pay="link">' + (ctx.canText && e164(ctx.booking.customerPhone) ? "Text pay link" : "Get pay link") + "</button>" +
-        '<button type="button" class="app-btn app-btn--ghost" data-pay="cash">Mark paid in cash</button></div>' +
+        '<button type="button" class="app-btn app-btn--ghost" data-pay="record">Record payment</button></div>' +
         '<p class="app-pay-note">To take a card in person, use Collect on this booking in the iPhone app.</p>';
     }
     var msg = ui.msg ? '<p class="app-pay-msg' + (ui.msgOk ? " is-ok" : "") + '" role="status">' + esc(ui.msg) + "</p>" : "";
@@ -147,6 +190,13 @@
       host._wired = true;
       host.addEventListener("click", onClick);
       host.addEventListener("submit", onSubmit);
+      // Switching Deposit / Balance fills in the matching amount.
+      host.addEventListener("change", function (ev) {
+        var form = ev.target.closest('[data-pay-form="record"]');
+        if (!form || ev.target.name !== "role" || ui.editId) return;
+        var c = host._ctx;
+        form.amount.value = defaultAmount(ev.target.value, model(c.raw, c.servicePriceCents), c);
+      });
     }
     if (ui.mode !== "view") {
       var input = host.querySelector('input[name="amount"]');
@@ -182,7 +232,8 @@
     var b = ev.target.closest("[data-pay]");
     if (!b || !ctx || ui.busy) return;
     var act = b.getAttribute("data-pay");
-    if (act === "price" || act === "cash") return repaint(host, { mode: act, msg: "", link: "" });
+    if (act === "price" || act === "record") return repaint(host, { mode: act, msg: "", link: "", draft: null, editId: null });
+    if (act === "edit") return repaint(host, { mode: "record", msg: "", link: "", draft: null, editId: b.getAttribute("data-id") });
     if (act === "cancel") return repaint(host, { mode: "view", msg: "" });
     if (act === "copy") {
       var input = host.querySelector(".app-pay-linkbox input");
@@ -192,10 +243,10 @@
       return;
     }
     if (act === "remove") {
-      if (!global.confirm("Remove this cash payment? Use this only if it was entered by mistake.")) return;
+      if (!global.confirm("Remove this recorded payment? Use this only if it was entered by mistake.")) return;
       repaint(host, { busy: true, msg: "" });
       call("removeBookingCashPayment", { requestId: ctx.id, paymentId: b.getAttribute("data-id") })
-        .then(function () { repaint(host, { busy: false, msg: "Cash payment removed.", msgOk: true }); })
+        .then(function () { repaint(host, { busy: false, mode: "view", editId: null, msg: "Payment removed.", msgOk: true }); })
         .catch(function (e) { repaint(host, { busy: false, msg: errText(e, "Couldn't remove it. Try again."), msgOk: false }); });
       return;
     }
@@ -215,7 +266,15 @@
       });
       return;
     }
+    if (act === "noprice") {
+      repaint(host, { busy: true, msg: "" });
+      call("setBookingPrice", { requestId: ctx.id, priceCents: null })
+        .then(function () { repaint(host, { busy: false, mode: "view", msg: "Price removed.", msgOk: true }); })
+        .catch(function (e) { repaint(host, { busy: false, msg: errText(e, "Couldn't remove the price. Try again."), msgOk: false }); });
+      return;
+    }
     if (act === "link") {
+      if (model(ctx.raw, ctx.servicePriceCents).balance == null) return repaint(host, { mode: "price", msg: "Set a price first.", msgOk: false });
       repaint(host, { busy: true, msg: "Making the pay link…", msgOk: true, link: "" });
       ensurePrice(ctx).then(function () {
         return call("createBookingBalanceLink", { requestId: ctx.id });
@@ -245,19 +304,23 @@
     var cents = parseCents(form.amount.value);
     if (!cents) return repaint(host, { msg: "Enter an amount.", msgOk: false });
     if (cents > 5000000) return repaint(host, { msg: "That's more than $50,000.", msgOk: false });
-    repaint(host, { busy: true, msg: "" });
+    var rec = kind === "record" ? { role: form.role.value, method: form.method.value, note: form.note.value.trim() } : null;
+    // Keep what was typed if saving fails.
+    repaint(host, { busy: true, msg: "", draft: rec && { role: rec.role, method: rec.method, note: rec.note, amount: form.amount.value } });
     var job = kind === "price"
       ? call("setBookingPrice", { requestId: ctx.id, priceCents: cents })
-      : ensurePrice(ctx).then(function () { return call("recordBookingCashPayment", { requestId: ctx.id, cents: cents }); });
+      : ui.editId
+        ? call("editBookingCashPayment", { requestId: ctx.id, paymentId: ui.editId, cents: cents, role: rec.role, method: rec.method, note: rec.note })
+        : ensurePrice(ctx).then(function () { return call("recordBookingCashPayment", { requestId: ctx.id, cents: cents, role: rec.role, method: rec.method, note: rec.note }); });
     job.then(function () {
-      repaint(host, { busy: false, mode: "view", msg: kind === "price" ? "Price saved." : money(cents) + " cash recorded.", msgOk: true });
+      repaint(host, { busy: false, mode: "view", msg: kind === "price" ? "Price saved." : ui.editId ? "Payment updated." : money(cents) + " recorded.", msgOk: true });
     }).catch(function (e) {
       repaint(host, { busy: false, msg: errText(e, "Couldn't save. Try again."), msgOk: false });
     });
   }
 
-  /** True while a price or cash form is open for this booking (live updates wait so typing isn't lost). */
+  /** True while a price or payment form is open for this booking (live updates wait so typing isn't lost). */
   function isEditing(id) { return ui.id === id && ui.mode !== "view"; }
 
-  global.ShopAppBalance = { render: render, model: model, dueCents: dueCents, money: money, isEditing: isEditing };
+  global.ShopAppBalance = { render: render, model: model, dueCents: dueCents, tags: tags, money: money, isEditing: isEditing };
 })(window);

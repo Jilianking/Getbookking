@@ -1276,6 +1276,9 @@ body {
   font-weight: 500;
 }
 
+.app-cal-mday.is-closed .app-cal-mnum { color: #A59F94; background: repeating-linear-gradient(135deg, #E7E2DA 0 3px, transparent 3px 7px); }
+.app-cal-mday.is-closed.is-on .app-cal-mnum { background: var(--ink); color: #fff; }
+
 .app-cal-mbars {
   display: flex;
   flex-direction: column;
@@ -3783,6 +3786,15 @@ body.is-cal-dragging, body.is-cal-dragging * { cursor: grabbing !important; user
 
 /* Booking Payment section + "$ due" tag */
 .app-cal-due { font-style: normal; font-size: 10px; font-weight: 700; margin-left: 4px; padding: 1px 5px; border-radius: 999px; background: #F6E7C8; color: #7A5418; white-space: nowrap; }
+.app-cal-due.is-paid { background: #DFEEE2; color: #23663A; }
+.app-pay-chips { border: 0; padding: 0; margin: 0 0 10px; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.app-pay-chips legend { width: 100%; margin-bottom: 6px; padding: 0; font-size: 13px; color: var(--muted); }
+.app-pay-form label.app-pay-chip { position: relative; margin: 0; display: inline-block; }
+.app-pay-chip input { position: absolute; opacity: 0; pointer-events: none; }
+.app-pay-chip span { display: inline-block; padding: 6px 12px; border: 1px solid #DDD5C7; border-radius: 999px; cursor: pointer; }
+.app-pay-chip input:checked + span { background: #2B2118; border-color: #2B2118; color: #fff; }
+.app-pay-chip input:focus-visible + span { outline: 2px solid #D08A1E; }
+.app-pay-form select { display: block; width: 100%; padding: 8px 10px; border: 1px solid #DDD5C7; border-radius: 8px; background: #fff; font: inherit; }
 .app-pay { margin: 14px 0 4px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); }
 .app-pay.hidden { display: none; }
 .app-pay-title { margin: 0 0 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
@@ -3803,7 +3815,7 @@ body.is-cal-dragging, body.is-cal-dragging * { cursor: grabbing !important; user
 .app-pay-msg { margin: 8px 0 0; font-size: 13px; color: #a3432f; }
 .app-pay-msg.is-ok { color: var(--sage); }
 .app-pay-form { padding: 10px 0 4px; }
-.app-pay-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.app-pay-form label { display: flex; margin-bottom: 10px; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
 .app-pay-input { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 10px; background: var(--card); padding: 0 10px; }
 .app-pay-input i { font-style: normal; color: var(--muted); }
 .app-pay-input input { flex: 1; border: 0; background: none; padding: 9px 6px; font: inherit; font-size: 15px; color: var(--text); outline: none; min-width: 0; }

@@ -463,13 +463,29 @@ class FirebaseService: ObservableObject {
         }
     }
 
+    /// One photo per Instagram message. The URL must be in the shop's message storage.
+    func sendInstagramPhoto(threadId: String, url: String, clientName: String) async throws {
+        do {
+            _ = try await functions.httpsCallable("sendClientInstagramMessage")
+                .call(["threadId": PhoneFormatting.smsThreadId(threadId), "mediaUrl": url, "mediaKind": "image", "clientName": clientName])
+        } catch {
+            let msg = FirebaseFunctionsErrorHelper.message(from: error)
+            throw NSError(domain: "FirebaseService", code: -1, userInfo: [NSLocalizedDescriptionKey: msg])
+        }
+    }
+
     private func sendInstagramMessage(_ message: Message) async throws -> String {
         let threadId = PhoneFormatting.smsThreadId(message.threadId)
-        let payload: [String: Any] = [
+        var payload: [String: Any] = [
             "threadId": threadId,
             "body": message.content,
             "clientName": message.clientName,
         ]
+        if let kind = message.paymentKind, let url = message.paymentUrl, let cents = message.amountCents {
+            payload["paymentKind"] = kind.rawValue
+            payload["paymentUrl"] = url
+            payload["amountCents"] = cents
+        }
         do {
             let result = try await functions.httpsCallable("sendClientInstagramMessage").call(payload)
             let data = result.data as? [String: Any] ?? [:]

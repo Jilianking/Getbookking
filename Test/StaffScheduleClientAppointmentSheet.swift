@@ -14,6 +14,7 @@ struct StaffScheduleClientAppointmentSheet: View {
     let requiresDeposit: Bool
     let depositAmount: Double?
     let studioCanSendSms: Bool
+    private let sendDepositInChat: ((Int, String) -> Void)?
     var onConfirmed: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -24,6 +25,7 @@ struct StaffScheduleClientAppointmentSheet: View {
     @State private var services: [(id: String, name: String, slug: String, durationMinutes: Int?)] = []
     @State private var isLoadingServices = true
     @State private var selectedServiceId: String?
+    private let allDayMinutes: Int?
     @State private var confirmedDate: Date
     @State private var confirmedTime: Date
     @State private var selectedMemberUid: String?
@@ -41,11 +43,18 @@ struct StaffScheduleClientAppointmentSheet: View {
         prefillName: String? = nil,
         prefillEmail: String? = nil,
         prefillPhone: String? = nil,
+        /// The day picked on the calendar. Nil (from a client or a chat) starts on today.
+        initialDate: Date? = nil,
+        /// A time picked on the chat calendar, on `initialDate`.
+        initialTime: Date? = nil,
+        /// Holds the whole day instead of the service's length.
+        allDayMinutes: Int? = nil,
         viewModel: RequestsViewModel,
         canPickArtist: Bool,
         requiresDeposit: Bool,
         depositAmount: Double?,
         studioCanSendSms: Bool,
+        sendDepositInChat: ((Int, String) -> Void)? = nil,
         onConfirmed: @escaping () -> Void = {}
     ) {
         self.client = client
@@ -67,8 +76,14 @@ struct StaffScheduleClientAppointmentSheet: View {
         // Start on the next clean 15-minute mark (6:33 → 6:45, 6:45 stays), same as the website.
         let seed = Self.nextQuarterHour(after: Date())
         let calendar = Calendar.current
-        _confirmedDate = State(initialValue: calendar.startOfDay(for: seed))
-        _confirmedTime = State(initialValue: seed)
+        // Another day picked on the calendar starts at 10:00, same as the website.
+        let otherDay = initialDate.flatMap { calendar.isDateInToday($0) ? nil : calendar.startOfDay(for: $0) }
+        _confirmedDate = State(initialValue: otherDay ?? calendar.startOfDay(for: seed))
+        _confirmedTime = State(initialValue: initialTime
+            ?? otherDay.flatMap { calendar.date(bySettingHour: 10, minute: 0, second: 0, of: $0) } ?? seed)
+        if let initialTime { _confirmedDate = State(initialValue: calendar.startOfDay(for: initialTime)) }
+        self.allDayMinutes = allDayMinutes
+        self.sendDepositInChat = sendDepositInChat
 
         let roster = viewModel.teamFilterRoster
         if let currentMemberUid = Auth.auth().currentUser?.uid,
@@ -80,7 +95,7 @@ struct StaffScheduleClientAppointmentSheet: View {
             _selectedMemberUid = State(initialValue: roster.first?.uid)
         }
         _selectedBoatId = State(initialValue: viewModel.charterBoats.first?.id)
-        _sendDepositLinkViaText = State(initialValue: studioCanSendSms)
+        _sendDepositLinkViaText = State(initialValue: studioCanSendSms || sendDepositInChat != nil)
         _depositAmountText = State(initialValue: DepositAmountInput.initialText(defaultAmount: depositAmount))
     }
 
@@ -129,7 +144,8 @@ struct StaffScheduleClientAppointmentSheet: View {
         if let client { return client }
         let name = customerName.trimmingCharacters(in: .whitespacesAndNewlines)
         let email = customerEmail.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, !email.isEmpty else { return nil }
+        // Only a name is needed; email and phone can be added later.
+        guard !name.isEmpty else { return nil }
         return Client(
             name: name,
             email: email,
@@ -156,6 +172,9 @@ struct StaffScheduleClientAppointmentSheet: View {
         return !PhoneFormatting.digits(from: phone ?? "").isEmpty
     }
 
+    /// A deposit link can go by text, or into the Instagram chat this was opened from.
+    private var canSendDeposit: Bool { sendDepositInChat != nil || canSendDepositSms }
+
     private var effectiveDepositAmount: Double? {
         DepositAmountInput.parse(depositAmountText)
     }
@@ -163,14 +182,14 @@ struct StaffScheduleClientAppointmentSheet: View {
     private var willSendDeposit: Bool {
         requiresDeposit
             && sendDepositLinkViaText
-            && canSendDepositSms
+            && canSendDeposit
             && DepositAmountInput.isValidForLink(effectiveDepositAmount)
     }
 
     private var depositSendBlocksSubmit: Bool {
         requiresDeposit
             && sendDepositLinkViaText
-            && canSendDepositSms
+            && canSendDeposit
             && !DepositAmountInput.isValidForLink(effectiveDepositAmount)
     }
 
@@ -180,11 +199,11 @@ struct StaffScheduleClientAppointmentSheet: View {
 
     private var hasValidCustomer: Bool {
         guard let save = resolvedClientForSave else { return false }
-        if isWalkIn {
-            let digits = PhoneFormatting.digits(from: save.phone ?? customerPhone)
-            return digits.count >= 10
-        }
-        return true
+        guard isWalkIn else { return true }
+        // Optional, but a half-typed one is a mistake.
+        let digits = PhoneFormatting.digits(from: save.phone ?? customerPhone)
+        let email = save.email
+        return (digits.isEmpty || digits.count >= 10) && (email.isEmpty || email.contains("@"))
     }
 
     private var canSubmit: Bool {
@@ -239,6 +258,12 @@ struct StaffScheduleClientAppointmentSheet: View {
                             displayedComponents: .hourAndMinute
                         )
 
+                        if let allDayMinutes {
+                            Text("All day · holds \((Double(allDayMinutes) / 60).formatted()) hours")
+                                .font(.caption)
+                                .foregroundStyle(AppDesign.textSecondary)
+                        }
+
                         if canPickArtist {
                             Picker(BookingAssignSchedulePlanner.providerRoleLabel(for: viewModel.tenantIndustry), selection: $selectedMemberUid) {
                                 ForEach(roster) { member in
@@ -288,10 +313,16 @@ struct StaffScheduleClientAppointmentSheet: View {
                     if requiresDeposit {
                         PerAppointmentDepositSection(
                             sectionTitle: "Deposit required",
-                            sendToggleTitle: "Send deposit link via text",
+                            sendToggleTitle: sendDepositInChat == nil ? "Send deposit link via text" : "Send deposit link in this chat",
                             amountText: $depositAmountText,
                             sendViaText: $sendDepositLinkViaText,
-                            canSendSms: canSendDepositSms
+                            canSendSms: canSendDeposit,
+                            unavailableSmsCaption: studioCanSendSms
+                                ? "Add a phone number to text a deposit link."
+                                : "Set up your texting number in Settings → Messaging to send deposit links.",
+                            sendingCaption: sendDepositInChat == nil
+                                ? "Client will receive a text with payment link"
+                                : "The payment link is sent in this Instagram chat"
                         )
                     }
 
@@ -360,11 +391,11 @@ struct StaffScheduleClientAppointmentSheet: View {
                 BookingRequestSectionHeader(title: "Customer information")
                 TextField("Full name", text: $customerName)
                     .textContentType(.name)
-                TextField("Email", text: $customerEmail)
+                TextField("Email (optional)", text: $customerEmail)
                     .textContentType(.emailAddress)
                     .textInputAutocapitalization(.never)
                     .keyboardType(.emailAddress)
-                TextField("(555) 123-4567", text: Binding(
+                TextField("Phone (optional)", text: Binding(
                     get: { customerPhone },
                     set: { customerPhone = PhoneFormatting.formatAsYouType($0) }
                 ))
@@ -437,7 +468,7 @@ struct StaffScheduleClientAppointmentSheet: View {
             member: member,
             scheduledStart: start,
             notes: trimmedNotes.isEmpty ? nil : trimmedNotes,
-            durationMinutes: service.durationMinutes,
+            durationMinutes: allDayMinutes ?? service.durationMinutes,
             boatId: viewModel.isCharterPlan ? selectedBoatId : nil,
             skipConfirmationSms: canSendDepositSms && !sendConfirmationText
         )
@@ -470,7 +501,7 @@ struct StaffScheduleClientAppointmentSheet: View {
                 smsConsentAccepted: nil,
                 smsConsentAt: nil
             )
-            await viewModel.sendDepositLinkViaSms(for: booking, depositAmount: amount)
+            await viewModel.sendDepositLinkViaSms(for: booking, depositAmount: amount, deliverInChat: sendDepositInChat)
         }
         if viewModel.actionError == nil, requestId != nil {
             onConfirmed()

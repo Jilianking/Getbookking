@@ -38,8 +38,14 @@ final class ShopBlockedTimeStore: ObservableObject {
     @Published private(set) var dayLabels: [String: String] = [:]
     @Published var isSaving = false
     @Published var errorMessage: String?
+    /// Regular weekly hours and special dates, for marking closed days on the month grid.
+    @Published private(set) var weeklyHours: BusinessHoursWeekly?
+    @Published private(set) var hourExceptions: [BusinessHoursException] = []
+    /// A team member's own days off (the owner's are the shop's).
+    @Published private(set) var myDaysOff: [String] = []
 
     private var listener: ListenerRegistration?
+    private var meListener: ListenerRegistration?
     private var tenantId: String?
     private var ownerUid: String?
     private let db = Firestore.firestore()
@@ -64,11 +70,38 @@ final class ShopBlockedTimeStore: ObservableObject {
                 self.ranges = BlockedTimeRange.parseList(data["blockedTimeRanges"])
                 self.days = (data["blockedDates"] as? [String]) ?? []
                 self.dayLabels = (data["blockedDateLabels"] as? [String: String]) ?? [:]
+                self.weeklyHours = BusinessHoursWeekly.fromFirestore(data["businessHoursWeekly"])
+                self.hourExceptions = BusinessHoursException.parseList(data["businessHoursExceptions"])
+            }
+        }
+        meListener?.remove()
+        myDaysOff = []
+        if let uid = Auth.auth().currentUser?.uid, uid != ownerUid {
+            meListener = db.collection("users").document(uid).addSnapshotListener { [weak self] snap, _ in
+                let off = ((snap?.data()?["availability"] as? [String: Any])?["blockedDates"] as? [String]) ?? []
+                Task { @MainActor in self?.myDaysOff = off }
             }
         }
     }
 
-    deinit { listener?.remove() }
+    /// Closed all day: a full day off, a special date set to closed, or a weekly closed day.
+    /// A special date with hours opens a day that is normally closed.
+    func isClosed(on date: Date, includingMine: Bool = true) -> Bool {
+        let key = Self.ymd.string(from: date)
+        if days.contains(key) || (includingMine && myDaysOff.contains(key)) { return true }
+        if let special = hourExceptions.first(where: { $0.dateYmd == key }) {
+            return special.closedAllDay || special.ranges.isEmpty
+        }
+        guard let weekly = weeklyHours else { return false }
+        let index = (Calendar.current.component(.weekday, from: date) + 5) % 7 // Monday first
+        guard weekly.days.indices.contains(index) else { return false }
+        return weekly.days[index].isClosed || weekly.days[index].ranges.isEmpty
+    }
+
+    deinit {
+        listener?.remove()
+        meListener?.remove()
+    }
 
     func blocks(on date: Date) -> [ScheduleBlock] {
         let key = Self.ymd.string(from: date)

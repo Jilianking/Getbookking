@@ -78,14 +78,14 @@ struct InsightsReportSheet: View {
         NavigationStack {
             Form {
                 Section("Dates") {
-                    DatePicker("From", selection: $from, in: ...Date(), displayedComponents: .date)
-                    DatePicker("To", selection: $to, in: ...Date(), displayedComponents: .date)
+                    DatePicker("From", selection: $from, displayedComponents: .date)
+                    DatePicker("To", selection: $to, displayedComponents: .date)
                     Picker("Compare", selection: $compare) {
                         ForEach(InsightsCompare.allCases) { c in Text(c.label).tag(c) }
                     }
                     if compare == .custom {
-                        DatePicker("Compare from", selection: $cmpStart, in: ...Date(), displayedComponents: .date)
-                        DatePicker("Compare to", selection: $cmpEnd, in: ...Date(), displayedComponents: .date)
+                        DatePicker("Compare from", selection: $cmpStart, displayedComponents: .date)
+                        DatePicker("Compare to", selection: $cmpEnd, displayedComponents: .date)
                     }
                 }
                 Section("Filters") {

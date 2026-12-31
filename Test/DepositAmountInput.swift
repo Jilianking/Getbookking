@@ -37,6 +37,8 @@ struct PerAppointmentDepositSection: View {
     var skipSendCaption: String = "Skip sending — confirm without deposit"
     var unavailableSmsCaption: String = "Texting or client phone is unavailable — confirm without sending a link."
 
+    var sendingCaption: String = "Client will receive a text with payment link"
+
     private var parsedAmount: Double? {
         DepositAmountInput.parse(amountText)
     }
@@ -72,7 +74,11 @@ struct PerAppointmentDepositSection: View {
                 }
             }
 
-            Toggle(sendToggleTitle, isOn: $sendViaText)
+            // Shows off while nothing can be texted; the choice comes back once a phone is entered.
+            Toggle(sendToggleTitle, isOn: Binding(
+                get: { canSendSms && sendViaText },
+                set: { sendViaText = $0 }
+            ))
                 .disabled(!canSendSms)
 
             Text(toggleCaption)
@@ -88,7 +94,7 @@ struct PerAppointmentDepositSection: View {
         if !canSendSms { return unavailableSmsCaption }
         if sendViaText {
             return amountIsValid
-                ? "Client will receive a text with payment link"
+                ? sendingCaption
                 : "Enter a deposit amount to send a link"
         }
         return skipSendCaption

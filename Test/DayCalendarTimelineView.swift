@@ -259,7 +259,7 @@ private struct DayTimelineEventCard: View {
                                 .font(.caption)
                                 .foregroundStyle(AppDesign.textSecondary)
                             ReminderReplyBadge(reply: event.reminderReply)
-                            BalanceDueTag(cents: event.balanceDueCents)
+                            BalanceTags(deposit: event.depositPaidCents, due: event.balanceDueCents, paidInFull: event.paidInFull == true)
                         }
                         Spacer(minLength: 8)
                         AppStatusPill(text: event.status.calendarLabel, soft: true)

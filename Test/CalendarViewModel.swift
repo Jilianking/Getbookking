@@ -138,6 +138,8 @@ class CalendarViewModel: ObservableObject {
         let endMinutes = booking.durationMinutes.flatMap { $0 > 0 ? $0 : nil } ?? fallbackMinutes
         let end = start.addingTimeInterval(TimeInterval(endMinutes * 60))
 
+        let money = BookingBalance.scheduleTags(booking)
+
         return Event(
             id: booking.documentId ?? booking.id,
             title: service.isEmpty ? "Appointment" : service,
@@ -151,7 +153,9 @@ class CalendarViewModel: ObservableObject {
             color: ServiceColors.hex(serviceId: booking.serviceId, serviceName: booking.serviceName),
             documents: nil,
             reminderReply: booking.rescheduleRequestedAt != nil ? "reschedule" : (booking.clientConfirmedAt != nil ? "confirmed" : nil),
-            balanceDueCents: BookingBalance.dueCents(booking)
+            balanceDueCents: money.due,
+            depositPaidCents: money.deposit,
+            paidInFull: money.paidInFull
         )
     }
 

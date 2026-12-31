@@ -16,6 +16,9 @@ struct Event: Codable, Identifiable {
     var reminderReply: String? = nil
     /// Money still to pay on the booking ("$100 due"), when the shop is tracking it.
     var balanceDueCents: Int? = nil
+    /// Deposit taken so far, and whether nothing is left to pay.
+    var depositPaidCents: Int? = nil
+    var paidInFull: Bool? = nil
     
     enum EventType: String, Codable {
         case appointment = "appointment"

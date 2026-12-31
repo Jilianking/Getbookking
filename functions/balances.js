@@ -332,17 +332,22 @@ function registerBalanceFunctions(exportsObj, deps) {
     return { ok: true, priceCents: price };
   });
 
-  /** Records cash (full or partial). */
+  /**
+   * Records money taken outside Get Bookking (cash, another card reader, Venmo…), full or partial.
+   * kind stays "cash" (= recorded by hand, removable) so older app versions keep working; `method` says how.
+   */
   exportsObj.recordBookingCashPayment = functions.https.onCall(async (data, context) => {
     if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Sign in first.");
     const { ref } = await bookingForCaller(deps, context.auth.uid, data && data.requestId);
     const cents = cleanCents(data && data.cents);
-    if (!cents) throw new functions.https.HttpsError("invalid-argument", "Enter the cash amount.");
+    if (!cents) throw new functions.https.HttpsError("invalid-argument", "Enter the amount.");
+    const method = ["cash", "card", "applepay", "venmo", "other"].includes(data && data.method) ? data.method : "cash";
+    const role = data && data.role === "deposit" ? "deposit" : "balance";
     const id = "cash_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     await ref.set({
       payments: {
         [id]: {
-          kind: "cash", role: "balance", cents, grossCents: cents,
+          kind: "cash", method, role, cents, grossCents: cents,
           at: admin.firestore.FieldValue.serverTimestamp(), by: context.auth.uid,
           note: String((data && data.note) || "").trim().slice(0, 120),
         },
@@ -351,13 +356,37 @@ function registerBalanceFunctions(exportsObj, deps) {
     return { ok: true, id };
   });
 
+  /** Corrects a hand-recorded payment (amount, what it's for, how it was paid). Its date stays. */
+  exportsObj.editBookingCashPayment = functions.https.onCall(async (data, context) => {
+    if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Sign in first.");
+    const { ref, d } = await bookingForCaller(deps, context.auth.uid, data && data.requestId);
+    const id = String((data && data.paymentId) || "");
+    const p = d.payments && d.payments[id];
+    if (!p || p.kind !== "cash") throw new functions.https.HttpsError("not-found", "Recorded payment not found.");
+    const cents = cleanCents(data && data.cents);
+    if (!cents) throw new functions.https.HttpsError("invalid-argument", "Enter the amount.");
+    const method = ["cash", "card", "applepay", "venmo", "other"].includes(data && data.method) ? data.method : "cash";
+    const role = data && data.role === "deposit" ? "deposit" : "balance";
+    const at = "payments." + id + ".";
+    await ref.update({
+      [at + "cents"]: cents,
+      [at + "grossCents"]: cents,
+      [at + "method"]: method,
+      [at + "role"]: role,
+      [at + "note"]: String((data && data.note) || "").trim().slice(0, 120),
+      [at + "editedAt"]: admin.firestore.FieldValue.serverTimestamp(),
+      [at + "editedBy"]: context.auth.uid,
+    });
+    return { ok: true };
+  });
+
   /** Removes a cash entry made by mistake. Card payments are refunded instead, never removed. */
   exportsObj.removeBookingCashPayment = functions.https.onCall(async (data, context) => {
     if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Sign in first.");
     const { ref, d } = await bookingForCaller(deps, context.auth.uid, data && data.requestId);
     const id = String((data && data.paymentId) || "");
     const p = d.payments && d.payments[id];
-    if (!p || p.kind !== "cash") throw new functions.https.HttpsError("not-found", "Cash payment not found.");
+    if (!p || p.kind !== "cash") throw new functions.https.HttpsError("not-found", "Recorded payment not found.");
     await ref.update({ ["payments." + id]: admin.firestore.FieldValue.delete() });
     return { ok: true };
   });

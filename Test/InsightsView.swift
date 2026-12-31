@@ -92,10 +92,10 @@ struct InsightsView: View {
         .padding(.horizontal, 16)
         if viewModel.window == .custom {
             HStack(spacing: 10) {
-                DatePicker("From", selection: $viewModel.customRangeStart, in: ...Date(), displayedComponents: .date)
+                DatePicker("From", selection: $viewModel.customRangeStart, displayedComponents: .date)
                     .labelsHidden()
                 Text("to").font(.subheadline).foregroundStyle(AppDesign.textSecondary)
-                DatePicker("To", selection: $viewModel.customRangeEnd, in: ...Date(), displayedComponents: .date)
+                DatePicker("To", selection: $viewModel.customRangeEnd, displayedComponents: .date)
                     .labelsHidden()
                 Spacer()
             }
@@ -135,10 +135,10 @@ struct InsightsView: View {
         if viewModel.compare == .custom {
             HStack(spacing: 10) {
                 Text("Compare with").font(.caption).foregroundStyle(AppDesign.textSecondary)
-                DatePicker("Compare from", selection: $viewModel.compareStart, in: ...Date(), displayedComponents: .date)
+                DatePicker("Compare from", selection: $viewModel.compareStart, displayedComponents: .date)
                     .labelsHidden()
                 Text("to").font(.caption).foregroundStyle(AppDesign.textSecondary)
-                DatePicker("Compare to", selection: $viewModel.compareEnd, in: ...Date(), displayedComponents: .date)
+                DatePicker("Compare to", selection: $viewModel.compareEnd, displayedComponents: .date)
                     .labelsHidden()
                 Spacer(minLength: 0)
             }
@@ -293,9 +293,13 @@ struct InsightsView: View {
                 if canSeeMoney {
                     InsightsSectionLabel(text: "Money").id("money")
                     InsightsCard(title: s.revenueIsServiceValue ? "Service value" : "Revenue") {
-                        if viewModel.stripeConnected || s.revenueIsServiceValue {
+                        if viewModel.stripeConnected || s.revenueIsServiceValue || s.revenue != nil {
+                            if s.recordedTotal > 0, !s.revenueIsServiceValue {
+                                Text("\(usd((s.revenue ?? 0) - s.recordedTotal)) in the app, \(usd(s.recordedTotal)) recorded")
+                                    .font(.caption).foregroundStyle(AppDesign.textSecondary)
+                            }
                             grainPicker
-                            InsightsBarChart(buckets: s.revenueBuckets, compare: s.revenueCompare, compareLabel: cmpLabel, color: AppDesign.brandWarm) { axisUsd($0) }
+                            InsightsBarChart(buckets: s.revenueBuckets, compare: s.revenueCompare, lighter: s.recordedBuckets, compareLabel: cmpLabel, color: AppDesign.brandWarm) { axisUsd($0) }
                             if s.revenueIsServiceValue {
                                 Text("Card payments can't be split by team member or service, so this shows the price of those visits.")
                                     .font(.caption2).foregroundStyle(AppDesign.textSecondary)
@@ -306,6 +310,22 @@ struct InsightsView: View {
                         }
                     }
                     .padding(.horizontal, 16)
+                    if !s.paidBy.isEmpty {
+                        InsightsCard(title: "How clients paid") {
+                            let colors = ["#8B6D45", "#B89B6E", "#D3BE9B", "#E8DCC4", "#6E5A3C", "#C9B8A0"].map { Color(hex: $0) }
+                            InsightsStackBar(parts: s.paidBy.enumerated().map { ($0.element.amount, colors[$0.offset % colors.count]) })
+                            ForEach(Array(s.paidBy.enumerated()), id: \.offset) { i, p in
+                                HStack {
+                                    Circle().fill(colors[i % colors.count]).frame(width: 8, height: 8)
+                                    Text(p.name).font(.subheadline)
+                                    Spacer()
+                                    Text(usd(p.amount)).font(.subheadline.weight(.semibold))
+                                }
+                                if i < s.paidBy.count - 1 { Divider() }
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                    }
                     HStack(alignment: .top, spacing: 10) {
                         InsightsCard(title: "Booked ahead") {
                             Menu {

@@ -95,12 +95,12 @@
 
   /* ── Periods ── */
 
-  /** The chosen period: [from, to). Custom ends after the end date (or now, if that's today). */
+  /** The chosen period: [from, to). Custom ends after the end date, which can be in the future. */
   function period() {
     var now = new Date();
     if (state.range === "custom" && state.customFrom && state.customTo) {
       var end = addDays(dayStart(state.customTo), 1);
-      return { from: dayStart(state.customFrom), to: end < now ? end : now };
+      return { from: dayStart(state.customFrom), to: end };
     }
     return { from: addDays(now, -(range().days || 30)), to: now };
   }
@@ -249,6 +249,45 @@
       });
       state.servicePrices = map;
     }).catch(function () { state.servicePrices = {}; });
+  }
+
+  /** Payments entered by hand with "Record payment" (bookings this person can see). */
+  function recordedEntries() {
+    var out = [];
+    (state.bookings || []).forEach(function (b) {
+      var map = (b.money && b.money.payments) || {};
+      Object.keys(map).forEach(function (id) {
+        var p = map[id] || {};
+        if (p.kind !== "cash" || !p.at || !p.at.toDate) return;
+        var cents = (p.cents || 0) - (p.refundedCents || 0);
+        if (cents > 0) out.push({ date: p.at.toDate(), value: cents / 100, method: p.method || "cash" });
+      });
+    });
+    return out;
+  }
+
+  /** Card money taken in the app plus recorded payments; null until there's something to show. */
+  function allRevenue() {
+    var card = Array.isArray(state.revenue) ? state.revenue : null;
+    var recorded = recordedEntries();
+    if (!card && !(state.revenue && state.revenue.error && recorded.length)) return null;
+    return (card || []).concat(recorded);
+  }
+
+  /** "How clients paid" rows for [a, z): card in the app, then each recorded method with money. */
+  function paidByBody(a, z) {
+    var inRange = function (e) { return e.date >= a && e.date < z; };
+    var sum = function (l) { return l.reduce(function (t, e) { return t + e.value; }, 0); };
+    var rec = recordedEntries().filter(inRange);
+    var rows = [["Card in the app", sum((Array.isArray(state.revenue) ? state.revenue : []).filter(inRange))]];
+    [["cash", "Cash"], ["card", "Card elsewhere"], ["applepay", "Apple Pay"], ["venmo", "Venmo"], ["other", "Other"]].forEach(function (m) {
+      rows.push([m[1], sum(rec.filter(function (e) { return e.method === m[0]; }))]);
+    });
+    rows = rows.filter(function (r) { return r[1] > 0; });
+    if (!rows.length) return '<p class="app-empty">No payments in this range.</p>';
+    return rows.map(function (r) {
+      return '<p class="app-ins-line" style="display:flex;justify-content:space-between;gap:12px"><span>' + esc(r[0]) + "</span><strong>" + money(r[1], false) + "</strong></p>";
+    }).join("");
   }
 
   /** Card payments back to the earliest date needed, 100 at a time (up to 1,500). */
@@ -610,8 +649,8 @@
     html += '<button type="button" class="app-btn app-btn--primary app-ins-dl" data-ins-report>Build report</button></div>';
     if (state.compare === "custom") {
       var c = comparePeriod() || period();
-      html += '<div class="app-ins-custom">Compare with <label>From <input type="date" data-ins="cmpFrom" value="' + iso(c.from) + '" max="' + iso(new Date()) + '"></label>' +
-        '<label>To <input type="date" data-ins="cmpTo" value="' + iso(new Date(c.to.getTime() - 1)) + '" max="' + iso(new Date()) + '"></label></div>';
+      html += '<div class="app-ins-custom">Compare with <label>From <input type="date" data-ins="cmpFrom" value="' + iso(c.from) + '"></label>' +
+        '<label>To <input type="date" data-ins="cmpTo" value="' + iso(new Date(c.to.getTime() - 1)) + '"></label></div>';
     }
     var cp = comparePeriod();
     html += '<p class="app-ins-period">' + esc(rangeLabel()) + (cp ? " · compared with " + esc(rangeLabel(cp)) : "") +
@@ -633,7 +672,6 @@
       customBox.classList.toggle("hidden", state.range !== "custom");
       if (state.customFrom) $("insFrom").value = iso(state.customFrom);
       if (state.customTo) $("insTo").value = iso(state.customTo);
-      $("insFrom").max = $("insTo").max = iso(new Date());
     }
     if (!state.bookings) {
       host.innerHTML = '<p class="app-empty">Loading insights…</p>';
@@ -658,8 +696,9 @@
       revEntries = function (a, z) {
         return list().filter(function (b) { return isVisit(b) && inWindow(b, a, z); }).map(function (b) { return { date: b.start, value: valueCents(b) / 100 }; });
       };
-    } else if (seeMoney && Array.isArray(state.revenue)) {
-      revEntries = function (a, z) { return state.revenue.filter(function (e) { return e.date >= a && e.date < z; }); };
+    } else if (seeMoney && allRevenue()) {
+      var money$ = allRevenue();
+      revEntries = function (a, z) { return money$.filter(function (e) { return e.date >= a && e.date < z; }); };
     }
     var sumEntries = function (l) { return l.reduce(function (a, e) { return a + e.value; }, 0); };
     if (revEntries) {
@@ -712,7 +751,7 @@
     if (seeMoney) {
       html += section("Money") + '<div class="app-ins-grid app-ins-grid--money">';
       var revBody;
-      if (!filtered && state.revenue && state.revenue.error) {
+      if (!filtered && state.revenue && state.revenue.error && !revEntries) {
         revBody = '<p class="app-empty">Revenue shows here once card payments are set up. <a class="app-btn app-btn--warm" data-route="payments" href="/app/payments">Set up payments</a></p>';
       } else if (!revEntries) {
         revBody = '<p class="app-empty">Loading revenue…</p>';
@@ -724,6 +763,7 @@
           (!filtered && state.revenue.capped ? '<p class="app-hint">Showing your 1,500 most recent card payments.</p>' : "");
       }
       html += card(revLabel, revBody, "is-span2");
+      if (!filtered && revEntries) html += card("How clients paid", paidByBody(from, now));
       html += '<div class="app-ins-stack">';
       var aheadSeg = '<div class="app-ins-mini-seg" role="group" aria-label="Booked ahead shows">' +
         [["all", "All"], ["deposits", "Deposits"], ["services", "Services"]].map(function (o) {
@@ -1053,8 +1093,9 @@
       revEntries = function (a, z) {
         return list().filter(function (b) { return isVisit(b) && inWindow(b, a, z); }).map(function (b) { return { date: b.start, value: valueCents(b) / 100 }; });
       };
-    } else if (seeMoney && Array.isArray(state.revenue)) {
-      revEntries = function (a, z) { return state.revenue.filter(function (e) { return e.date >= a && e.date < z; }); };
+    } else if (seeMoney && allRevenue()) {
+      var money$ = allRevenue();
+      revEntries = function (a, z) { return money$.filter(function (e) { return e.date >= a && e.date < z; }); };
     }
     var sum = function (l) { return l.reduce(function (a, e) { return a + e.value; }, 0); };
     m.revLabel = filtered ? "Service value" : "Revenue";
@@ -1111,7 +1152,7 @@
       .sort(function (a, b) { return a.start - b.start; });
     m.ahead = aheadStats();
     m.payments = seeMoney && !filtered && Array.isArray(state.revenue)
-      ? state.revenue.filter(function (e) { return e.date >= p.from && e.date < p.to; }).sort(function (a, b) { return a.date - b.date; })
+      ? state.revenue.concat(recordedEntries()).filter(function (e) { return e.date >= p.from && e.date < p.to; }).sort(function (a, b) { return a.date - b.date; })
       : [];
     return m;
   }
@@ -1438,12 +1479,12 @@
       '<div class="app-rep-head"><h2 id="repTitle">Build a report</h2><button type="button" class="app-rep-x" data-rep-close aria-label="Close">×</button></div>' +
       '<div class="app-rep-body">' +
       '<fieldset><legend>Dates</legend><div class="app-rep-row">' +
-      '<label>From <input type="date" name="rfrom" value="' + iso(p.from) + '" max="' + today + '"></label>' +
-      '<label>To <input type="date" name="rto" value="' + iso(new Date(p.to.getTime() - 1)) + '" max="' + today + '"></label></div>' +
+      '<label>From <input type="date" name="rfrom" value="' + iso(p.from) + '"></label>' +
+      '<label>To <input type="date" name="rto" value="' + iso(new Date(p.to.getTime() - 1)) + '"></label></div>' +
       '<label class="app-rep-full">Compare <select name="rcompare">' + COMPARES.map(function (cc) { return opt(cc.id, cc.label, state.compare); }).join("") + "</select></label>" +
       '<div class="app-rep-row app-rep-cmp' + (state.compare === "custom" ? "" : " hidden") + '">' +
-      '<label>Compare from <input type="date" name="rcfrom" value="' + iso(cp.from) + '" max="' + today + '"></label>' +
-      '<label>to <input type="date" name="rcto" value="' + iso(new Date(cp.to.getTime() - 1)) + '" max="' + today + '"></label></div></fieldset>' +
+      '<label>Compare from <input type="date" name="rcfrom" value="' + iso(cp.from) + '"></label>' +
+      '<label>to <input type="date" name="rcto" value="' + iso(new Date(cp.to.getTime() - 1)) + '"></label></div></fieldset>' +
       '<fieldset><legend>Filters</legend><div class="app-rep-row">' +
       (seesWholeTeam() ? '<label>Team member <select name="rstaff">' + opt("", "All team", state.staff) +
         (state.session.members || []).filter(function (mm) { return mm.uid; }).map(function (mm) { return opt(mm.uid, names[mm.uid] || mm.email || "Team member", state.staff); }).join("") +

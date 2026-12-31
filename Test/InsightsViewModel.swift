@@ -202,7 +202,7 @@ final class InsightsViewModel: ObservableObject {
         let b = periodBounds
         snapshot = InsightsEngine.compute(
             bookings: cachedTenantBookings,
-            charges: canSeeMoney && stripeConnected ? cachedStripeCharges.map { (date: $0.date, amount: $0.amount) } : nil,
+            charges: revenueCharges(canSeeMoney),
             tips: canSeeMoney ? (cachedTips ?? []) : nil,
             servicePrices: cachedServicePrices,
             tenant: tenant,
@@ -218,6 +218,13 @@ final class InsightsViewModel: ObservableObject {
         )
     }
 
+    /// In-app card payments; empty (not nil) without Stripe when payments were recorded by hand.
+    private func revenueCharges(_ canSeeMoney: Bool) -> [(date: Date, amount: Double)]? {
+        guard canSeeMoney else { return nil }
+        if stripeConnected { return cachedStripeCharges.map { (date: $0.date, amount: $0.amount) } }
+        return BookingPaymentEntry.recorded(in: cachedTenantBookings).isEmpty ? nil : []
+    }
+
     /// A snapshot for a report's own dates, compare, and filters (doesn't change the screen).
     func reportSnapshot(
         from: Date, to: Date, compare: InsightsCompare, compareStart: Date, compareEnd: Date,
@@ -227,7 +234,7 @@ final class InsightsViewModel: ObservableObject {
         let p = InsightsWindow.custom.bounds(customStart: from, customEnd: to)
         return InsightsEngine.compute(
             bookings: cachedTenantBookings,
-            charges: canSeeMoney && stripeConnected ? cachedStripeCharges.map { (date: $0.date, amount: $0.amount) } : nil,
+            charges: revenueCharges(canSeeMoney),
             tips: canSeeMoney ? (cachedTips ?? []) : nil,
             servicePrices: cachedServicePrices,
             tenant: tenant,

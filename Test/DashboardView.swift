@@ -17,6 +17,10 @@ struct DashboardView: View {
     @State private var showPaidFeatureUpgrade = false
     @State private var showPlanPicker = false
     var drawerState: DrawerState
+    /// The insight cards this person chose, in their order.
+    @State private var homeCards: [HomeCard] = HomeCard.defaults
+    @State private var showCustomizeHome = false
+    @StateObject private var insightsViewModel = InsightsViewModel()
     #if TAP_TO_PAY_ENABLED
     @State private var showTapToPaySheet = false
     @State private var showTapToPayEducation = false
@@ -31,20 +35,11 @@ struct DashboardView: View {
         )
     }
 
-    private let statColumns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
     private let quickActionColumns = [
         GridItem(.flexible(), spacing: 10),
         GridItem(.flexible(), spacing: 10),
         GridItem(.flexible(), spacing: 10),
     ]
-
-    private var displayPendingRequestsCount: Int {
-        viewModel.pendingRequestsCount
-    }
-
-    private var displayUnreadRequestsCount: Int {
-        viewModel.unreadRequestsCount
-    }
 
     /// The owner's plan was cancelled and ran out, or went unpaid.
     private var showsPlanEndedBanner: Bool {
@@ -95,30 +90,6 @@ struct DashboardView: View {
                     if showsPlanEndedBanner {
                         planEndedBanner
                     }
-                    LazyVGrid(columns: statColumns, spacing: 12) {
-                        AppStatCard(
-                            title: "New requests",
-                            value: "\(displayPendingRequestsCount)",
-                            subtitle: displayUnreadRequestsCount > 0
-                                ? "\(displayUnreadRequestsCount) unread"
-                                : "awaiting review"
-                        ) {
-                            drawerState.requestsInitialFilter = .newOnly
-                            drawerState.selectedSection = .requests
-                            drawerState.isOpen = false
-                        }
-                        AppStatCard(
-                            title: "Confirmed",
-                            value: "\(viewModel.confirmedThisMonthCount)",
-                            subtitle: "this month"
-                        ) {
-                            drawerState.requestsInitialFilter = .confirmed
-                            drawerState.selectedSection = .requests
-                            drawerState.isOpen = false
-                        }
-                    }
-                    .padding(.horizontal)
-
                     LazyVGrid(columns: quickActionColumns, spacing: 10) {
                         DashboardQuickTile(
                             icon: "calendar.badge.checkmark",
@@ -148,33 +119,18 @@ struct DashboardView: View {
                     }
                     .padding(.horizontal)
 
-                    DashboardRevenueChartCard(
-                        points: viewModel.weeklyRevenue,
-                        thisWeek: viewModel.revenueThisWeek,
-                        weekOverWeekPct: viewModel.revenueWeekOverWeekPct,
-                        thisMonth: viewModel.revenueThisMonth,
-                        monthOverMonthPct: viewModel.revenueMonthOverMonthPct,
-                        avgPerWeek: viewModel.revenueAvgPerWeek,
-                        showsConnectPrompt: viewModel.useTenantData && !paymentsViewModel.stripeConnected
-                    )
+                    HStack {
+                        Text("Insights").font(.headline).foregroundStyle(AppDesign.textPrimary)
+                        Spacer()
+                        Button("Customize") { showCustomizeHome = true }
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(AppDesign.linkAccent)
+                    }
                     .padding(.horizontal)
 
-                    if viewModel.useTenantData {
-                        BalancesDueCard(
-                            bookings: balanceBookings,
-                            isCharter: isCharterShop,
-                            onOpen: { openBookingRequest($0) }
-                        )
-                        .padding(.horizontal)
-                        .task(id: "\(sessionStore.tenantId ?? "")-\(sessionStore.bookingRequests.count)") {
-                            if let tid = sessionStore.tenantId {
-                                await BookingBalance.loadServicePrices(tenantId: tid)
-                            }
-                            await loadBalanceWindow()
-                        }
+                    ForEach(homeCards.filter { availableHomeCards.contains($0) }) { card in
+                        homeCard(card)
                     }
-
-                    recentRequestsCard
                 }
                 .padding(.vertical, 16)
             }
@@ -216,6 +172,8 @@ struct DashboardView: View {
                     isDemoMode: authViewModel.isDemoMode,
                     sessionStore: sessionStore
                 )
+                await loadBalanceWindow()
+                await loadHomeInsights()
             }
             #if TAP_TO_PAY_ENABLED
             .overlay {
@@ -226,6 +184,20 @@ struct DashboardView: View {
             #endif
         }
         .navigationViewStyle(.stack)
+        .onAppear { homeCards = HomeCard.load(uid: Auth.auth().currentUser?.uid) }
+        .onChange(of: homeCards) { _, cards in HomeCard.save(cards, uid: Auth.auth().currentUser?.uid) }
+        // Bookings behind Balances due, Today's schedule and Deposits waiting.
+        .task(id: "\(sessionStore.tenantId ?? "")-\(sessionStore.bookingRequests.count)") {
+            guard sessionStore.tenantId != nil else { return }
+            if let tid = sessionStore.tenantId {
+                await BookingBalance.loadServicePrices(tenantId: tid)
+            }
+            await loadBalanceWindow()
+        }
+        .task(id: "\(sessionStore.tenantId ?? "")-\(needsInsights)") { await loadHomeInsights() }
+        .sheet(isPresented: $showCustomizeHome) {
+            HomeCustomizeSheet(cards: $homeCards, available: availableHomeCards)
+        }
         .alert(Constants.App.paidFeatureUpgradeTitle, isPresented: $showPaidFeatureUpgrade) {
             if paymentsViewModel.isTenantOwner {
                 Button("Start paid plan") {
@@ -424,7 +396,7 @@ struct DashboardView: View {
     #endif
 
     /// Bookings this person can see, for the Balances due card: recent bookings plus every booking in the
-    /// card's date window (30 days back to 8 ahead), so ones created long ago aren't missed.
+    /// card's date window (30 days back to 120 ahead), so ones created long ago aren't missed.
     private var balanceBookings: [BookingRequest] {
         let uid: String? = Auth.auth().currentUser?.uid
         var seen = Set<String>()
@@ -445,7 +417,7 @@ struct DashboardView: View {
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
         let from = cal.date(byAdding: .day, value: -30, to: today) ?? today
-        let until = cal.date(byAdding: .day, value: 9, to: today) ?? today
+        let until = cal.date(byAdding: .day, value: 120, to: today) ?? today
         if let list = try? await FirebaseService().fetchTenantBookingRequests(tenantId: tid, startsFrom: from, startsBefore: until) {
             balanceWindowBookings = list
         }
@@ -454,6 +426,87 @@ struct DashboardView: View {
     private var isCharterShop: Bool {
         let plan = (sessionStore.tenant?["subscriptionPlan"] as? String) ?? ""
         return plan.lowercased() == "charter"
+    }
+
+    private var seesWholeShop: Bool {
+        authViewModel.teamAccess.isOwner || authViewModel.teamAccess.canViewAllBookings
+    }
+
+    private var canSeeMoney: Bool {
+        let access = authViewModel.teamAccess
+        return access.isOwner || (access.accessRole == .manager && access.permissions.viewEarningsReports)
+    }
+
+    /// Whole-shop history cards are only for people who can see every booking.
+    private var availableHomeCards: [HomeCard] {
+        HomeCard.allCases.filter { card in
+            if card.usesInsights { return seesWholeShop && viewModel.useTenantData }
+            if card == .balances { return viewModel.useTenantData }
+            return true
+        }
+    }
+
+    private var needsInsights: Bool {
+        homeCards.contains { $0.usesInsights && availableHomeCards.contains($0) }
+    }
+
+    private func loadHomeInsights() async {
+        guard needsInsights else { return }
+        await insightsViewModel.loadData(isDemoMode: authViewModel.isDemoMode, sessionStore: sessionStore)
+        var names: [String: String] = [:]
+        for m in sessionStore.teamMembers { names[m.uid] = m.displayName }
+        let team = sessionStore.teamMembers.count > 1
+        insightsViewModel.recomputeSnapshot(
+            tenant: sessionStore.tenant,
+            staffCount: team ? sessionStore.teamMembers.count : 1,
+            memberNames: names,
+            teamMode: team,
+            canSeeMoney: canSeeMoney
+        )
+    }
+
+    @ViewBuilder
+    private func homeCard(_ card: HomeCard) -> some View {
+        switch card {
+        case .revenue:
+            DashboardRevenueChartCard(
+                points: viewModel.weeklyRevenue,
+                thisWeek: viewModel.revenueThisWeek,
+                weekOverWeekPct: viewModel.revenueWeekOverWeekPct,
+                thisMonth: viewModel.revenueThisMonth,
+                monthOverMonthPct: viewModel.revenueMonthOverMonthPct,
+                avgPerWeek: viewModel.revenueAvgPerWeek,
+                showsConnectPrompt: viewModel.useTenantData && !paymentsViewModel.stripeConnected && !viewModel.hasRecordedPayments
+            )
+            .padding(.horizontal)
+        case .balances:
+            BalancesDueCard(
+                bookings: balanceBookings,
+                isCharter: isCharterShop,
+                onOpen: { openBookingRequest($0) }
+            )
+            .padding(.horizontal)
+        case .recent:
+            recentRequestsCard
+        case .today:
+            HomeBookingListCard(kind: .today, bookings: balanceBookings, onOpen: { openBookingRequest($0) })
+                .padding(.horizontal)
+        case .depositsWaiting:
+            HomeBookingListCard(kind: .depositsWaiting, bookings: balanceBookings, onOpen: { openBookingRequest($0) })
+                .padding(.horizontal)
+        case .ahead, .busiest, .winBack:
+            HomeInsightsCard(
+                card: card,
+                snapshot: insightsViewModel.snapshot,
+                isLoading: insightsViewModel.isLoading,
+                showMoney: canSeeMoney,
+                isCharter: isCharterShop,
+                onText: { w in
+                    drawerState.openExistingMessagesThread(phone: w.phone, clientName: w.name, bookingRequestId: nil)
+                }
+            )
+            .padding(.horizontal)
+        }
     }
 
     private var recentRequestsCard: some View {

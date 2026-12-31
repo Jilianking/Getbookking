@@ -227,6 +227,9 @@ class MessagesViewModel: ObservableObject {
                 threadId: normalizedThreadId,
                 content: content,
                 clientName: clientName ?? summary?.clientName,
+                paymentKind: paymentKind,
+                amountCents: amountCents,
+                paymentUrl: paymentUrl,
                 isDemoMode: isDemoMode,
                 sessionStore: sessionStore
             )
@@ -357,10 +360,18 @@ class MessagesViewModel: ObservableObject {
         threadId: String,
         content: String,
         clientName: String?,
+        paymentKind: MessagePaymentKind? = nil,
+        amountCents: Int? = nil,
+        paymentUrl: String? = nil,
         isDemoMode: Bool,
         sessionStore: TenantSessionStore?
     ) async -> Bool {
-        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        var trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Instagram has no payment card: the link goes as text, and the app still draws it as a card.
+        if trimmed.isEmpty, let kind = paymentKind, let url = paymentUrl, !url.isEmpty {
+            let amount = amountCents.map { String(format: "$%.2f ", Double($0) / 100) } ?? ""
+            trimmed = kind == .deposit ? "Pay your \(amount)deposit here: \(url)" : "Complete your \(amount)payment here: \(url)"
+        }
         guard !trimmed.isEmpty else {
             await MainActor.run { lastError = "Enter a message." }
             return false
@@ -376,7 +387,10 @@ class MessagesViewModel: ObservableObject {
             sender: .admin,
             createdAt: Date(),
             read: false,
-            threadId: threadId
+            threadId: threadId,
+            paymentKind: paymentKind,
+            amountCents: amountCents,
+            paymentUrl: paymentUrl
         )
         await MainActor.run {
             isSending = true
@@ -479,6 +493,9 @@ class MessagesViewModel: ObservableObject {
             isSending = true
             lastError = nil
         }
+        if PhoneFormatting.isInstagramThreadId(threadId) {
+            return await sendInstagramPhotos(threadId: threadId, payloads: payloads, caption: caption, clientName: clientName)
+        }
         do {
             var urls: [String] = []
             for data in payloads.prefix(Message.maxPhotosPerText) {
@@ -502,6 +519,34 @@ class MessagesViewModel: ObservableObject {
             }
             return false
         }
+    }
+
+    /// Instagram takes one photo per message, and a caption as its own message after them.
+    private func sendInstagramPhotos(threadId: String, payloads: [Data], caption: String, clientName: String?) async -> Bool {
+        let photos = Array(payloads.prefix(Message.maxPhotosPerText))
+        var sent = 0
+        do {
+            for data in photos {
+                let url = try await firebaseService.uploadSmsMediaImage(imageData: data)
+                try await firebaseService.sendInstagramPhoto(threadId: threadId, url: url, clientName: clientName ?? "")
+                sent += 1
+            }
+        } catch {
+            let reason = error.localizedDescription
+            _ = await loadMessages(for: threadId)
+            await MainActor.run {
+                isSending = false
+                lastError = sent == 0 ? reason : "Sent \(sent) of \(photos.count) photos. \(reason)"
+            }
+            return false
+        }
+        if !caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return await sendInstagramReply(threadId: threadId, content: caption, clientName: clientName, isDemoMode: false, sessionStore: nil)
+        }
+        _ = await loadMessages(for: threadId)
+        await loadThreads()
+        await MainActor.run { isSending = false }
+        return true
     }
 
     func listenToMessages(threadId: String, onUpdate: @escaping ([Message]) -> Void) {

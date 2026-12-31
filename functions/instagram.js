@@ -1603,6 +1603,15 @@ const sendClientInstagramMessage = functions
         "Instagram messages are limited to 1000 characters."
       );
     }
+    // A payment or deposit link: keep what it is, so the app can draw it as a card.
+    const payment = {};
+    const paymentKind = ((data && data.paymentKind) || "").toString();
+    const paymentUrl = ((data && data.paymentUrl) || "").toString().trim();
+    const amountCents = Math.round(Number(data && data.amountCents));
+    if (["deposit", "payment"].includes(paymentKind) && /^https:\/\//.test(paymentUrl) &&
+        body.includes(paymentUrl) && amountCents > 0) {
+      Object.assign(payment, { paymentKind, paymentUrl, amountCents });
+    }
     const ctx = await loadThreadForCaller(caller, threadId, { needsWindow: true });
 
     const json = await graphSend(
@@ -1647,7 +1656,11 @@ const sendClientInstagramMessage = functions
         log.mediaUrls = [mediaUrl];
         log.mediaKinds = [mediaKind];
       }
+      Object.assign(log, payment);
       await logRef.set(log);
+    } else if (payment.paymentKind) {
+      // The echo webhook logged it first, without the payment details.
+      await logRef.set(payment, { merge: true });
     }
     await ctx.threadRef.set(
       {

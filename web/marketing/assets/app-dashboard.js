@@ -1104,8 +1104,11 @@
 
   function dueMark(b) {
     if (!global.ShopAppBalance || !b.raw) return "";
-    var due = ShopAppBalance.dueCents(b.raw, b.status, servicePriceFor(b));
-    return due ? ' <i class="app-cal-due" title="Balance still to pay">' + esc(ShopAppBalance.money(due)) + " due</i>" : "";
+    var t = ShopAppBalance.tags(b.raw, b.status, servicePriceFor(b));
+    var html = t.deposit ? ' <i class="app-cal-due is-paid" title="Deposit taken">' + esc(ShopAppBalance.money(t.deposit)) + " deposit</i>" : "";
+    if (t.due) html += ' <i class="app-cal-due" title="Balance still to pay">' + esc(ShopAppBalance.money(t.due)) + " due</i>";
+    else if (t.paidInFull) html += ' <i class="app-cal-due is-paid">Paid in full</i>';
+    return html;
   }
 
   function paintPay(booking, fromSnapshot) {
@@ -1276,6 +1279,7 @@
       if (!byDay[key]) byDay[key] = [];
       byDay[key].push(b);
     });
+    loadMyDaysOff(session);
     var symbols = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     head.innerHTML = symbols
       .map(function (s) {
@@ -1299,6 +1303,8 @@
       if (!inMonth) cls += " is-out";
       if (sameDay(d, today)) cls += " is-today";
       if (sameDay(d, calState.day)) cls += " is-on";
+      var closed = isDayClosed(d);
+      if (closed) cls += " is-closed";
       var bars = events
         .slice(0, 3)
         .map(function (b) {
@@ -1327,7 +1333,7 @@
         key +
         '" data-col-day="' +
         key +
-        '"><span class="app-cal-mnum">' +
+        '"' + (closed ? ' title="Closed"' : "") + '><span class="app-cal-mnum">' +
         d.getDate() +
         '</span><span class="app-cal-mbars">' +
         bars +
@@ -1890,6 +1896,35 @@
     var tenant = (calState.session && calState.session.tenant) || {};
     var labels = tenant.blockedDateLabels || {};
     return String(labels[isoDate(day)] || "").trim();
+  }
+
+  /** A team member's own days off (the owner's are the shop's). Loaded once per sign-in. */
+  function loadMyDaysOff(session) {
+    var uid = session && session.user && session.user.uid;
+    if (!uid || session.isOwner || calState.myDaysOffFor === uid) return;
+    calState.myDaysOffFor = uid;
+    calState.myDaysOff = [];
+    firebase.firestore().collection("users").doc(uid).get().then(function (snap) {
+      var a = (snap.data() || {}).availability || {};
+      calState.myDaysOff = Array.isArray(a.blockedDates) ? a.blockedDates : [];
+      if (calState.myDaysOff.length) paintCalendar();
+    }).catch(function () {});
+  }
+
+  /** Closed all day: a full day off, a special date set to closed, or a weekly closed day. */
+  function isDayClosed(day) {
+    var ymd = isoDate(day);
+    if (isDayBlocked(day) || (calState.myDaysOff || []).indexOf(ymd) !== -1) return true;
+    var tenant = (calState.session && calState.session.tenant) || {};
+    var special = (Array.isArray(tenant.businessHoursExceptions) ? tenant.businessHoursExceptions : [])
+      .filter(function (x) { return x && x.date === ymd; })[0];
+    var noRanges = function (x) { return !Array.isArray(x.ranges) || !x.ranges.length; };
+    // A special date with hours opens a day that is normally closed.
+    if (special) return special.closedAllDay !== false || noRanges(special);
+    var weekly = tenant.businessHoursWeekly;
+    if (!weekly || !Object.keys(weekly).length) return false;
+    var d = weekly[["sun", "mon", "tue", "wed", "thu", "fri", "sat"][day.getDay()]];
+    return !d || d.closed === true || noRanges(d);
   }
 
   function blockedHtmlFor(day) {
@@ -2705,8 +2740,9 @@
     var timeVal = $("calNewTime").value;
     var notes = $("calNewNotes").value.trim();
     if (!name) return fail("Enter the client name.");
-    if (!email || email.indexOf("@") === -1) return fail("Enter a valid email.");
-    if (digits.length < 10) return fail("Enter a 10-digit phone number.");
+    // Email and phone are optional, but a half-typed one is a mistake.
+    if (email && email.indexOf("@") === -1) return fail("Enter a valid email, or leave it empty.");
+    if (digits.length && digits.length < 10) return fail("Enter a 10-digit phone number, or leave it empty.");
     var service = (calState.services || []).filter(function (s) {
       return s.id === serviceId;
     })[0];

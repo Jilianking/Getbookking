@@ -102,7 +102,7 @@ struct MessageComposerBar: View {
     @FocusState.Binding var fieldFocused: Bool
     /// Fired when tray / draft-photo chrome collapses so the thread can pin to the latest message.
     var onComposerChromeChanged: (() -> Void)? = nil
-    /// Instagram replies are text only, inside the 24-hour window.
+    /// Instagram conversation: the same tools as texts; replies only inside the 24-hour window.
     var instagramThread: Bool = false
 
     @StateObject private var paymentsViewModel = PaymentsViewModel()
@@ -127,9 +127,6 @@ struct MessageComposerBar: View {
     }
 
     private var visibleIcons: [MessageComposerIcon] {
-        if instagramThread {
-            return usablePresets.isEmpty ? [] : [.quickReplies]
-        }
         var icons = MessageComposerIcon.stackOrder
         if usablePresets.isEmpty {
             icons.removeAll { $0 == .quickReplies }
@@ -214,7 +211,10 @@ struct MessageComposerBar: View {
                 canPickArtist: canPickArtistOnConfirm,
                 requiresDeposit: authViewModel.teamAccess.confirmationType.requiresDeposit,
                 depositAmount: authViewModel.teamAccess.depositAmount ?? requestsViewModel.workflowDepositAmount,
-                studioCanSendSms: authViewModel.teamAccess.canSendClientSms
+                studioCanSendSms: authViewModel.teamAccess.canSendClientSms,
+                sendDepositInChat: instagramThread ? onSendPaymentRequest.map { send in
+                    { cents, url in send(.deposit, cents, url) }
+                } : nil
             )
         }
         .sheet(isPresented: $showingLegacyBookingForm) {
@@ -689,6 +689,7 @@ struct MessageComposerBar: View {
     }
 
     private var prefillPhone: String? {
+        if instagramThread { return nil }
         let p = clientPhone.trimmingCharacters(in: .whitespacesAndNewlines)
         return p.isEmpty ? nil : p
     }

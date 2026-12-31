@@ -29,7 +29,8 @@ enum InsightsWindow: Int, CaseIterable, Identifiable {
         if self == .custom {
             let a = cal.startOfDay(for: min(customStart, customEnd))
             let z = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: max(customStart, customEnd))) ?? now
-            return (a, min(z, now))
+            // Picked dates can run into the future, to look at what's booked ahead.
+            return (a, z)
         }
         return (cal.date(byAdding: .day, value: -rawValue, to: now) ?? now, now)
     }
@@ -190,6 +191,11 @@ struct InsightsSnapshot {
     var grain: InsightsGrain = .week
     var revenueBuckets: [InsightsBucket] = []
     var revenueCompare: [Double]?
+    /// The hand-recorded part of each revenue bucket.
+    var recordedBuckets: [Double] = []
+    var recordedTotal: Double = 0
+    /// "How clients paid": card in the app, then each recorded method with money in the range.
+    var paidBy: [(name: String, amount: Double)] = []
     var bookingBuckets: [InsightsBucket] = []
     var bookingCompare: [Double]?
     /// [weekday 0=Sun][hourIndex] booking counts, plus the hours shown.
@@ -430,7 +436,20 @@ enum InsightsEngine {
                 list.filter { $0.isVisit && $0.start >= a && $0.start < z }.map { ($0.start, Double($0.valueCents) / 100) }
             }
         } else if let charges {
-            revenueEntries = { a, z in charges.filter { $0.date >= a && $0.date < z }.map { ($0.date, $0.amount) } }
+            // Card money taken in the app, plus what the shop recorded by hand.
+            let recorded = BookingPaymentEntry.recorded(in: raw)
+            revenueEntries = { a, z in
+                charges.filter { $0.date >= a && $0.date < z }.map { ($0.date, $0.amount) }
+                    + recorded.filter { $0.date >= a && $0.date < z }.map { ($0.date, $0.amount) }
+            }
+            let mine = recorded.filter { $0.date >= from && $0.date < now }
+            s.recordedTotal = mine.reduce(0) { $0 + $1.amount }
+            let inApp = charges.filter { $0.date >= from && $0.date < now }.reduce(0) { $0 + $1.amount }
+            let byMethod = BookingPaymentEntry.methods.map { m in
+                (name: m.id == "card" ? "Card elsewhere" : m.name,
+                 amount: mine.filter { $0.method == m.id }.reduce(0) { $0 + $1.amount })
+            }
+            s.paidBy = ([(name: "Card in the app", amount: inApp)] + byMethod).filter { $0.amount > 0 }
         }
         if let revenueEntries {
             let r = revenueEntries(from, now).reduce(0) { $0 + $1.1 }
@@ -472,7 +491,8 @@ enum InsightsEngine {
             s.tipsList = t.sorted { $0.date < $1.date }
         }
         if let charges, !filtered {
-            s.payments = charges.filter { $0.date >= from && $0.date < now }.sorted { $0.date < $1.date }
+            let recorded = BookingPaymentEntry.recorded(in: raw).map { (date: $0.date, amount: $0.amount) }
+            s.payments = (charges + recorded).filter { $0.date >= from && $0.date < now }.sorted { $0.date < $1.date }
         }
         s.appointments = cur.rows.filter { $0.isBooked || $0.isCancelled }.sorted { $0.start < $1.start }.map { b in
             InsightsApptRow(
@@ -494,6 +514,10 @@ enum InsightsEngine {
         if let revenueEntries {
             s.revenueBuckets = fill(curBuckets, revenueEntries(from, now))
             s.revenueCompare = aligned(revenueEntries)
+            if !filtered, s.recordedTotal > 0 {
+                let recorded = BookingPaymentEntry.recorded(in: raw).filter { $0.date >= from && $0.date < now }
+                s.recordedBuckets = fill(curBuckets, recorded.map { ($0.date, $0.amount) }).map(\.value)
+            }
         }
         let visitEntries: (Date, Date) -> [(Date, Double)] = { a, z in
             list.filter { $0.isVisit && $0.start >= a && $0.start < z }.map { ($0.start, 1.0) }
@@ -792,6 +816,8 @@ struct InsightsStackBar: View {
 struct InsightsBarChart: View {
     let buckets: [InsightsBucket]
     var compare: [Double]? = nil
+    /// Part of each bar to shade lighter (stacked on top).
+    var lighter: [Double] = []
     var compareLabel = "Before"
     let color: Color
     let format: (Double) -> String
@@ -807,9 +833,15 @@ struct InsightsBarChart: View {
         VStack(alignment: .leading, spacing: 6) {
             Chart {
                 ForEach(Array(buckets.enumerated()), id: \.offset) { i, b in
-                    BarMark(x: .value("Period", String(i)), y: .value("Value", b.value))
+                    let top = i < lighter.count ? min(lighter[i], b.value) : 0
+                    BarMark(x: .value("Period", String(i)), y: .value("Value", b.value - top))
                         .foregroundStyle(color)
                         .cornerRadius(3)
+                    if top > 0 {
+                        BarMark(x: .value("Period", String(i)), y: .value("Value", top))
+                            .foregroundStyle(Color(hex: "#D3BE9B"))
+                            .cornerRadius(3)
+                    }
                 }
                 if let compare, compare.count == buckets.count {
                     ForEach(Array(compare.enumerated()), id: \.offset) { i, v in

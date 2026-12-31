@@ -565,7 +565,12 @@ class RequestsViewModel: ObservableObject {
     /// Makes a deposit link and texts it to the client. Returns the link even when the text can't go out
     /// (no phone, client unsubscribed…) so the shop can share it another way; nil if the link couldn't be made.
     @discardableResult
-    func sendDepositLinkViaSms(for booking: BookingRequest, depositAmount: Double) async -> DepositLinkResult? {
+    func sendDepositLinkViaSms(
+        for booking: BookingRequest,
+        depositAmount: Double,
+        /// Set in an Instagram chat: the link goes there instead of by text.
+        deliverInChat: ((Int, String) -> Void)? = nil
+    ) async -> DepositLinkResult? {
         if let store = sessionStore, store.isDemoSession { return nil }
         let cents = Int(round(depositAmount * 100))
         guard cents >= 50 else {
@@ -595,6 +600,10 @@ class RequestsViewModel: ObservableObject {
                   !urlString.isEmpty else {
                 await MainActor.run { actionError = "Could not create deposit link." }
                 return nil
+            }
+            if let deliverInChat {
+                await MainActor.run { deliverInChat(cents, urlString) }
+                return DepositLinkResult(url: urlString, texted: true, error: nil)
             }
             let phoneRaw = (booking.customerPhone ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard let e164 = PhoneFormatting.e164US(phoneRaw) else {

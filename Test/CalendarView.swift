@@ -120,7 +120,8 @@ struct CalendarView: View {
                                 MonthCalendarGrid(
                                     displayedMonth: $displayedMonth,
                                     selectedDate: $selectedDate,
-                                    eventsByDay: eventsByDay
+                                    eventsByDay: eventsByDay,
+                                    isClosed: { blockedTime.isClosed(on: $0) }
                                 )
                                 .frame(width: min(520, contentWidth * 0.5))
                                 .padding(.bottom, 16)
@@ -133,7 +134,8 @@ struct CalendarView: View {
                             MonthCalendarGrid(
                                 displayedMonth: $displayedMonth,
                                 selectedDate: $selectedDate,
-                                eventsByDay: eventsByDay
+                                eventsByDay: eventsByDay,
+                                isClosed: { blockedTime.isClosed(on: $0) }
                             )
                             .padding(.bottom, 16)
 
@@ -220,6 +222,7 @@ struct CalendarView: View {
             }
             .sheet(isPresented: $showingNewBookingSheet) {
                 StaffScheduleClientAppointmentSheet(
+                    initialDate: selectedDate,
                     viewModel: requestsViewModel,
                     canPickArtist: canPickArtistOnConfirm,
                     requiresDeposit: authViewModel.teamAccess.confirmationType.requiresDeposit,
@@ -415,7 +418,7 @@ struct EventRow: View {
                 .font(.subheadline)
                 .foregroundStyle(AppDesign.textSecondary)
             ReminderReplyBadge(reply: event.reminderReply)
-            BalanceDueTag(cents: event.balanceDueCents)
+            BalanceTags(deposit: event.depositPaidCents, due: event.balanceDueCents, paidInFull: event.paidInFull == true)
             HStack {
                 AppStatusPill(text: event.status.calendarLabel, soft: true)
                 Spacer()

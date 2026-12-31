@@ -18,6 +18,7 @@ class DashboardViewModel: ObservableObject {
     @Published var isLoading = false
 
     @Published var weeklyRevenue: [WeeklyRevenuePoint] = []
+    @Published var hasRecordedPayments = false
     @Published var revenueThisWeek: Double = 0
     @Published var revenueWeekOverWeekPct: Double?
     @Published var revenueThisMonth: Double = 0
@@ -163,7 +164,19 @@ class DashboardViewModel: ObservableObject {
                 }
 
                 Task {
-                    let revenueEntries = await loadStripeRevenueEntries()
+                    var revenueEntries = await loadStripeRevenueEntries()
+                    // Plus payments recorded by hand, from every booking this person can see.
+                    if let tid = sessionStore.tenantId,
+                       let all = try? await firebaseService.fetchTenantBookingRequests(tenantId: tid) {
+                        let visible = all.scopedForTeamAccess(
+                            teamAccess,
+                            currentUserUid: currentUserUid ?? Auth.auth().currentUser?.uid,
+                            roster: roster
+                        )
+                        let recorded = BookingPaymentEntry.recorded(in: visible)
+                        revenueEntries += recorded.map { (date: $0.date, amount: $0.amount) }
+                        if !recorded.isEmpty { await MainActor.run { hasRecordedPayments = true } }
+                    }
                     let revenueSnapshot = Self.makeRevenueSnapshot(from: revenueEntries)
                     await MainActor.run {
                         monthlyRevenue = revenueSnapshot.thisMonth

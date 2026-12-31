@@ -1,8 +1,8 @@
 //
 //  BookingBalance.swift
 //  Booking balances on iPhone, matching the web calendar (web/marketing/assets/app-balance.js):
-//  the Payment card on a booking (price, payments, balance due, Collect / Text pay link / Mark paid in cash)
-//  and the "$100 due" tag on the schedule. Server: functions/balances.js.
+//  the Payment card on a booking (price, payments, balance due, Collect / Text pay link / Record payment)
+//  and the deposit / "$100 due" tags on the schedule. Server: functions/balances.js.
 //
 
 import SwiftUI
@@ -18,12 +18,30 @@ struct BookingPaymentEntry: Identifiable, Equatable {
     let refundedCents: Int
     let at: Date?
     var legacy = false
+    /// How a hand-recorded payment was made (cash, card, applepay, venmo, other).
+    var method: String = "cash"
+    var note: String = ""
+
+    static let methods: [(id: String, name: String)] = [("cash", "Cash"), ("card", "Card"), ("applepay", "Apple Pay"), ("venmo", "Venmo"), ("other", "Other")]
 
     var netCents: Int { max(0, cents - refundedCents) }
 
+    /// Payments entered by hand with "Record payment", across these bookings, for revenue.
+    static func recorded(in bookings: [BookingRequest]) -> [(date: Date, method: String, amount: Double)] {
+        bookings.flatMap { b in
+            b.bookingPayments.compactMap { p -> (date: Date, method: String, amount: Double)? in
+                guard p.kind == "cash", let at = p.at, p.netCents > 0 else { return nil }
+                return (at, p.method, Double(p.netCents) / 100)
+            }
+        }
+    }
+
     var label: String {
         let day = at.map { " " + $0.formatted(.dateTime.month(.abbreviated).day()) } ?? ""
-        if kind == "cash" { return "Paid\(day) · Cash" }
+        if kind == "cash" {
+            let how = Self.methods.first { $0.id == method }?.name ?? "Cash"
+            return "Paid\(day) · \(self.role == "deposit" ? "Deposit" : "Balance") · \(how)"
+        }
         let role = ["deposit": "Deposit", "balance": "Balance"][self.role] ?? "Payment"
         let how = ["tap": " · Tap to Pay", "link": " · Pay link"][kind] ?? ""
         return "Paid\(day) · \(role)\(how)"
@@ -39,7 +57,9 @@ struct BookingPaymentEntry: Identifiable, Equatable {
                 role: (p["role"] as? String) ?? "payment",
                 cents: BookingRequest.intField(p["cents"]) ?? 0,
                 refundedCents: BookingRequest.intField(p["refundedCents"]) ?? 0,
-                at: (p["at"] as? Timestamp)?.dateValue()
+                at: (p["at"] as? Timestamp)?.dateValue(),
+                method: (p["method"] as? String) ?? "cash",
+                note: (p["note"] as? String) ?? ""
             )
         }
         .sorted { ($0.at ?? .distantPast) < ($1.at ?? .distantPast) }
@@ -105,16 +125,31 @@ struct BookingBalance {
         tracked = r.priceCents != nil || (r.tripCents ?? 0) > 0 || !list.isEmpty
     }
 
-    /// "$ due" on the schedule: open bookings the shop is tracking that still owe money.
+    struct ScheduleTags {
+        var deposit: Int? = nil
+        var due: Int? = nil
+        var paidInFull = false
+    }
+
+    /// Money tags on the schedule: deposit taken, what's still due, or paid in full.
     @MainActor
-    static func dueCents(_ r: BookingRequest) -> Int? {
+    static func scheduleTags(_ r: BookingRequest) -> ScheduleTags {
         let s = BookingRequestStatus.normalized(r.status)
         guard [BookingRequestStatus.confirmed, "completed", BookingRequestStatus.pendingDeposit, BookingRequestStatus.pendingPayment].contains(s),
-              r.noShowAt == nil else { return nil }
+              r.noShowAt == nil else { return ScheduleTags() }
         let b = BookingBalance(r, servicePriceCents: servicePrice(for: r))
-        guard b.tracked, let due = b.balance, due > 0 else { return nil }
-        return due
+        guard b.tracked else { return ScheduleTags() }
+        let deposit = b.payments.filter { $0.role == "deposit" }.reduce(0) { $0 + $1.netCents }
+        return ScheduleTags(
+            deposit: deposit > 0 ? deposit : nil,
+            due: (b.balance ?? 0) > 0 ? b.balance : nil,
+            paidInFull: b.balance == 0 && b.paid > 0
+        )
     }
+
+    /// "$ due" for the Home card.
+    @MainActor
+    static func dueCents(_ r: BookingRequest) -> Int? { scheduleTags(r).due }
 
     static func usd(_ cents: Int) -> String {
         let v = Double(cents) / 100
@@ -122,18 +157,29 @@ struct BookingBalance {
     }
 }
 
-/// Small "$100 due" tag for schedule rows.
-struct BalanceDueTag: View {
-    let cents: Int?
+/// Small "$50 deposit" / "$100 due" / "Paid in full" tags for schedule rows.
+struct BalanceTags: View {
+    var deposit: Int?
+    var due: Int?
+    var paidInFull = false
+
     var body: some View {
-        if let cents, cents > 0 {
-            Text("\(BookingBalance.usd(cents)) due")
-                .font(.caption2.weight(.bold))
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .foregroundStyle(Color(hex: "#7A5418"))
-                .background(Capsule().fill(Color(hex: "#F6E7C8")))
+        if deposit != nil || due != nil || paidInFull {
+            VStack(alignment: .leading, spacing: 3) {
+                if let deposit { tag("\(BookingBalance.usd(deposit)) deposit", text: "#23663A", fill: "#DFEEE2") }
+                if let due { tag("\(BookingBalance.usd(due)) due", text: "#7A5418", fill: "#F6E7C8") }
+                else if paidInFull { tag("Paid in full", text: "#23663A", fill: "#DFEEE2") }
+            }
         }
+    }
+
+    private func tag(_ label: String, text: String, fill: String) -> some View {
+        Text(label)
+            .font(.caption2.weight(.bold))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .foregroundStyle(Color(hex: text))
+            .background(Capsule().fill(Color(hex: fill)))
     }
 }
 
@@ -143,11 +189,17 @@ extension RequestsViewModel {
     private var balanceFunctions: Functions { Functions.functions(region: Constants.Firebase.cloudFunctionsRegion) }
 
     func setBookingPrice(requestId: String, cents: Int?) async throws {
-        _ = try await balanceFunctions.httpsCallable("setBookingPrice").call(["requestId": requestId, "priceCents": cents as Any])
+        _ = try await balanceFunctions.httpsCallable("setBookingPrice").call(["requestId": requestId, "priceCents": cents.map { $0 as Any } ?? NSNull()])
     }
 
-    func recordCashPayment(requestId: String, cents: Int) async throws {
-        _ = try await balanceFunctions.httpsCallable("recordBookingCashPayment").call(["requestId": requestId, "cents": cents])
+    func recordPayment(requestId: String, cents: Int, role: String, method: String, note: String) async throws {
+        _ = try await balanceFunctions.httpsCallable("recordBookingCashPayment")
+            .call(["requestId": requestId, "cents": cents, "role": role, "method": method, "note": note])
+    }
+
+    func editPayment(requestId: String, paymentId: String, cents: Int, role: String, method: String, note: String) async throws {
+        _ = try await balanceFunctions.httpsCallable("editBookingCashPayment")
+            .call(["requestId": requestId, "paymentId": paymentId, "cents": cents, "role": role, "method": method, "note": note])
     }
 
     func removeCashPayment(requestId: String, paymentId: String) async throws {
@@ -183,9 +235,9 @@ struct BookingPaymentSection: View {
     @State private var messageOk = true
     @State private var linkURL: String?
     @State private var showPriceAlert = false
-    @State private var showCashAlert = false
+    @State private var showRecordSheet = false
     @State private var amountText = ""
-    @State private var removing: BookingPaymentEntry?
+    @State private var editing: BookingPaymentEntry?
     @State private var showDepositAlert = false
 
     private var model: BookingBalance { BookingBalance(request, servicePriceCents: servicePriceCents) }
@@ -213,10 +265,14 @@ struct BookingPaymentSection: View {
             ForEach(m.payments) { p in
                 row(label: p.label + (p.refundedCents > 0 ? " · \(BookingBalance.usd(p.refundedCents)) refunded" : ""), value: BookingBalance.usd(p.netCents), muted: true) {
                     if mayAct && p.kind == "cash" && !p.legacy {
-                        Button("Remove", role: .destructive) { removing = p }
-                            .font(.caption.weight(.semibold))
+                        Button("Edit") { editing = p }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(AppDesign.brandWarm)
                             .disabled(busy)
                     }
+                }
+                if !p.note.isEmpty {
+                    Text("“\(p.note)”").font(.caption).foregroundStyle(AppDesign.textSecondary)
                 }
             }
             if status == "pending_deposit" {
@@ -259,31 +315,34 @@ struct BookingPaymentSection: View {
                 .tint(AppDesign.brandDark)
                 .disabled(busy)
             }
-            if mayAct, status != "pending_deposit", let due = m.balance, due > 0 {
+            // Same buttons with or without a price. Without one, Collect and Text pay link ask for it first.
+            if mayAct, status != "pending_deposit", m.balance != 0 {
+                let due = m.balance
                 VStack(spacing: 8) {
                     if let onCollect {
                         Button {
+                            guard let due else { return askForPrice() }
                             Task {
                                 await ensurePrice()
                                 onCollect(due)
                             }
                         } label: {
-                            Label("Collect \(BookingBalance.usd(due))", systemImage: "wave.3.right")
+                            Label(due.map { "Collect \(BookingBalance.usd($0))" } ?? "Collect", systemImage: "wave.3.right")
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(AppDesign.brandDark)
                     }
                     HStack(spacing: 8) {
-                        Button { Task { await textPayLink(due: due) } } label: {
+                        Button {
+                            guard let due else { return askForPrice() }
+                            Task { await textPayLink(due: due) }
+                        } label: {
                             Text("Text pay link").frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.bordered)
-                        Button {
-                            amountText = String(format: "%.2f", Double(due) / 100)
-                            showCashAlert = true
-                        } label: {
-                            Text("Paid in cash").frame(maxWidth: .infinity)
+                        Button { showRecordSheet = true } label: {
+                            Text("Record payment").frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.bordered)
                     }
@@ -324,15 +383,20 @@ struct BookingPaymentSection: View {
             TextField("Total price", text: $amountText).keyboardType(.decimalPad)
             Button("Cancel", role: .cancel) {}
             Button("Save") { Task { await savePrice() } }
+            if request.priceCents != nil {
+                Button("Remove price", role: .destructive) { Task { await removePrice() } }
+            }
         } message: {
             Text("The total for this booking. The balance updates right away.")
         }
-        .alert("Paid in cash", isPresented: $showCashAlert) {
-            TextField("Cash received", text: $amountText).keyboardType(.decimalPad)
-            Button("Cancel", role: .cancel) {}
-            Button("Save") { Task { await saveCash() } }
-        } message: {
-            Text("A smaller amount leaves the rest due.")
+        .sheet(isPresented: $showRecordSheet) {
+            RecordPaymentSheet(
+                startsAsDeposit: model.paid == 0,
+                depositCents: (request.depositRequestCents ?? 0) > 0 ? request.depositRequestCents! : defaultDepositCents,
+                balanceCents: model.balance ?? 0
+            ) { amount, role, method, note in
+                Task { await saveRecorded(amount: amount, role: role, method: method, note: note) }
+            }
         }
         .alert("Deposit amount", isPresented: $showDepositAlert) {
             TextField("Deposit", text: $amountText).keyboardType(.decimalPad)
@@ -344,11 +408,16 @@ struct BookingPaymentSection: View {
         } message: {
             Text("The client gets a text with a link to pay it.")
         }
-        .confirmationDialog("Remove this cash payment?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
-            Button("Remove", role: .destructive) { if let p = removing { Task { await removeCash(p) } } }
-            Button("Keep it", role: .cancel) {}
-        } message: {
-            Text("Use this only if it was entered by mistake.")
+        .sheet(item: $editing) { p in
+            RecordPaymentSheet(
+                startsAsDeposit: p.role == "deposit",
+                depositCents: 0,
+                balanceCents: 0,
+                editing: p,
+                onRemove: { Task { await removeCash(p) } }
+            ) { amount, role, method, note in
+                Task { await saveEdit(p, amount: amount, role: role, method: method, note: note) }
+            }
         }
     }
 
@@ -399,29 +468,61 @@ struct BookingPaymentSection: View {
         }
     }
 
-    private func saveCash() async {
+    private func askForPrice() {
+        amountText = ""
+        showPriceAlert = true
+    }
+
+    private func removePrice() async {
         guard let id = request.documentId else { return }
-        guard let c = cents(amountText) else { return say("Enter the cash amount.", ok: false) }
+        busy = true
+        defer { busy = false }
+        do {
+            try await viewModel.setBookingPrice(requestId: id, cents: nil)
+            await onChanged()
+            say("Price removed.", ok: true)
+        } catch {
+            say(friendly(error, "Couldn't remove the price. Try again."), ok: false)
+        }
+    }
+
+    private func saveRecorded(amount: String, role: String, method: String, note: String) async {
+        guard let id = request.documentId else { return }
+        guard let c = cents(amount) else { return say("Enter an amount between $0.01 and $50,000.", ok: false) }
         busy = true
         defer { busy = false }
         do {
             await ensurePrice()
-            try await viewModel.recordCashPayment(requestId: id, cents: c)
+            try await viewModel.recordPayment(requestId: id, cents: c, role: role, method: method, note: note)
             await onChanged()
-            say("\(BookingBalance.usd(c)) cash recorded.", ok: true)
+            say("\(BookingBalance.usd(c)) recorded.", ok: true)
         } catch {
-            say(friendly(error, "Couldn't save the cash payment. Try again."), ok: false)
+            say(friendly(error, "Couldn't save the payment. Try again."), ok: false)
+        }
+    }
+
+    private func saveEdit(_ p: BookingPaymentEntry, amount: String, role: String, method: String, note: String) async {
+        guard let id = request.documentId else { return }
+        guard let c = cents(amount) else { return say("Enter an amount between $0.01 and $50,000.", ok: false) }
+        busy = true
+        defer { busy = false }
+        do {
+            try await viewModel.editPayment(requestId: id, paymentId: p.id, cents: c, role: role, method: method, note: note)
+            await onChanged()
+            say("Payment updated.", ok: true)
+        } catch {
+            say(friendly(error, "Couldn't update the payment. Try again."), ok: false)
         }
     }
 
     private func removeCash(_ p: BookingPaymentEntry) async {
         guard let id = request.documentId else { return }
         busy = true
-        defer { busy = false; removing = nil }
+        defer { busy = false }
         do {
             try await viewModel.removeCashPayment(requestId: id, paymentId: p.id)
             await onChanged()
-            say("Cash payment removed.", ok: true)
+            say("Payment removed.", ok: true)
         } catch {
             say(friendly(error, "Couldn't remove it. Try again."), ok: false)
         }
@@ -460,6 +561,105 @@ struct BookingPaymentSection: View {
         } catch {
             say(friendly(error, "Couldn't make the pay link. Check that card payments are set up."), ok: false)
         }
+    }
+}
+
+// MARK: - Record payment
+
+/// Money taken outside Get Bookking. It's only written down; nothing is charged.
+private struct RecordPaymentSheet: View {
+    let startsAsDeposit: Bool
+    let depositCents: Int
+    let balanceCents: Int
+    /// Set when correcting a payment already recorded.
+    var editing: BookingPaymentEntry? = nil
+    var onRemove: (() -> Void)? = nil
+    let onSave: (_ amount: String, _ role: String, _ method: String, _ note: String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var role = "deposit"
+    @State private var amount = ""
+    @State private var method = "cash"
+    @State private var note = ""
+    @State private var confirmRemove = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Picker("For", selection: $role) {
+                    Text("Deposit").tag("deposit")
+                    Text("Balance").tag("balance")
+                }
+                .pickerStyle(.menu)
+                Section("Amount") {
+                    TextField("$0.00", text: $amount).keyboardType(.decimalPad)
+                }
+                Section("Paid with") {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 92))], spacing: 8) {
+                        ForEach(BookingPaymentEntry.methods, id: \.id) { m in
+                            Button(m.name) { method = m.id }
+                                .font(.subheadline.weight(.medium))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
+                                .foregroundStyle(method == m.id ? Color.white : AppDesign.textPrimary)
+                                .background(Capsule().fill(method == m.id ? AppDesign.brandDark : Color.secondary.opacity(0.12)))
+                                .buttonStyle(.plain)
+                                .accessibilityAddTraits(method == m.id ? .isSelected : [])
+                        }
+                    }
+                }
+                Section {
+                    TextField("Note (optional)", text: $note)
+                } footer: {
+                    Text("This only records it. No money is moved or charged.")
+                }
+                if onRemove != nil {
+                    Section {
+                        Button("Remove payment", role: .destructive) { confirmRemove = true }
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+            .confirmationDialog("Remove this recorded payment?", isPresented: $confirmRemove, titleVisibility: .visible) {
+                Button("Remove", role: .destructive) {
+                    onRemove?()
+                    dismiss()
+                }
+                Button("Keep it", role: .cancel) {}
+            } message: {
+                Text("Use this only if it was entered by mistake.")
+            }
+            .navigationTitle(editing == nil ? "Record payment" : "Edit payment")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        onSave(amount, role, method, note)
+                        dismiss()
+                    }
+                    .disabled(amount.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .onAppear {
+                role = startsAsDeposit ? "deposit" : "balance"
+                if let editing {
+                    amount = String(format: "%.2f", Double(editing.cents) / 100)
+                    method = editing.method.isEmpty ? "cash" : editing.method
+                    note = editing.note
+                } else {
+                    fill()
+                }
+            }
+            .onChange(of: role) { _, _ in if editing == nil { fill() } }
+        }
+        .presentationDetents([.large])
+    }
+
+    private func fill() {
+        var cents = role == "deposit" ? depositCents : balanceCents
+        if balanceCents > 0 { cents = min(cents, balanceCents) }
+        amount = cents > 0 ? String(format: "%.2f", Double(cents) / 100) : ""
     }
 }
 
@@ -507,13 +707,21 @@ struct BalancesDueCard: View {
         let r = rows
         let total = r.filter { !$0.waiting }.reduce(0) { $0 + $1.cents }
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Balances due").font(.headline).foregroundStyle(AppDesign.textPrimary)
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Balances due").font(.headline).foregroundStyle(AppDesign.textPrimary)
+                    if !r.isEmpty {
+                        Text("\(r.count) \(isCharter ? (r.count == 1 ? "trip" : "trips") : (r.count == 1 ? "booking" : "bookings"))")
+                            .font(.caption).foregroundStyle(AppDesign.textSecondary)
+                    }
+                }
                 Spacer()
-                if !r.isEmpty {
-                    Text("\(r.count)\(total > 0 ? " · " + BookingBalance.usd(total) : "")")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(AppDesign.textSecondary)
+                // Deposits still waiting aren't counted as owed, so with only those there's no total.
+                if total > 0 {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(BookingBalance.usd(total)).font(.title3.weight(.semibold)).foregroundStyle(AppDesign.textPrimary)
+                        Text("owed to you").font(.caption).foregroundStyle(AppDesign.textSecondary)
+                    }
                 }
             }
             if r.isEmpty {
@@ -537,7 +745,7 @@ struct BalancesDueCard: View {
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(AppDesign.statusPending)
                             } else {
-                                BalanceDueTag(cents: row.cents)
+                                BalanceTags(due: row.cents)
                             }
                             Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(AppDesign.textSecondary)
                         }

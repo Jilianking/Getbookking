@@ -684,21 +684,102 @@
     return "c" + Date.now();
   }
 
-  function upsertCustomer(session, name, email, phone) {
+  // Adds someone to Clients, only when asked. A client already filed under that phone or email is
+  // left as they are, so a booking never renames them. Resolves to the client's id.
+  function saveClientIfNew(session, name, email, phone) {
     var id = customerDocId(email, phone);
-    var data = {
-      name: name,
-      email: email,
-      updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-    };
-    if (phone) data.phone = phone;
-    return firebase
+    var ref = firebase
       .firestore()
       .collection("tenants")
       .doc(session.tenantId)
       .collection("customers")
-      .doc(id)
-      .set(data, { merge: true });
+      .doc(id);
+    return ref.get().then(function (snap) {
+      if (snap.exists) return id;
+      var data = {
+        name: name,
+        email: email,
+        createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+        totalAppointments: 0,
+        vip: false,
+      };
+      if (phone) data.phone = phone;
+      return ref.set(data).then(function () {
+        return id;
+      });
+    });
+  }
+
+  // Saved clients offered while typing a new booking.
+  function loadBookingClients(session) {
+    if (!session || !session.tenantId) return;
+    firebase
+      .firestore()
+      .collection("tenants")
+      .doc(session.tenantId)
+      .collection("customers")
+      .get()
+      .then(function (snap) {
+        calState.clients = snap.docs.map(function (d) {
+          var c = d.data() || {};
+          return { id: d.id, name: String(c.name || ""), email: String(c.email || ""), phone: String(c.phone || "") };
+        });
+        // Opened from a chat: a number that's already saved counts as that client.
+        var ten = last10Digits($("calNewPhone").value);
+        if (!calState.pickedClientId && ten.length === 10) {
+          var hit = calState.clients.filter(function (c) {
+            return last10Digits(c.phone) === ten;
+          })[0];
+          if (hit) calState.pickedClientId = hit.id;
+        }
+        paintClientPicker();
+      })
+      .catch(function () {
+        calState.clients = [];
+      });
+  }
+
+  function paintClientPicker() {
+    var box = $("calNewSuggest");
+    if (!box) return;
+    var picked = calState.pickedClientId;
+    $("calNewSaved").classList.toggle("hidden", !picked);
+    $("calNewSaveRow").classList.toggle("hidden", !!picked);
+    var name = $("calNewName").value.trim().toLowerCase();
+    var digits = $("calNewPhone").value.replace(/\D/g, "");
+    var hits = picked
+      ? []
+      : (calState.clients || [])
+          .filter(function (c) {
+            return (
+              (name && c.name.toLowerCase().indexOf(name) !== -1) ||
+              (digits.length >= 4 && c.phone.replace(/\D/g, "").indexOf(digits) !== -1)
+            );
+          })
+          .slice(0, 3);
+    box.textContent = "";
+    hits.forEach(function (c) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      var title = document.createElement("span");
+      title.textContent = c.name || formatPhone(c.phone) || c.email;
+      var detail = document.createElement("em");
+      detail.textContent = formatPhone(c.phone) || c.email;
+      btn.appendChild(title);
+      btn.appendChild(detail);
+      btn.addEventListener("click", function () {
+        calState.pickedClientId = c.id;
+        $("calNewName").value = c.name;
+        $("calNewEmail").value = c.email;
+        $("calNewPhone").value = c.phone ? formatPhone(c.phone) : "";
+        paintClientPicker();
+        paintDepositUi();
+        paintNewTextRow();
+      });
+      box.appendChild(btn);
+    });
+    box.classList.toggle("hidden", !hits.length);
   }
 
   function depositUiState(session) {
@@ -1034,6 +1115,8 @@
         if ($("calNewName")) $("calNewName").value = c.name || "";
         if ($("calNewEmail")) $("calNewEmail").value = c.email || "";
         if ($("calNewPhone")) $("calNewPhone").value = c.phone || "";
+        calState.pickedClientId = c.id || "";
+        paintClientPicker();
         paintNewTextRow();
       }
     });
@@ -2639,6 +2722,10 @@
     $("calNewName").value = "";
     $("calNewEmail").value = "";
     $("calNewPhone").value = "";
+    calState.pickedClientId = "";
+    $("calNewSaveClient").checked = false;
+    paintClientPicker();
+    loadBookingClients(session);
     $("calNewNotes").value = calState.walkIn ? "Walk-in" : "";
     $("calNewError").classList.add("hidden");
     $("calNewError").textContent = "";
@@ -2795,6 +2882,11 @@
       return next.then(done);
     };
 
+    var saveToClients = !calState.pickedClientId && $("calNewSaveClient").checked;
+    var linkedClient = saveToClients
+      ? saveClientIfNew(session, name, email, phone)
+      : Promise.resolve(calState.pickedClientId || "");
+    var createBooking = function (clientId) {
     var created;
     if (charter) {
       created = fns
@@ -2818,7 +2910,15 @@
           skipConfirmationSms: skipConfirmationSms || undefined,
         })
         .then(function (res) {
-          return res && res.data && res.data.requestId;
+          var requestId = res && res.data && res.data.requestId;
+          if (!clientId || !requestId) return requestId;
+          return col
+            .doc(requestId)
+            .update({ customerId: clientId })
+            .catch(function () {})
+            .then(function () {
+              return requestId;
+            });
         });
     } else {
       created = col
@@ -2829,6 +2929,8 @@
           customerName: name,
           customerEmail: email,
           customerPhone: phone,
+          // Links the booking to a saved client, even one with no phone or email.
+          customerId: clientId || "",
           serviceId: service.id,
           serviceSlug: service.slug,
           serviceName: service.name,
@@ -2866,12 +2968,11 @@
         });
     }
 
-    created
-      .then(function (requestId) {
-        return upsertCustomer(session, name, email, phone).then(function () {
-          return requestId;
-        });
-      })
+    return created;
+    };
+
+    linkedClient
+      .then(createBooking)
       .then(afterConfirm)
       .catch(function (e) {
         fail((e && e.message) || "Could not save the appointment.");
@@ -3115,12 +3216,20 @@
         if (formatted && formatted !== phoneEl.value && last10Digits(phoneEl.value).length === 10) {
           phoneEl.value = formatted;
         }
+        paintClientPicker();
         paintDepositUi();
         paintNewTextRow();
       });
     }
     var nameEl = $("calNewName");
-    if (nameEl) nameEl.addEventListener("input", paintNewTextRow);
+    if (nameEl) {
+      nameEl.addEventListener("input", function () {
+        // A changed name means it's no longer the client that was picked.
+        calState.pickedClientId = "";
+        paintClientPicker();
+        paintNewTextRow();
+      });
+    }
     var textBox = $("calNewText");
     if (textBox) textBox.addEventListener("change", function () { $("calNewTextRow").dataset.touched = "1"; });
     var depositAmtEl = $("calNewDepositAmt");

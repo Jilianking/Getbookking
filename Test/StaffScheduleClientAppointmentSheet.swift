@@ -22,6 +22,11 @@ struct StaffScheduleClientAppointmentSheet: View {
     @State private var customerName: String
     @State private var customerEmail: String
     @State private var customerPhone: String
+    @State private var savedClients: [Client] = []
+    /// A saved client chosen from the suggestions.
+    @State private var pickedClient: Client?
+    /// Off by default: a booking only adds someone to Clients when the shop says so.
+    @State private var addToClients = false
     @State private var services: [(id: String, name: String, slug: String, durationMinutes: Int?)] = []
     @State private var isLoadingServices = true
     @State private var selectedServiceId: String?
@@ -147,6 +152,7 @@ struct StaffScheduleClientAppointmentSheet: View {
         // Only a name is needed; email and phone can be added later.
         guard !name.isEmpty else { return nil }
         return Client(
+            id: pickedClient?.id,
             name: name,
             email: email,
             phone: PhoneFormatting.normalizedForStorage(customerPhone)
@@ -377,6 +383,7 @@ struct StaffScheduleClientAppointmentSheet: View {
             }
             .task {
                 await loadServices()
+                await loadSavedClients()
             }
             .onAppear {
                 viewModel.actionError = nil
@@ -391,6 +398,30 @@ struct StaffScheduleClientAppointmentSheet: View {
                 BookingRequestSectionHeader(title: "Customer information")
                 TextField("Full name", text: $customerName)
                     .textContentType(.name)
+                    .onChange(of: customerName) { _, newName in
+                        if let picked = pickedClient, picked.name != newName { pickedClient = nil }
+                    }
+                ForEach(suggestions) { saved in
+                    Button { pick(saved) } label: {
+                        HStack {
+                            Image(systemName: "person.crop.circle")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(saved.displayName)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(.primary)
+                                let detail = saved.phone.map { PhoneFormatting.displayUS($0) } ?? saved.email
+                                if !detail.isEmpty {
+                                    Text(detail)
+                                        .font(.caption)
+                                        .foregroundStyle(AppDesign.textSecondary)
+                                }
+                            }
+                            Spacer()
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
                 TextField("Email (optional)", text: $customerEmail)
                     .textContentType(.emailAddress)
                     .textInputAutocapitalization(.never)
@@ -400,6 +431,15 @@ struct StaffScheduleClientAppointmentSheet: View {
                     set: { customerPhone = PhoneFormatting.formatAsYouType($0) }
                 ))
                 .keyboardType(.phonePad)
+                if pickedClient != nil {
+                    Label("Saved client", systemImage: "checkmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(AppDesign.textSecondary)
+                } else {
+                    Toggle("Add to my clients", isOn: $addToClients)
+                        .font(.subheadline.weight(.medium))
+                        .tint(AppDesign.brandWarm)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
@@ -424,6 +464,30 @@ struct StaffScheduleClientAppointmentSheet: View {
             .padding(16)
             .appCard()
         }
+    }
+
+    /// Saved clients whose name or number matches what's being typed.
+    private var suggestions: [Client] {
+        guard pickedClient == nil else { return [] }
+        let name = customerName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let digits = PhoneFormatting.digits(from: customerPhone)
+        guard !name.isEmpty || digits.count >= 4 else { return [] }
+        return Array(savedClients.filter { saved in
+            (!name.isEmpty && saved.name.localizedCaseInsensitiveContains(name))
+                || (digits.count >= 4 && PhoneFormatting.digits(from: saved.phone ?? "").contains(digits))
+        }.prefix(3))
+    }
+
+    private func pick(_ saved: Client) {
+        pickedClient = saved
+        customerName = saved.name
+        customerEmail = saved.email
+        customerPhone = saved.phone.map { PhoneFormatting.displayUS($0) } ?? ""
+    }
+
+    private func loadSavedClients() async {
+        guard client == nil, let tid = viewModel.tenantId else { return }
+        savedClients = (try? await FirebaseService().fetchTenantCustomers(tenantId: tid)) ?? []
     }
 
     private func artistLabel(for member: TenantTeamMember) -> String {
@@ -470,7 +534,8 @@ struct StaffScheduleClientAppointmentSheet: View {
             notes: trimmedNotes.isEmpty ? nil : trimmedNotes,
             durationMinutes: allDayMinutes ?? service.durationMinutes,
             boatId: viewModel.isCharterPlan ? selectedBoatId : nil,
-            skipConfirmationSms: canSendDepositSms && !sendConfirmationText
+            skipConfirmationSms: canSendDepositSms && !sendConfirmationText,
+            saveToClients: isWalkIn && pickedClient == nil && addToClients
         )
         if requestId != nil,
            willSendDeposit,

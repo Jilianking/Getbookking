@@ -707,7 +707,7 @@
   function bookAgain() {
     var c = byId(state.openId);
     if (!c || !global.ShopAppDashboard || !ShopAppDashboard.openNew) return;
-    ShopAppDashboard.openNew({ client: { name: displayName(c), email: c.email, phone: c.phone } });
+    ShopAppDashboard.openNew({ client: { id: c.id, name: displayName(c), email: c.email, phone: c.phone } });
   }
 
   function load(session) {

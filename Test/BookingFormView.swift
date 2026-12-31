@@ -21,6 +21,7 @@ struct BookingFormView: View {
     @State private var name = ""
     @State private var email = ""
     @State private var phone = ""
+    @State private var addToClients = false
     @State private var selectedServiceName = ""
     @State private var selectedDate = Date()
     @State private var selectedTimeSlot = ""
@@ -43,6 +44,8 @@ struct BookingFormView: View {
                         set: { phone = PhoneFormatting.formatAsYouType($0) }
                     ))
                     .keyboardType(.phonePad)
+                    Toggle("Add to my clients", isOn: $addToClients)
+                        .tint(AppDesign.brandWarm)
                 }
                 
                 Section("Service Details") {
@@ -212,7 +215,8 @@ struct BookingFormView: View {
                         serviceName: svc.name,
                         preferredTime: selectedTimeSlot,
                         requestedStartTime: requestedStart,
-                        notes: notes.isEmpty ? nil : notes
+                        notes: notes.isEmpty ? nil : notes,
+                        addToClients: addToClients
                     )
                     await MainActor.run {
                         alertMessage = "Booking request submitted! It will appear in Booking Requests."

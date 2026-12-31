@@ -481,7 +481,8 @@ class RequestsViewModel: ObservableObject {
         notes: String?,
         durationMinutes: Int? = nil,
         boatId: String? = nil,
-        skipConfirmationSms: Bool = false
+        skipConfirmationSms: Bool = false,
+        saveToClients: Bool = false
     ) async -> String? {
         if let store = sessionStore, store.isDemoSession {
             await MainActor.run {
@@ -499,6 +500,13 @@ class RequestsViewModel: ObservableObject {
         }
         do {
             let preferred = BookingAssignSchedulePlanner.formatSlotLabel(scheduledStart)
+            var linkedClientId = client.id
+            if saveToClients, client.id == nil {
+                linkedClientId = try await firebaseService.saveClientIfNew(
+                    tenantId: tid, name: client.name, email: client.email, phone: client.phone
+                )
+                await sessionStore?.loadCustomersIfNeeded(force: true)
+            }
             if isCharterPlan {
                 let payload = charterSlotPayload(
                     requestId: nil,
@@ -519,6 +527,9 @@ class RequestsViewModel: ObservableObject {
                 var charterPayload = payload
                 if skipConfirmationSms { charterPayload["skipConfirmationSms"] = true }
                 let requestId = try await firebaseService.syncCharterBookingSlot(charterPayload)
+                if let linkedClientId {
+                    try? await firebaseService.setBookingCustomer(tenantId: tid, requestId: requestId, customerId: linkedClientId)
+                }
                 await reloadAfterMutation()
                 await MainActor.run { isUpdatingStatus = false }
                 return requestId
@@ -535,7 +546,8 @@ class RequestsViewModel: ObservableObject {
                 requestedStartTime: scheduledStart,
                 notes: notes,
                 formResponses: nil,
-                skipConfirmationSms: skipConfirmationSms
+                skipConfirmationSms: skipConfirmationSms,
+                customerId: linkedClientId
             )
             await confirmBookingAppointment(
                 requestId: requestId,
@@ -930,19 +942,14 @@ class RequestsViewModel: ObservableObject {
             await MainActor.run { actionError = "Customer name is required to save contact." }
             return false
         }
-        guard !email.isEmpty || (phone != nil && !(phone ?? "").isEmpty) else {
-            await MainActor.run { actionError = "Add an email or phone number to save contact." }
-            return false
-        }
         do {
-            let customerId = Self.customerDocumentId(for: booking) ?? UUID().uuidString
-            try await firebaseService.upsertTenantCustomer(
-                tenantId: tid,
-                customerId: customerId,
-                name: name,
-                email: email,
-                phone: phone
+            let customerId = try await firebaseService.saveClientIfNew(
+                tenantId: tid, name: name, email: email, phone: phone
             )
+            if let requestId = booking.documentId {
+                try? await firebaseService.setBookingCustomer(tenantId: tid, requestId: requestId, customerId: customerId)
+            }
+            await sessionStore?.loadCustomersIfNeeded(force: true)
             await MainActor.run { actionError = nil }
             return true
         } catch {
@@ -963,6 +970,7 @@ class RequestsViewModel: ObservableObject {
         do {
             let customers = try await firebaseService.fetchTenantCustomers(tenantId: tid)
             return customers.contains { customer in
+                if let linked = booking.customerId, !linked.isEmpty, linked == customer.id { return true }
                 let existingPhoneDigits = PhoneFormatting.digits(from: customer.phone ?? "")
                 let existingPhoneId = existingPhoneDigits.count >= 10 ? String(existingPhoneDigits.suffix(10)) : ""
                 let existingEmailId = customer.email

@@ -647,7 +647,7 @@ class FirebaseService: ObservableObject {
         )
     }
 
-    func createTenantBookingRequest(tenantId: String, customerName: String, customerEmail: String, customerPhone: String?, serviceId: String?, serviceSlug: String?, serviceName: String?, preferredTime: String?, requestedStartTime: Date?, notes: String?, formResponses: [String: Any]?, skipConfirmationSms: Bool = false) async throws -> String {
+    func createTenantBookingRequest(tenantId: String, customerName: String, customerEmail: String, customerPhone: String?, serviceId: String?, serviceSlug: String?, serviceName: String?, preferredTime: String?, requestedStartTime: Date?, notes: String?, formResponses: [String: Any]?, skipConfirmationSms: Bool = false, customerId: String? = nil) async throws -> String {
         var data: [String: Any] = [
             "status": "NEW",
             "source": "admin_app",
@@ -666,6 +666,8 @@ class FirebaseService: ObservableObject {
         if let start = requestedStartTime { data["requestedStartTime"] = Timestamp(date: start) }
         if let n = notes, !n.isEmpty { data["notes"] = n }
         if skipConfirmationSms { data["skipConfirmationSms"] = true }
+        // Links the booking to a saved client, even one with no phone or email.
+        if let customerId, !customerId.isEmpty { data["customerId"] = customerId }
         // Lets the server skip the "new booking" alert for whoever booked it themselves.
         if let uid = Auth.auth().currentUser?.uid { data["createdByUid"] = uid }
         if var fr = formResponses {
@@ -677,24 +679,6 @@ class FirebaseService: ObservableObject {
         let ref = try await db.collection("tenants").document(tenantId)
             .collection("bookingRequests")
             .addDocument(data: data)
-        let normalizedPhone = PhoneFormatting.normalizedForStorage(customerPhone)
-        let customerId: String = {
-            let digits = PhoneFormatting.digits(from: normalizedPhone ?? "")
-            if digits.count >= 10 { return String(digits.suffix(10)) }
-            let normalizedEmail = customerEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if !normalizedEmail.isEmpty {
-                let safe = normalizedEmail.replacingOccurrences(of: "[^a-z0-9]+", with: "_", options: .regularExpression)
-                return String(safe.prefix(120))
-            }
-            return UUID().uuidString
-        }()
-        try await upsertTenantCustomer(
-            tenantId: tenantId,
-            customerId: customerId,
-            name: customerName,
-            email: customerEmail,
-            phone: normalizedPhone
-        )
         return ref.documentID
     }
 
@@ -804,6 +788,39 @@ class FirebaseService: ObservableObject {
         ]
         if let p = phone { data["phone"] = p }
         try await db.collection("tenants").document(tenantId).collection("customers").document(customerId).setData(data, merge: true)
+    }
+
+    /// Adds someone to Clients, only when the shop asks. A client already filed under that phone or
+    /// email is left as they are, so a booking never renames them. Returns the client's id.
+    func saveClientIfNew(tenantId: String, name: String, email: String, phone: String?) async throws -> String {
+        let normalizedPhone = PhoneFormatting.normalizedForStorage(phone)
+        let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let digits = PhoneFormatting.digits(from: normalizedPhone ?? "")
+        let customerId: String
+        if digits.count >= 10 {
+            customerId = String(digits.suffix(10))
+        } else if !cleanEmail.isEmpty {
+            let safe = cleanEmail.replacingOccurrences(of: "[^a-z0-9]+", with: "_", options: .regularExpression)
+            customerId = String(safe.prefix(120))
+        } else {
+            customerId = UUID().uuidString
+        }
+        if try await fetchTenantCustomer(tenantId: tenantId, customerId: customerId) == nil {
+            try await upsertTenantCustomer(
+                tenantId: tenantId,
+                customerId: customerId,
+                name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                email: cleanEmail,
+                phone: normalizedPhone
+            )
+        }
+        return customerId
+    }
+
+    func setBookingCustomer(tenantId: String, requestId: String, customerId: String) async throws {
+        try await db.collection("tenants").document(tenantId)
+            .collection("bookingRequests").document(requestId)
+            .updateData(["customerId": customerId])
     }
 
     func updateTenantCustomer(tenantId: String, customerId: String, updates: [String: Any]) async throws {

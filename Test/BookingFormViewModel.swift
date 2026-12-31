@@ -107,9 +107,16 @@ class BookingFormViewModel: ObservableObject {
         serviceName: String,
         preferredTime: String,
         requestedStartTime: Date?,
-        notes: String?
+        notes: String?,
+        addToClients: Bool = false
     ) async throws -> String {
         guard let tid = tenantId else { throw NSError(domain: "BookingForm", code: -1, userInfo: [NSLocalizedDescriptionKey: "No tenant configured"]) }
+        var customerId: String?
+        if addToClients {
+            customerId = try await firebaseService.saveClientIfNew(
+                tenantId: tid, name: customerName, email: customerEmail, phone: customerPhone
+            )
+        }
         if isCharterPlan, let start = requestedStartTime {
             var payload: [String: Any] = [
                 "scheduledDate": BookingRequest.isoDateString(from: start),
@@ -129,7 +136,11 @@ class BookingFormViewModel: ObservableObject {
                 payload["durationMinutes"] = dur
             }
             do {
-                return try await firebaseService.syncCharterBookingSlot(payload)
+                let requestId = try await firebaseService.syncCharterBookingSlot(payload)
+                if let customerId {
+                    try? await firebaseService.setBookingCustomer(tenantId: tid, requestId: requestId, customerId: customerId)
+                }
+                return requestId
             } catch {
                 throw NSError(
                     domain: "BookingForm",
@@ -149,7 +160,8 @@ class BookingFormViewModel: ObservableObject {
             preferredTime: preferredTime,
             requestedStartTime: requestedStartTime,
             notes: notes,
-            formResponses: nil
+            formResponses: nil,
+            customerId: customerId
         )
     }
 

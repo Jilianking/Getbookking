@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap" rel="stylesheet" />
   <base href="/" />
-  <link rel="stylesheet" href="/assets/app.css?v=105" />
+  <link rel="stylesheet" href="/assets/app.css?v=106" />
 </head>
 <body>
   <div id="gateLoading" class="app-gate">
@@ -255,16 +255,22 @@
         <form id="calNewForm">
           <div class="app-field">
             <label for="calNewName">Client name</label>
-            <input id="calNewName" name="name" type="text" autocomplete="name" required />
+            <input id="calNewName" name="name" type="text" autocomplete="off" required />
+            <div class="app-suggest hidden" id="calNewSuggest"></div>
           </div>
           <div class="app-field">
             <label for="calNewEmail">Email (optional)</label>
-            <input id="calNewEmail" name="email" type="email" autocomplete="email" />
+            <input id="calNewEmail" name="email" type="email" autocomplete="off" />
           </div>
           <div class="app-field">
             <label for="calNewPhone">Phone (optional)</label>
-            <input id="calNewPhone" name="phone" type="tel" inputmode="tel" autocomplete="tel" />
+            <input id="calNewPhone" name="phone" type="tel" inputmode="tel" autocomplete="off" />
           </div>
+          <p class="app-suggest-saved hidden" id="calNewSaved">✓ Saved client</p>
+          <label class="app-shop-visible" id="calNewSaveRow">
+            <input type="checkbox" id="calNewSaveClient" />
+            <span><strong>Add to my clients</strong></span>
+          </label>
           <div class="app-field">
             <label for="calNewService" id="calNewServiceLabel">Service</label>
             <select id="calNewService" name="service" required></select>
@@ -1256,7 +1262,7 @@
   <script src="/js/firebase-config.js"></script>
   <script src="/assets/app-session.js?v=7"></script>
   <script src="/assets/app-balance.js?v=6"></script>
-  <script src="/assets/app-dashboard.js?v=43"></script>
+  <script src="/assets/app-dashboard.js?v=44"></script>
   <script src="/assets/app-requests.js?v=8"></script>
   <script src="/assets/app-dash-charts.js?v=7"></script>
   <script src="/assets/app-team.js?v=5"></script>

@@ -1248,7 +1248,7 @@ struct BookingRequestDetailView: View {
                 contactRow(
                     icon: "person.2.fill",
                     iconColor: AppDesign.brandWarm,
-                    title: "View in Customers",
+                    title: "View in Clients",
                     trailing: "chevron.right",
                     titleSemibold: true
                 )
@@ -1265,7 +1265,7 @@ struct BookingRequestDetailView: View {
                 contactRow(
                     icon: "person.crop.circle.badge.plus",
                     iconColor: AppDesign.accentGreen,
-                    title: "Add to contacts",
+                    title: "Add client",
                     titleSemibold: true
                 )
             }

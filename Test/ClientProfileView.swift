@@ -19,6 +19,11 @@ private enum ClientScheduleSheetMode: Identifiable {
     }
 }
 
+/// What to open straight away when the client page is reached from the Clients hold-down menu.
+enum ClientProfileAction {
+    case book, edit
+}
+
 struct ClientProfileView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var authViewModel: AuthViewModel
@@ -31,7 +36,9 @@ struct ClientProfileView: View {
     var instagramUsername: String?
     /// `ig:` thread id so Send message returns to the Instagram conversation.
     var instagramThreadId: String?
+    var openOnAppear: ClientProfileAction?
 
+    @State private var didOpenOnAppear = false
     @State private var showingEditSheet = false
     @State private var scheduleSheetMode: ClientScheduleSheetMode?
     @State private var selectedBookingDetail: BookingRequest?
@@ -42,13 +49,15 @@ struct ClientProfileView: View {
         clientsViewModel: ClientsViewModel,
         drawerState: DrawerState,
         instagramUsername: String? = nil,
-        instagramThreadId: String? = nil
+        instagramThreadId: String? = nil,
+        openOnAppear: ClientProfileAction? = nil
     ) {
         _viewModel = StateObject(wrappedValue: ClientProfileViewModel(client: client))
         self.clientsViewModel = clientsViewModel
         self.drawerState = drawerState
         self.instagramUsername = instagramUsername
         self.instagramThreadId = instagramThreadId
+        self.openOnAppear = openOnAppear
     }
 
     var body: some View {
@@ -88,6 +97,23 @@ struct ClientProfileView: View {
         .onDisappear {
             Task { await viewModel.flushNoteEntriesSave() }
         }
+        .task {
+            guard !didOpenOnAppear, let openOnAppear else { return }
+            didOpenOnAppear = true
+            // Let the page finish sliding in, or the sheet can be dropped.
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            switch openOnAppear {
+            case .edit: showingEditSheet = true
+            case .book:
+                // Always a new booking, even when they already have one coming up.
+                requestsViewModel.sessionStore = sessionStore
+                await requestsViewModel.loadRequests(
+                    isDemoMode: authViewModel.isDemoMode,
+                    sessionStore: sessionStore
+                )
+                scheduleSheetMode = .scheduleNew
+            }
+        }
         .sheet(isPresented: $showingEditSheet) {
             ClientProfileEditSheet(
                 viewModel: viewModel,
@@ -97,6 +123,15 @@ struct ClientProfileView: View {
                 },
                 onSaved: {
                     Task { await clientsViewModel.loadClients(isDemoMode: authViewModel.isDemoMode) }
+                },
+                // Only a saved client can be deleted, not a number that only has messages.
+                canDelete: !authViewModel.isDemoMode
+                    && clientsViewModel.clients.contains { $0.id == viewModel.client.id },
+                onDeleted: {
+                    clientsViewModel.clients.removeAll { $0.id == viewModel.client.id }
+                    sessionStore.invalidateCustomers()
+                    showingEditSheet = false
+                    dismiss()
                 }
             )
         }
@@ -1000,8 +1035,12 @@ private struct ClientProfileEditSheet: View {
     @ObservedObject var viewModel: ClientProfileViewModel
     var onViewNotes: () -> Void
     var onSaved: () -> Void
+    var canDelete: Bool
+    var onDeleted: () -> Void
     @Environment(\.dismiss) private var dismiss
 
+    @State private var confirmingDelete = false
+    @State private var deleteError: String?
     @State private var name = ""
     @State private var email = ""
     @State private var phone = ""
@@ -1071,8 +1110,30 @@ private struct ClientProfileEditSheet: View {
                         }
                     }
                 }
+
+                if canDelete {
+                    Section {
+                        Button(role: .destructive) {
+                            confirmingDelete = true
+                        } label: {
+                            Text("Delete client")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .disabled(isSaving)
+                    } footer: {
+                        if let deleteError {
+                            Text(deleteError).foregroundStyle(.red)
+                        }
+                    }
+                }
             }
             .appListSurface()
+            .alert("Delete \(viewModel.client.displayName)?", isPresented: $confirmingDelete) {
+                Button("Delete client", role: .destructive) { delete() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("They're removed from your Clients, along with their notes. Bookings, payments and messages stay. This can't be undone.")
+            }
             .navigationTitle("Edit client")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -1107,6 +1168,20 @@ private struct ClientProfileEditSheet: View {
                 birthday = viewModel.client.birthday ?? ""
                 preferredTime = viewModel.client.preferences?.preferredTime ?? ""
                 profileExtras = viewModel.client.profileExtras ?? []
+            }
+        }
+    }
+
+    private func delete() {
+        Task {
+            isSaving = true
+            deleteError = nil
+            do {
+                try await viewModel.deleteClient()
+                onDeleted()
+            } catch {
+                deleteError = error.localizedDescription
+                isSaving = false
             }
         }
     }

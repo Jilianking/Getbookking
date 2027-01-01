@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct ClientsView: View {
     @EnvironmentObject var authViewModel: AuthViewModel
@@ -8,6 +9,9 @@ struct ClientsView: View {
     @State private var navPath: [String] = []
     @State private var showingAddCustomer = false
     @State private var alertMessage: String?
+    /// Book or Edit picked from the hold-down menu, for the client page about to open.
+    @State private var pendingAction: (clientId: String, action: ClientProfileAction)?
+    @State private var clientToDelete: Client?
     var drawerState: DrawerState
     let sectionTitle: String
 
@@ -56,6 +60,8 @@ struct ClientsView: View {
                                             NavigationLink(value: clientId) { EmptyView() }
                                                 .opacity(0)
                                         }
+                                        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                        .contextMenu { holdMenu(for: client, id: clientId) }
                                     } else {
                                         ClientRow(client: client)
                                     }
@@ -93,7 +99,12 @@ struct ClientsView: View {
             }
             .navigationDestination(for: String.self) { clientId in
                 if let client = viewModel.clients.first(where: { $0.id == clientId }) {
-                    ClientProfileView(client: client, clientsViewModel: viewModel, drawerState: drawerState)
+                    ClientProfileView(
+                        client: client,
+                        clientsViewModel: viewModel,
+                        drawerState: drawerState,
+                        openOnAppear: pendingAction?.clientId == clientId ? pendingAction?.action : nil
+                    )
                 } else {
                     ContentUnavailableView("Customer not found", systemImage: "person.crop.circle.badge.questionmark")
                 }
@@ -114,6 +125,22 @@ struct ClientsView: View {
                     navPath.append(customerId)
                 }
             }
+            .onChange(of: navPath) { _, path in
+                if path.isEmpty { pendingAction = nil }
+            }
+            .alert(
+                "Delete \(clientToDelete?.displayName ?? "client")?",
+                isPresented: Binding(
+                    get: { clientToDelete != nil },
+                    set: { if !$0 { clientToDelete = nil } }
+                ),
+                presenting: clientToDelete
+            ) { client in
+                Button("Delete client", role: .destructive) { delete(client) }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("They're removed from your Clients, along with their notes. Bookings, payments and messages stay. This can't be undone.")
+            }
             .alert("Customers", isPresented: Binding(
                 get: { alertMessage != nil },
                 set: { if !$0 { alertMessage = nil } }
@@ -121,6 +148,49 @@ struct ClientsView: View {
                 Button("OK", role: .cancel) { alertMessage = nil }
             } message: {
                 Text(alertMessage ?? "")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func holdMenu(for client: Client, id: String) -> some View {
+        let phone = (client.phone ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        Button { open(id, .book) } label: { Label("Book", systemImage: "calendar.badge.plus") }
+        if PhoneFormatting.digits(from: phone).count >= 10 {
+            Button {
+                drawerState.openExistingMessagesThread(phone: phone, clientName: client.name)
+            } label: { Label("Message", systemImage: "message") }
+            Button {
+                let number = PhoneFormatting.e164US(phone) ?? PhoneFormatting.digits(from: phone)
+                if let url = URL(string: "tel:\(number)") { UIApplication.shared.open(url) }
+            } label: { Label("Call", systemImage: "phone") }
+            Button {
+                UIPasteboard.general.string = PhoneFormatting.displayUS(phone)
+            } label: { Label("Copy number", systemImage: "doc.on.doc") }
+        }
+        Button { open(id, .edit) } label: { Label("Edit", systemImage: "pencil") }
+        Divider()
+        Button(role: .destructive) {
+            if authViewModel.isDemoMode {
+                alertMessage = "Deleting customers is not available in demo mode."
+            } else {
+                clientToDelete = client
+            }
+        } label: { Label("Delete client", systemImage: "trash") }
+    }
+
+    private func open(_ clientId: String, _ action: ClientProfileAction) {
+        pendingAction = (clientId, action)
+        navPath = [clientId]
+    }
+
+    private func delete(_ client: Client) {
+        guard let id = client.id else { return }
+        Task {
+            do {
+                try await viewModel.deleteClient(id, sessionStore: sessionStore)
+            } catch {
+                await MainActor.run { alertMessage = error.localizedDescription }
             }
         }
     }

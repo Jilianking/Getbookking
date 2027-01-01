@@ -831,6 +831,12 @@ class FirebaseService: ObservableObject {
             .updateData(["customerId": customerId])
     }
 
+    /// Removes the client record and its notes. Bookings, payments and messages are separate and stay,
+    /// as do STOP replies (smsOptOuts).
+    func deleteTenantCustomer(tenantId: String, customerId: String) async throws {
+        try await db.collection("tenants").document(tenantId).collection("customers").document(customerId).delete()
+    }
+
     func updateTenantCustomer(tenantId: String, customerId: String, updates: [String: Any]) async throws {
         var data = updates
         data["updatedAt"] = Timestamp(date: Date())

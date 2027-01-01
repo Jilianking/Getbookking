@@ -331,13 +331,28 @@ final class ClientProfileViewModel: ObservableObject {
         }
     }
 
+    /// Set once deleted, so a late notes save can't write the record back.
+    private var isDeleted = false
+
+    func deleteClient() async throws {
+        guard let tid = tenantId, let customerId = client.id else { return }
+        isDeleted = true
+        notesSaveTask?.cancel()
+        do {
+            try await firebaseService.deleteTenantCustomer(tenantId: tid, customerId: customerId)
+        } catch {
+            isDeleted = false
+            throw error
+        }
+    }
+
     func flushNoteEntriesSave() async {
         notesSaveTask?.cancel()
         await persistNoteEntries()
     }
 
     private func persistNoteEntries() async {
-        guard let tid = tenantId, let customerId = client.id else { return }
+        guard !isDeleted, let tid = tenantId, let customerId = client.id else { return }
         notesPersistGeneration += 1
         let generation = notesPersistGeneration
         notesSaveState = .saving

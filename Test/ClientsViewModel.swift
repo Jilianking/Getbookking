@@ -101,6 +101,16 @@ class ClientsViewModel: ObservableObject {
         return legacyId
     }
 
+    /// Delete from the Clients list (the client page deletes through its own view model).
+    func deleteClient(_ clientId: String, sessionStore: TenantSessionStore) async throws {
+        guard let tid = sessionStore.tenantId else { return }
+        try await firebaseService.deleteTenantCustomer(tenantId: tid, customerId: clientId)
+        await MainActor.run {
+            clients.removeAll { $0.id == clientId }
+            sessionStore.invalidateCustomers()
+        }
+    }
+
     static func tenantCustomerDocumentId(email: String, phone: String?) -> String {
         let digits = PhoneFormatting.digits(from: PhoneFormatting.normalizedForStorage(phone) ?? "")
         if digits.count >= 10 { return String(digits.suffix(10)) }

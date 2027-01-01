@@ -104,6 +104,8 @@ struct MessageComposerBar: View {
     var onComposerChromeChanged: (() -> Void)? = nil
     /// Instagram conversation: the same tools as texts; replies only inside the 24-hour window.
     var instagramThread: Bool = false
+    /// The handle of that conversation, filled into New booking.
+    var instagramHandle: String? = nil
 
     @StateObject private var paymentsViewModel = PaymentsViewModel()
     @StateObject private var requestsViewModel = RequestsViewModel()
@@ -207,6 +209,7 @@ struct MessageComposerBar: View {
             StaffScheduleClientAppointmentSheet(
                 prefillName: prefillName,
                 prefillPhone: prefillPhone,
+                prefillInstagram: instagramHandle,
                 viewModel: requestsViewModel,
                 canPickArtist: canPickArtistOnConfirm,
                 requiresDeposit: authViewModel.teamAccess.confirmationType.requiresDeposit,

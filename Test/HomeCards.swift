@@ -11,6 +11,11 @@ enum HomeCard: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    // The two lists in Customize need different row ids. With one id, adding a card moves
+    // the same row, which then has no delete button or drag handle.
+    var shownRowID: String { "shown." + rawValue }
+    var addRowID: String { "add." + rawValue }
+
     var title: String {
         switch self {
         case .revenue: return "Revenue over time"
@@ -52,7 +57,7 @@ struct HomeCustomizeSheet: View {
         NavigationStack {
             List {
                 Section("On Home, drag to reorder") {
-                    ForEach(cards.filter { available.contains($0) }) { card in
+                    ForEach(cards.filter { available.contains($0) }, id: \.shownRowID) { card in
                         Text(card.title)
                     }
                     .onMove { from, to in
@@ -69,7 +74,7 @@ struct HomeCustomizeSheet: View {
                 let more = available.filter { !cards.contains($0) }
                 if !more.isEmpty {
                     Section("Add more") {
-                        ForEach(more) { card in
+                        ForEach(more, id: \.addRowID) { card in
                             Button {
                                 withAnimation { cards.append(card) }
                             } label: {

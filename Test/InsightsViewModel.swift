@@ -363,7 +363,7 @@ final class InsightsViewModel: ObservableObject {
 
                 var charges: [(Date, Double)] = []
                 if connected {
-                    charges = await loadStripeCharges()
+                    charges = await RevenueHistory.cardCharges(functions: functions)
                 }
                 let prices = await loadServicePrices(tenantId: tid)
                 let tips = await loadTips()
@@ -692,41 +692,6 @@ final class InsightsViewModel: ObservableObject {
         if abs(pct) < 0.5 { return "↗ same as prior" }
         let sign = pct >= 0 ? "+" : ""
         return "↗ \(sign)\(Int(pct.rounded()))% vs last period"
-    }
-
-    /// Card payments for the last two years (so 12 months can compare with last year), 100 at a time.
-    private func loadStripeCharges() async -> [(Date, Double)] {
-        let start = Int((Calendar.current.date(byAdding: .day, value: -731, to: Date()) ?? Date()).timeIntervalSince1970)
-        var charges: [(Date, Double)] = []
-        var seen = Set<String>()
-        var endTs: Int?
-        for _ in 0..<15 {
-            var payload: [String: Any] = ["startTimestampSeconds": start, "limit": 100]
-            if let endTs { payload["endTimestampSeconds"] = endTs }
-            guard let tx = try? await functions.httpsCallable("getConnectBalanceTransactions").call(payload) else { break }
-            let list = (tx.data as? [String: Any])?["transactions"] as? [[String: Any]] ?? []
-            // Page through Stripe's own rows (txn_…); studio-share rows from the ledger ride along.
-            var oldest: Int?
-            var stripeRows = 0
-            for t in list {
-                let created = (t["created"] as? NSNumber)?.intValue ?? 0
-                guard created > 0 else { continue }
-                let id = t["id"] as? String ?? ""
-                if id.hasPrefix("txn_") {
-                    stripeRows += 1
-                    oldest = min(oldest ?? created, created)
-                }
-                let key = id.isEmpty ? "\(created):\((t["amount"] as? NSNumber)?.intValue ?? 0)" : id
-                guard !seen.contains(key) else { continue }
-                seen.insert(key)
-                guard (t["type"] as? String ?? "").lowercased() == "charge" else { continue }
-                let amountCents = (t["net"] as? NSNumber)?.intValue ?? (t["amount"] as? NSNumber)?.intValue ?? 0
-                charges.append((Date(timeIntervalSince1970: TimeInterval(created)), Double(abs(amountCents)) / 100))
-            }
-            guard stripeRows >= 100, let oldest, oldest > start else { break }
-            endTs = oldest - 1
-        }
-        return charges
     }
 
     private static func startOfRollingDays(_ days: Int) -> Date {

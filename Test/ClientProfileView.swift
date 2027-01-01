@@ -258,7 +258,7 @@ struct ClientProfileView: View {
 
     /// Instagram username without @. Empty when this card is a normal customer.
     private var instagramHandle: String? {
-        let raw = (instagramUsername ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let raw = (instagramUsername ?? viewModel.client.instagramUsername ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let handle = raw.hasPrefix("@") ? String(raw.dropFirst()) : raw
         let trimmed = handle.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
@@ -1005,6 +1005,7 @@ private struct ClientProfileEditSheet: View {
     @State private var name = ""
     @State private var email = ""
     @State private var phone = ""
+    @State private var instagram = ""
     @State private var birthday = ""
     @State private var preferredTime = ""
     @State private var profileExtras: [Client.ClientProfileExtra] = []
@@ -1027,6 +1028,9 @@ private struct ClientProfileEditSheet: View {
                         set: { phone = PhoneFormatting.formatAsYouType($0) }
                     ))
                     .keyboardType(.phonePad)
+                    TextField("Instagram handle", text: $instagram)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
                 }
                 Section("Profile") {
                     TextField("Birthday", text: $birthday)
@@ -1082,6 +1086,7 @@ private struct ClientProfileEditSheet: View {
                                 name: name,
                                 email: email,
                                 phone: phone,
+                                instagram: instagram,
                                 birthday: birthday,
                                 preferredTime: preferredTime,
                                 profileExtras: profileExtras
@@ -1098,6 +1103,7 @@ private struct ClientProfileEditSheet: View {
                 name = viewModel.client.name
                 email = viewModel.client.email
                 phone = PhoneFormatting.displayUS(viewModel.client.phone ?? "")
+                instagram = viewModel.client.instagramUsername ?? ""
                 birthday = viewModel.client.birthday ?? ""
                 preferredTime = viewModel.client.preferences?.preferredTime ?? ""
                 profileExtras = viewModel.client.profileExtras ?? []

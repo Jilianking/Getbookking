@@ -420,6 +420,7 @@ final class ClientProfileViewModel: ObservableObject {
         name: String,
         email: String,
         phone: String?,
+        instagram: String,
         birthday: String?,
         preferredTime: String?,
         profileExtras: [Client.ClientProfileExtra]
@@ -433,6 +434,11 @@ final class ClientProfileViewModel: ObservableObject {
         ]
         if let phone = PhoneFormatting.normalizedForStorage(phone) {
             updates["phone"] = phone
+        }
+        if let handle = Client.cleanInstagramHandle(instagram) {
+            updates["instagramUsername"] = handle
+        } else {
+            updates["instagramUsername"] = FieldValue.delete()
         }
         if let birthday, !birthday.isEmpty {
             updates["birthday"] = birthday

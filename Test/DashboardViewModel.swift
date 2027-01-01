@@ -17,13 +17,9 @@ class DashboardViewModel: ObservableObject {
     @Published var useTenantData = false
     @Published var isLoading = false
 
-    @Published var weeklyRevenue: [WeeklyRevenuePoint] = []
+    /// Every payment the Home chart can show, up to two years back.
+    @Published var revenueEntries: [(date: Date, amount: Double)] = []
     @Published var hasRecordedPayments = false
-    @Published var revenueThisWeek: Double = 0
-    @Published var revenueWeekOverWeekPct: Double?
-    @Published var revenueThisMonth: Double = 0
-    @Published var revenueMonthOverMonthPct: Double?
-    @Published var revenueAvgPerWeek: Double = 0
     
     private let firebaseService = FirebaseService()
     private let functions = Functions.functions(region: Constants.Firebase.cloudFunctionsRegion)
@@ -41,12 +37,7 @@ class DashboardViewModel: ObservableObject {
         recentRequests = []
         recentBookingRequests = []
         useTenantData = false
-        weeklyRevenue = []
-        revenueThisWeek = 0
-        revenueWeekOverWeekPct = nil
-        revenueThisMonth = 0
-        revenueMonthOverMonthPct = nil
-        revenueAvgPerWeek = 0
+        revenueEntries = []
         isLoading = true
     }
 
@@ -77,7 +68,7 @@ class DashboardViewModel: ObservableObject {
                     guard let created = req.createdAt else { return false }
                     return created >= monthStart
                 }
-                let revenueSnapshot = Self.makeRevenueSnapshotFromDemoPayments(sessionStore.demoPayments)
+                let demoEntries = Self.demoRevenueEntries(sessionStore.demoPayments)
                 await MainActor.run {
                     useTenantData = true
                     pendingRequestsCount = newReqs.count
@@ -85,15 +76,15 @@ class DashboardViewModel: ObservableObject {
                     upcomingBookingsCount = upcoming.count
                     confirmedThisMonthCount = confirmedMonth.count
                     totalClientsCount = sessionStore.customers.count
-                    monthlyRevenue = revenueSnapshot.thisMonth
+                    monthlyRevenue = Self.thisMonthTotal(demoEntries)
                     businessDisplayName = sessionStore.businessDisplayName
                     tenantIndustry = sessionStore.tenantIndustry
                     recentBookingRequests = Array(bookingReqs.prefix(10))
                     recentRequests = []
-                    if Self.shouldUseDemoRevenueFallback(revenueSnapshot, payments: sessionStore.demoPayments) {
+                    if Self.shouldUseDemoRevenueFallback(demoEntries) {
                         applyDemoRevenueChart()
                     } else {
-                        applyRevenueSnapshot(revenueSnapshot)
+                        revenueEntries = demoEntries
                     }
                     isLoading = false
                 }
@@ -164,7 +155,8 @@ class DashboardViewModel: ObservableObject {
                 }
 
                 Task {
-                    var revenueEntries = await loadStripeRevenueEntries()
+                    var entries = await RevenueHistory.cardCharges(functions: functions)
+                        .map { (date: $0.0, amount: $0.1) }
                     // Plus payments recorded by hand, from every booking this person can see.
                     if let tid = sessionStore.tenantId,
                        let all = try? await firebaseService.fetchTenantBookingRequests(tenantId: tid) {
@@ -174,17 +166,16 @@ class DashboardViewModel: ObservableObject {
                             roster: roster
                         )
                         let recorded = BookingPaymentEntry.recorded(in: visible)
-                        revenueEntries += recorded.map { (date: $0.date, amount: $0.amount) }
+                        entries += recorded.map { (date: $0.date, amount: $0.amount) }
                         if !recorded.isEmpty { await MainActor.run { hasRecordedPayments = true } }
                     }
-                    let revenueSnapshot = Self.makeRevenueSnapshot(from: revenueEntries)
+                    let loaded = entries
                     await MainActor.run {
-                        monthlyRevenue = revenueSnapshot.thisMonth
-                        if isDemoTenant,
-                           Self.shouldUseDemoRevenueFallback(revenueSnapshot, payments: nil) {
+                        monthlyRevenue = Self.thisMonthTotal(loaded)
+                        if isDemoTenant, Self.shouldUseDemoRevenueFallback(loaded) {
                             applyDemoRevenueChart()
                         } else {
-                            applyRevenueSnapshot(revenueSnapshot)
+                            revenueEntries = loaded
                         }
                     }
                 }
@@ -210,8 +201,7 @@ class DashboardViewModel: ObservableObject {
                 let revenue = monthlyRequests.reduce(0.0) { total, request in
                     total + (request.price ?? 0) + (request.cashTips ?? 0)
                 }
-                let revenueEntries = legacyRevenueEntries(from: requests)
-                let revenueSnapshot = Self.makeRevenueSnapshot(from: revenueEntries)
+                let legacyEntries = legacyRevenueEntries(from: requests)
                 await MainActor.run {
                     useTenantData = false
                     pendingRequestsCount = pending.count
@@ -224,7 +214,7 @@ class DashboardViewModel: ObservableObject {
                     tenantIndustry = sessionStore.tenantIndustry
                     recentRequests = Array(requests.prefix(10))
                     recentBookingRequests = []
-                    applyRevenueSnapshot(revenueSnapshot)
+                    revenueEntries = legacyEntries
                     isLoading = false
                 }
             }
@@ -251,71 +241,32 @@ class DashboardViewModel: ObservableObject {
 
     // MARK: - Revenue chart
 
-    private struct RevenueSnapshot {
-        var weekly: [WeeklyRevenuePoint]
-        var thisWeek: Double
-        var weekOverWeekPct: Double?
-        var thisMonth: Double
-        var monthOverMonthPct: Double?
-        var avgPerWeek: Double
-    }
-
-    @MainActor
-    private func applyRevenueSnapshot(_ snapshot: RevenueSnapshot) {
-        weeklyRevenue = snapshot.weekly
-        revenueThisWeek = snapshot.thisWeek
-        revenueWeekOverWeekPct = snapshot.weekOverWeekPct
-        revenueThisMonth = snapshot.thisMonth
-        revenueMonthOverMonthPct = snapshot.monthOverMonthPct
-        revenueAvgPerWeek = snapshot.avgPerWeek
+    private static func thisMonthTotal(_ entries: [(date: Date, amount: Double)]) -> Double {
+        let now = Date()
+        let cal = Calendar.current
+        let monthStart = cal.date(from: cal.dateComponents([.year, .month], from: now)) ?? now
+        return RevenueChartMath.sumEntries(entries, start: monthStart, end: now)
     }
 
     @MainActor
     private func applyDemoRevenueChart() {
         let demoAmounts = [820.0, 940, 880, 1020, 960, 1100, 1050, 1280]
-        let thisWeek = demoAmounts.last ?? 0
-        let lastWeek = demoAmounts.count >= 2 ? demoAmounts[demoAmounts.count - 2] : 0
-        let weekOverWeekPct = RevenueChartMath.percentChange(current: thisWeek, prior: lastWeek)
         let cal = Calendar.current
         let endWeekStart = cal.date(
             from: cal.dateComponents([.yearForWeekOfYear, .weekOfYear], from: Date())
         ) ?? Date()
-        let firstWeekStart = cal.date(
-            byAdding: .weekOfYear,
-            value: -(demoAmounts.count - 1),
-            to: endWeekStart
-        ) ?? endWeekStart
-        let points = demoAmounts.enumerated().map { index, amount in
-            let weekStart = cal.date(byAdding: .weekOfYear, value: index, to: firstWeekStart) ?? firstWeekStart
-            return WeeklyRevenuePoint(id: index + 1, weekStart: weekStart, amount: amount)
+        revenueEntries = demoAmounts.enumerated().map { index, amount in
+            let weekStart = cal.date(byAdding: .weekOfYear, value: index - (demoAmounts.count - 1), to: endWeekStart) ?? endWeekStart
+            return (date: weekStart, amount: amount)
         }
-        applyRevenueSnapshot(
-            RevenueSnapshot(
-                weekly: points,
-                thisWeek: thisWeek,
-                weekOverWeekPct: weekOverWeekPct,
-                thisMonth: demoAmounts.reduce(0, +),
-                monthOverMonthPct: 12,
-                avgPerWeek: demoAmounts.reduce(0, +) / Double(demoAmounts.count)
-            )
-        )
     }
 
     /// Use baked-in positive chart when seeded payments bucket poorly (stale session or week boundary drift).
-    private static func shouldUseDemoRevenueFallback(
-        _ snapshot: RevenueSnapshot,
-        payments: DemoPaymentsSnapshot?
-    ) -> Bool {
-        if let payments, !payments.transactions.isEmpty, snapshot.weekly.isEmpty {
-            return true
-        }
-        if snapshot.thisWeek <= 0 {
-            let priorWeek = snapshot.weekly.count >= 2
-                ? snapshot.weekly[snapshot.weekly.count - 2].amount
-                : 0
-            if priorWeek > 0 { return true }
-        }
-        if let pct = snapshot.weekOverWeekPct, pct < 0 { return true }
+    private static func shouldUseDemoRevenueFallback(_ entries: [(date: Date, amount: Double)]) -> Bool {
+        let week = RevenueChartMath.makeWeeklySnapshot(from: entries)
+        let priorWeek = week.weekly.count >= 2 ? week.weekly[week.weekly.count - 2].amount : 0
+        if week.thisWeek <= 0, priorWeek > 0 { return true }
+        if let pct = week.weekOverWeekPct, pct < 0 { return true }
         return false
     }
 
@@ -335,17 +286,8 @@ class DashboardViewModel: ObservableObject {
         return DemoSnapshotParser.parseDate(item["createdAt"])
     }
 
-    private static func makeRevenueSnapshotFromDemoPayments(_ payments: DemoPaymentsSnapshot?) -> RevenueSnapshot {
-        guard let payments else {
-            return RevenueSnapshot(
-                weekly: [],
-                thisWeek: 0,
-                weekOverWeekPct: nil,
-                thisMonth: 0,
-                monthOverMonthPct: nil,
-                avgPerWeek: 0
-            )
-        }
+    private static func demoRevenueEntries(_ payments: DemoPaymentsSnapshot?) -> [(date: Date, amount: Double)] {
+        guard let payments else { return [] }
         let entries: [(date: Date, amount: Double)] = payments.transactions.compactMap { item in
             let typeStr = (item["type"] as? String ?? "").lowercased()
             guard typeStr == "charge" else { return nil }
@@ -354,35 +296,7 @@ class DashboardViewModel: ObservableObject {
             guard amountCents > 0 else { return nil }
             return (date, Double(amountCents) / 100)
         }
-        return makeRevenueSnapshot(from: entries)
-    }
-
-    private func loadStripeRevenueEntries() async -> [(date: Date, amount: Double)] {
-        do {
-            let start = Calendar.current.date(byAdding: .day, value: -70, to: Date()) ?? Date()
-            let payload: [String: Any] = [
-                "startTimestampSeconds": Int(start.timeIntervalSince1970),
-                "limit": 100,
-            ]
-            let tx = try await functions.httpsCallable("getConnectBalanceTransactions").call(payload)
-            let txData = tx.data as? [String: Any]
-            let list = txData?["transactions"] as? [[String: Any]] ?? []
-            var charges: [(Date, Double)] = []
-            for item in list {
-                let typeStr = (item["type"] as? String ?? "").lowercased()
-                guard typeStr == "charge" else { continue }
-                let created = (item["created"] as? NSNumber)?.intValue ?? 0
-                guard created > 0 else { continue }
-                let date = Date(timeIntervalSince1970: TimeInterval(created))
-                let amountCents = (item["net"] as? NSNumber)?.intValue
-                    ?? (item["amount"] as? NSNumber)?.intValue
-                    ?? 0
-                charges.append((date, Double(abs(amountCents)) / 100))
-            }
-            return charges
-        } catch {
-            return []
-        }
+        return entries
     }
 
     private func legacyRevenueEntries(from requests: [Request]) -> [(date: Date, amount: Double)] {
@@ -393,25 +307,5 @@ class DashboardViewModel: ObservableObject {
             guard amount > 0 else { return nil }
             return (date, amount)
         }
-    }
-
-    private static func makeRevenueSnapshot(from entries: [(date: Date, amount: Double)], now: Date = Date()) -> RevenueSnapshot {
-        let weeklySnapshot = RevenueChartMath.makeWeeklySnapshot(from: entries, weeks: 8, now: now)
-
-        let cal = Calendar.current
-        let monthStart = cal.date(from: cal.dateComponents([.year, .month], from: now)) ?? now
-        let priorMonthStart = cal.date(byAdding: .month, value: -1, to: monthStart) ?? monthStart
-        let thisMonth = RevenueChartMath.sumEntries(entries, start: monthStart, end: now)
-        let lastMonth = RevenueChartMath.sumEntries(entries, start: priorMonthStart, end: monthStart)
-        let monthOverMonthPct = RevenueChartMath.percentChange(current: thisMonth, prior: lastMonth)
-
-        return RevenueSnapshot(
-            weekly: weeklySnapshot.weekly,
-            thisWeek: weeklySnapshot.thisWeek,
-            weekOverWeekPct: weeklySnapshot.weekOverWeekPct,
-            thisMonth: thisMonth,
-            monthOverMonthPct: monthOverMonthPct,
-            avgPerWeek: weeklySnapshot.avgPerWeek
-        )
     }
 }

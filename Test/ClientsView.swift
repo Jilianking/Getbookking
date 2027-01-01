@@ -171,14 +171,19 @@ private struct AddCustomerSheet: View {
     @State private var name = ""
     @State private var email = ""
     @State private var phone = ""
+    @State private var instagram = ""
     @State private var isSaving = false
     @State private var errorMessage: String?
 
     private var canSave: Bool {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
-        let hasPhone = !PhoneFormatting.digits(from: phone).isEmpty
-        return !trimmedName.isEmpty && (!trimmedEmail.isEmpty || hasPhone) && !isSaving
+        let digits = PhoneFormatting.digits(from: phone)
+        // Only a name is needed. A half-typed phone or email is still a mistake.
+        return !trimmedName.isEmpty
+            && (digits.isEmpty || digits.count >= 10)
+            && (trimmedEmail.isEmpty || trimmedEmail.contains("@"))
+            && !isSaving
     }
 
     var body: some View {
@@ -197,9 +202,9 @@ private struct AddCustomerSheet: View {
                     ))
                     .keyboardType(.phonePad)
                     .textContentType(.telephoneNumber)
-                } footer: {
-                    Text("Name is required. Enter an email or phone number.")
-                        .font(.caption)
+                    TextField("Instagram handle", text: $instagram)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
                 }
 
                 if let errorMessage {
@@ -234,17 +239,13 @@ private struct AddCustomerSheet: View {
             errorMessage = "Enter the customer's name."
             return
         }
-        guard !trimmedEmail.isEmpty || normalizedPhone != nil else {
-            errorMessage = "Enter an email or phone number."
-            return
-        }
-
         isSaving = true
         errorMessage = nil
         let client = Client(
             name: trimmedName,
             email: trimmedEmail,
-            phone: normalizedPhone
+            phone: normalizedPhone,
+            instagramUsername: Client.cleanInstagramHandle(instagram)
         )
         Task {
             do {

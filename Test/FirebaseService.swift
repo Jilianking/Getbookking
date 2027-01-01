@@ -589,6 +589,7 @@ class FirebaseService: ObservableObject {
                 rescheduleRequestedAt: (d["rescheduleRequestedAt"] as? Timestamp)?.dateValue(),
                 noShowAt: (d["noShowAt"] as? Timestamp)?.dateValue(),
                 createdByUid: d["createdByUid"] as? String,
+                customerInstagram: d["customerInstagram"] as? String,
                 priceCents: BookingRequest.intField(d["priceCents"]),
                 bookingPayments: BookingPaymentEntry.parse(d["payments"]),
                 tripCents: BookingRequest.intField(d["tripCents"]),
@@ -746,7 +747,8 @@ class FirebaseService: ObservableObject {
             smsOptedOutAt: (data["smsOptedOutAt"] as? Timestamp)?.dateValue(),
             birthday: data["birthday"] as? String,
             referralSource: data["referralSource"] as? String,
-            profileExtras: profileExtras
+            profileExtras: profileExtras,
+            instagramUsername: data["instagramUsername"] as? String
         )
     }
 
@@ -780,19 +782,20 @@ class FirebaseService: ObservableObject {
         return try await fetchTenantCustomers(tenantId: tenantId)
     }
 
-    func upsertTenantCustomer(tenantId: String, customerId: String, name: String, email: String, phone: String?) async throws {
+    func upsertTenantCustomer(tenantId: String, customerId: String, name: String, email: String, phone: String?, instagramUsername: String? = nil) async throws {
         var data: [String: Any] = [
             "name": name,
             "email": email,
             "updatedAt": Timestamp(date: Date())
         ]
         if let p = phone { data["phone"] = p }
+        if let handle = Client.cleanInstagramHandle(instagramUsername) { data["instagramUsername"] = handle }
         try await db.collection("tenants").document(tenantId).collection("customers").document(customerId).setData(data, merge: true)
     }
 
     /// Adds someone to Clients, only when the shop asks. A client already filed under that phone or
     /// email is left as they are, so a booking never renames them. Returns the client's id.
-    func saveClientIfNew(tenantId: String, name: String, email: String, phone: String?) async throws -> String {
+    func saveClientIfNew(tenantId: String, name: String, email: String, phone: String?, instagramUsername: String? = nil) async throws -> String {
         let normalizedPhone = PhoneFormatting.normalizedForStorage(phone)
         let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let digits = PhoneFormatting.digits(from: normalizedPhone ?? "")
@@ -805,14 +808,19 @@ class FirebaseService: ObservableObject {
         } else {
             customerId = UUID().uuidString
         }
-        if try await fetchTenantCustomer(tenantId: tenantId, customerId: customerId) == nil {
+        let existing = try await fetchTenantCustomer(tenantId: tenantId, customerId: customerId)
+        if existing == nil {
             try await upsertTenantCustomer(
                 tenantId: tenantId,
                 customerId: customerId,
                 name: name.trimmingCharacters(in: .whitespacesAndNewlines),
                 email: cleanEmail,
-                phone: normalizedPhone
+                phone: normalizedPhone,
+                instagramUsername: instagramUsername
             )
+        } else if existing?.instagramUsername == nil, let handle = Client.cleanInstagramHandle(instagramUsername) {
+            // Fills a blank handle without touching anything else on the saved client.
+            try await updateTenantCustomer(tenantId: tenantId, customerId: customerId, updates: ["instagramUsername": handle])
         }
         return customerId
     }

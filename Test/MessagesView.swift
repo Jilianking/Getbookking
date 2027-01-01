@@ -909,7 +909,8 @@ struct MessageThreadView: View {
                 onComposerChromeChanged: {
                     scrollToLatestRequest += 1
                 },
-                instagramThread: isInstagramThread
+                instagramThread: isInstagramThread,
+                instagramHandle: instagramProfileHandle
             )
             .appTourAnchor(.messagesReply, isActive: appTour.isStepActive(.messagesReply))
             .disabled(!composerAllowsSending)
@@ -1047,6 +1048,7 @@ struct MessageThreadView: View {
         }) { deposit in
             StaffScheduleClientAppointmentSheet(
                 client: clientsViewModel.resolveClient(name: clientName, phone: isInstagramThread ? "" : (clientPhone.isEmpty ? threadId : clientPhone)),
+                prefillInstagram: instagramProfileHandle,
                 initialDate: deposit.start,
                 initialTime: deposit.start,
                 allDayMinutes: deposit.allDayMinutes,

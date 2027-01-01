@@ -22,6 +22,7 @@ struct StaffScheduleClientAppointmentSheet: View {
     @State private var customerName: String
     @State private var customerEmail: String
     @State private var customerPhone: String
+    @State private var customerInstagram: String
     @State private var savedClients: [Client] = []
     /// A saved client chosen from the suggestions.
     @State private var pickedClient: Client?
@@ -48,6 +49,7 @@ struct StaffScheduleClientAppointmentSheet: View {
         prefillName: String? = nil,
         prefillEmail: String? = nil,
         prefillPhone: String? = nil,
+        prefillInstagram: String? = nil,
         /// The day picked on the calendar. Nil (from a client or a chat) starts on today.
         initialDate: Date? = nil,
         /// A time picked on the chat calendar, on `initialDate`.
@@ -77,6 +79,8 @@ struct StaffScheduleClientAppointmentSheet: View {
         } else {
             _customerPhone = State(initialValue: "")
         }
+
+        _customerInstagram = State(initialValue: client?.instagramUsername ?? prefillInstagram ?? "")
 
         // Start on the next clean 15-minute mark (6:33 → 6:45, 6:45 stays), same as the website.
         let seed = Self.nextQuarterHour(after: Date())
@@ -146,7 +150,12 @@ struct StaffScheduleClientAppointmentSheet: View {
     }
 
     private var resolvedClientForSave: Client? {
-        if let client { return client }
+        if var client {
+            if client.instagramUsername == nil {
+                client.instagramUsername = Client.cleanInstagramHandle(customerInstagram)
+            }
+            return client
+        }
         let name = customerName.trimmingCharacters(in: .whitespacesAndNewlines)
         let email = customerEmail.trimmingCharacters(in: .whitespacesAndNewlines)
         // Only a name is needed; email and phone can be added later.
@@ -155,7 +164,8 @@ struct StaffScheduleClientAppointmentSheet: View {
             id: pickedClient?.id,
             name: name,
             email: email,
-            phone: PhoneFormatting.normalizedForStorage(customerPhone)
+            phone: PhoneFormatting.normalizedForStorage(customerPhone),
+            instagramUsername: Client.cleanInstagramHandle(customerInstagram)
         )
     }
 
@@ -431,6 +441,9 @@ struct StaffScheduleClientAppointmentSheet: View {
                     set: { customerPhone = PhoneFormatting.formatAsYouType($0) }
                 ))
                 .keyboardType(.phonePad)
+                TextField("Instagram handle (optional)", text: $customerInstagram)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
                 if pickedClient != nil {
                     Label("Saved client", systemImage: "checkmark.circle.fill")
                         .font(.caption)
@@ -483,6 +496,7 @@ struct StaffScheduleClientAppointmentSheet: View {
         customerName = saved.name
         customerEmail = saved.email
         customerPhone = saved.phone.map { PhoneFormatting.displayUS($0) } ?? ""
+        customerInstagram = saved.instagramUsername ?? ""
     }
 
     private func loadSavedClients() async {

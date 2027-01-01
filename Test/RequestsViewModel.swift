@@ -484,6 +484,7 @@ class RequestsViewModel: ObservableObject {
         skipConfirmationSms: Bool = false,
         saveToClients: Bool = false
     ) async -> String? {
+        let instagram = Client.cleanInstagramHandle(client.instagramUsername)
         if let store = sessionStore, store.isDemoSession {
             await MainActor.run {
                 actionError = "Scheduling is not available in demo mode."
@@ -503,7 +504,8 @@ class RequestsViewModel: ObservableObject {
             var linkedClientId = client.id
             if saveToClients, client.id == nil {
                 linkedClientId = try await firebaseService.saveClientIfNew(
-                    tenantId: tid, name: client.name, email: client.email, phone: client.phone
+                    tenantId: tid, name: client.name, email: client.email, phone: client.phone,
+                    instagramUsername: instagram
                 )
                 await sessionStore?.loadCustomersIfNeeded(force: true)
             }
@@ -530,6 +532,9 @@ class RequestsViewModel: ObservableObject {
                 if let linkedClientId {
                     try? await firebaseService.setBookingCustomer(tenantId: tid, requestId: requestId, customerId: linkedClientId)
                 }
+                if let instagram {
+                    try? await firebaseService.updateTenantBookingRequest(tenantId: tid, requestId: requestId, updates: ["customerInstagram": instagram])
+                }
                 await reloadAfterMutation()
                 await MainActor.run { isUpdatingStatus = false }
                 return requestId
@@ -549,6 +554,9 @@ class RequestsViewModel: ObservableObject {
                 skipConfirmationSms: skipConfirmationSms,
                 customerId: linkedClientId
             )
+            if let instagram {
+                try? await firebaseService.updateTenantBookingRequest(tenantId: tid, requestId: requestId, updates: ["customerInstagram": instagram])
+            }
             await confirmBookingAppointment(
                 requestId: requestId,
                 member: member,
@@ -944,7 +952,8 @@ class RequestsViewModel: ObservableObject {
         }
         do {
             let customerId = try await firebaseService.saveClientIfNew(
-                tenantId: tid, name: name, email: email, phone: phone
+                tenantId: tid, name: name, email: email, phone: phone,
+                instagramUsername: booking.customerInstagram
             )
             if let requestId = booking.documentId {
                 try? await firebaseService.setBookingCustomer(tenantId: tid, requestId: requestId, customerId: customerId)

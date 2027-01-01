@@ -470,12 +470,7 @@ struct DashboardView: View {
         switch card {
         case .revenue:
             DashboardRevenueChartCard(
-                points: viewModel.weeklyRevenue,
-                thisWeek: viewModel.revenueThisWeek,
-                weekOverWeekPct: viewModel.revenueWeekOverWeekPct,
-                thisMonth: viewModel.revenueThisMonth,
-                monthOverMonthPct: viewModel.revenueMonthOverMonthPct,
-                avgPerWeek: viewModel.revenueAvgPerWeek,
+                entries: viewModel.revenueEntries,
                 showsConnectPrompt: viewModel.useTenantData && !paymentsViewModel.stripeConnected && !viewModel.hasRecordedPayments
             )
             .padding(.horizontal)

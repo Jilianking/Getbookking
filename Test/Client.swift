@@ -20,6 +20,18 @@ struct Client: Codable, Identifiable {
     var birthday: String?
     var referralSource: String?
     var profileExtras: [ClientProfileExtra]?
+    /// Without the @.
+    var instagramUsername: String?
+
+    /// Accepts "@name", "name" or a pasted instagram.com link. Nil when nothing usable was typed.
+    static func cleanInstagramHandle(_ raw: String?) -> String? {
+        var text = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if let range = text.range(of: "instagram.com/", options: .caseInsensitive) {
+            text = String(text[range.upperBound...].prefix { $0 != "/" && $0 != "?" })
+        }
+        let allowed = text.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "_") }
+        return allowed.isEmpty ? nil : String(allowed.prefix(30)).lowercased()
+    }
 
     init(
         id: String? = nil,
@@ -39,7 +51,8 @@ struct Client: Codable, Identifiable {
         smsOptedOutAt: Date? = nil,
         birthday: String? = nil,
         referralSource: String? = nil,
-        profileExtras: [ClientProfileExtra]? = nil
+        profileExtras: [ClientProfileExtra]? = nil,
+        instagramUsername: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -59,6 +72,7 @@ struct Client: Codable, Identifiable {
         self.birthday = birthday
         self.referralSource = referralSource
         self.profileExtras = profileExtras
+        self.instagramUsername = instagramUsername
     }
 
     /// Name to show: the formatted phone number while the name is still "Customer" / "Client" / "Guest".

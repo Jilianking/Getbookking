@@ -53,6 +53,8 @@ struct BookingRequest: Identifiable {
     var noShowAt: Date? = nil
     /// Who made the booking in the app or on the web portal (empty for online bookings).
     var createdByUid: String? = nil
+    /// Instagram handle typed on New booking, without the @.
+    var customerInstagram: String? = nil
     /// Booking balances (functions/balances.js): total price set by the shop, and each payment.
     var priceCents: Int? = nil
     var bookingPayments: [BookingPaymentEntry] = []

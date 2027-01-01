@@ -89,7 +89,8 @@ class ClientsViewModel: ObservableObject {
                 customerId: docId,
                 name: client.name,
                 email: client.email,
-                phone: client.phone
+                phone: client.phone,
+                instagramUsername: client.instagramUsername
             )
             await syncSmsThreadNames(phone: client.phone, name: client.name)
             await loadClients()
